@@ -1,0 +1,4 @@
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1";
+export class APIError extends Error { constructor(message:string,public status:number){super(message)} }
+export async function api<T>(path:string,init:RequestInit={}):Promise<T>{const token=typeof window!=="undefined"?sessionStorage.getItem("dysonkala_access"):null;const response=await fetch(`${API_URL}${path}`,{...init,credentials:"include",headers:{...(init.body?{"Content-Type":"application/json"}:{}),...(token?{Authorization:`Bearer ${token}`}:{ }),...init.headers}});if(response.status===204)return undefined as T;const body=await response.json().catch(()=>({}));if(!response.ok)throw new APIError(body.error?.message||"انجام درخواست ممکن نشد.",response.status);return body.data as T}
+export function requireLogin(error:unknown,returnTo:string){if(error instanceof APIError&&error.status===401){location.href=`/حساب?return=${encodeURIComponent(returnTo)}`;return true}return false}
