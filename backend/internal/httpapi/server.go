@@ -22,20 +22,21 @@ import (
 type authContextKey struct{}
 
 type Server struct {
-	repo        *catalog.Repository
-	db          *pgxpool.Pool
-	otp         *auth.OTPService
-	tokens      *auth.TokenService
-	commerce    *commerce.Service
-	permissions *auth.PermissionService
-	media       *storage.Local
-	development bool
-	revealOTP   bool
-	mockPayment bool
+	repo         *catalog.Repository
+	db           *pgxpool.Pool
+	otp          *auth.OTPService
+	tokens       *auth.TokenService
+	commerce     *commerce.Service
+	permissions  *auth.PermissionService
+	catalogAdmin *catalog.AdminService
+	media        *storage.Local
+	development  bool
+	revealOTP    bool
+	mockPayment  bool
 }
 
 func New(db *pgxpool.Pool, repo *catalog.Repository, otp *auth.OTPService, tokens *auth.TokenService, commerceService *commerce.Service, media *storage.Local, development, revealOTP, mockPayment bool) *Server {
-	return &Server{repo: repo, db: db, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), media: media, development: development, revealOTP: revealOTP, mockPayment: mockPayment}
+	return &Server{repo: repo, db: db, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), catalogAdmin: catalog.NewAdminService(db), media: media, development: development, revealOTP: revealOTP, mockPayment: mockPayment}
 }
 func (s *Server) Router(origin string) http.Handler {
 	r := chi.NewRouter()
@@ -79,12 +80,23 @@ func (s *Server) Router(origin string) http.Handler {
 			r.Use(s.auditAdminMutations)
 			r.With(s.requireAnyPermission("catalog.read")).Get("/products", s.adminProducts)
 			r.With(s.requireAnyPermission("catalog.write")).Post("/products", s.adminCreateProduct)
-			r.With(s.requireAnyPermission("catalog.write")).Patch("/products/{id}", s.adminUpdateProduct)
+			r.With(s.requireAnyPermission("catalog.read")).Get("/products/{id}", s.adminProduct)
+			r.With(s.requireAnyPermission("catalog.write")).Patch("/products/{id}", s.adminUpdateProductDetails)
+			r.With(s.requireAnyPermission("catalog.write")).Post("/products/{id}/variants", s.adminCreateVariant)
+			r.With(s.requireAnyPermission("catalog.write")).Put("/products/{id}/attributes", s.adminSetProductAttributes)
+			r.With(s.requireAnyPermission("catalog.write")).Patch("/variants/{id}", s.adminUpdateVariant)
+			r.With(s.requireAnyPermission("catalog.write")).Post("/products/{id}/media", s.adminAddProductMedia)
+			r.With(s.requireAnyPermission("catalog.write")).Delete("/media/{id}", s.adminDeleteProductMedia)
 			r.With(s.requireAnyPermission("catalog.read")).Get("/brands", s.adminBrands)
 			r.With(s.requireAnyPermission("catalog.write")).Post("/brands", s.adminCreateBrand)
+			r.With(s.requireAnyPermission("catalog.write")).Patch("/brands/{id}", s.adminUpdateBrand)
 			r.With(s.requireAnyPermission("catalog.read")).Get("/categories", s.adminCategories)
 			r.With(s.requireAnyPermission("catalog.write")).Post("/categories", s.adminCreateCategory)
 			r.With(s.requireAnyPermission("catalog.write")).Patch("/categories/{id}", s.adminUpdateCategory)
+			r.With(s.requireAnyPermission("catalog.write")).Put("/categories/{id}/attributes", s.adminSetCategoryAttributes)
+			r.With(s.requireAnyPermission("catalog.read")).Get("/attributes", s.adminAttributes)
+			r.With(s.requireAnyPermission("catalog.write")).Post("/attributes", s.adminCreateAttribute)
+			r.With(s.requireAnyPermission("catalog.write")).Post("/attributes/{id}/options", s.adminCreateAttributeOption)
 			r.With(s.requireAnyPermission("catalog.write")).Post("/media", s.uploadMedia)
 			r.With(s.requireAnyPermission("orders.read")).Get("/orders", s.adminOrders)
 			r.With(s.requireAnyPermission("orders.write")).Patch("/orders/{id}", s.adminUpdateOrder)

@@ -184,6 +184,112 @@ paths:
       responses:
         '201': { description: محصول ایجاد شد }
         '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/products/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Admin]
+      operationId: getAdminProduct
+      summary: دریافت محصول کامل برای ویرایش
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '200': { description: محصول همراه تنوع‌ها، رسانه‌ها و ویژگی‌ها }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Admin]
+      operationId: updateAdminProduct
+      summary: ویرایش اطلاعات اصلی و دسته‌های محصول
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '200': { description: محصول به‌روزرسانی شد }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/products/{id}/variants:
+    post:
+      tags: [Admin]
+      operationId: createAdminVariant
+      summary: ایجاد تنوع، قیمت و موجودی اولیه
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '201': { description: تنوع ایجاد شد }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/variants/{id}:
+    patch:
+      tags: [Admin]
+      operationId: updateAdminVariant
+      summary: ویرایش تنوع، ثبت تاریخچه قیمت و گردش موجودی
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: تنوع به‌روزرسانی شد }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/attributes:
+    get:
+      tags: [Admin]
+      operationId: listAdminAttributes
+      summary: ویژگی‌ها و گزینه‌های کاتالوگ
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '200': { description: فهرست ویژگی‌ها }
+    post:
+      tags: [Admin]
+      operationId: createAdminAttribute
+      summary: ایجاد ویژگی کاتالوگ
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '201': { description: ویژگی ایجاد شد }
+  /admin/attributes/{id}/options:
+    post:
+      tags: [Admin]
+      operationId: createAdminAttributeOption
+      summary: ایجاد گزینه برای ویژگی گزینه‌ای
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '201': { description: گزینه ایجاد شد }
+  /admin/products/{id}/attributes:
+    put:
+      tags: [Admin]
+      operationId: replaceAdminProductAttributes
+      summary: جایگزینی مقادیر ویژگی‌های محصول
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: ویژگی‌های محصول ذخیره شد }
+  /admin/categories/{id}/attributes:
+    put:
+      tags: [Admin]
+      operationId: replaceAdminCategoryAttributes
+      summary: تعیین ویژگی‌های مجاز و الزامی دسته
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: ویژگی‌های دسته ذخیره شد }
+  /admin/products/{id}/media:
+    post:
+      tags: [Admin]
+      operationId: attachAdminProductMedia
+      summary: اتصال فایل ذخیره‌شده به محصول یا تنوع
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '201': { description: رسانه متصل شد }
+  /admin/media/{id}:
+    delete:
+      tags: [Admin]
+      operationId: deleteAdminProductMedia
+      summary: حذف اتصال رسانه از کاتالوگ
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: رسانه حذف شد }
   /admin/media:
     post:
       tags: [Admin]

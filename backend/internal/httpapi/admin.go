@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
@@ -52,6 +53,28 @@ func (s *Server) adminCreateBrand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write(w, 201, map[string]any{"data": map[string]string{"id": id, "slug": body.Slug, "name": body.Name}})
+}
+
+func (s *Server) adminUpdateBrand(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		LogoURL     string `json:"logo_url"`
+	}
+	if decodeJSON(w, r, &body) != nil {
+		return
+	}
+	body.Name = strings.TrimSpace(body.Name)
+	if body.Name == "" {
+		problem(w, 422, "invalid_brand", "نام برند معتبر نیست.")
+		return
+	}
+	tag, err := s.db.Exec(r.Context(), `UPDATE brands SET name=$2,description=NULLIF($3,''),logo_url=NULLIF($4,'') WHERE id=$1`, chi.URLParam(r, "id"), body.Name, strings.TrimSpace(body.Description), strings.TrimSpace(body.LogoURL))
+	if err != nil || tag.RowsAffected() != 1 {
+		problem(w, 404, "not_found", "برند پیدا نشد.")
+		return
+	}
+	write(w, 200, map[string]bool{"ok": true})
 }
 
 func (s *Server) adminCreateCategory(w http.ResponseWriter, r *http.Request) {
@@ -136,7 +159,7 @@ func (s *Server) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
 		category = strings.TrimSpace(*body.CategoryID)
 	}
 	var productID string
-	err = tx.QueryRow(r.Context(), `INSERT INTO products(slug,name,model,brand_id,primary_category_id,short_description,description,state,published_at)VALUES($1,$2,NULLIF($3,''),$4,$5,NULLIF($6,''),NULLIF($7,''),$8,CASE WHEN $8='active' THEN now() END)RETURNING id::text`, body.Slug, body.Name, strings.TrimSpace(body.Model), brand, category, strings.TrimSpace(body.ShortDescription), strings.TrimSpace(body.Description), body.State).Scan(&productID)
+	err = tx.QueryRow(r.Context(), `INSERT INTO products(slug,name,model,brand_id,primary_category_id,short_description,description,state,published_at)VALUES($1,$2,NULLIF($3,''),$4,$5,NULLIF($6,''),NULLIF($7,''),$8::product_state,CASE WHEN $8::text='active' THEN now() END)RETURNING id::text`, body.Slug, body.Name, strings.TrimSpace(body.Model), brand, category, strings.TrimSpace(body.ShortDescription), strings.TrimSpace(body.Description), body.State).Scan(&productID)
 	if err == nil && category != nil {
 		_, err = tx.Exec(r.Context(), `INSERT INTO product_categories(product_id,category_id)VALUES($1,$2)ON CONFLICT DO NOTHING`, productID, category)
 	}
@@ -152,7 +175,13 @@ func (s *Server) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
 		_, err = tx.Exec(r.Context(), `INSERT INTO variant_prices(variant_id,price_rial,compare_at_rial)VALUES($1,$2,$3)`, variantID, body.PriceRial, body.CompareAtRial)
 	}
 	if err == nil {
+		_, err = tx.Exec(r.Context(), `INSERT INTO price_history(variant_id,price_rial,compare_at_rial)VALUES($1,$2,$3)`, variantID, body.PriceRial, body.CompareAtRial)
+	}
+	if err == nil {
 		_, err = tx.Exec(r.Context(), `INSERT INTO inventory(variant_id,on_hand)VALUES($1,$2)`, variantID, body.OnHand)
+	}
+	if err == nil && body.OnHand > 0 {
+		_, err = tx.Exec(r.Context(), `INSERT INTO inventory_movements(variant_id,delta,reason)VALUES($1,$2,'admin_initial_stock')`, variantID, body.OnHand)
 	}
 	if err == nil && strings.TrimSpace(body.ImageURL) != "" {
 		alt := strings.TrimSpace(body.ImageAlt)
@@ -162,6 +191,7 @@ func (s *Server) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
 		_, err = tx.Exec(r.Context(), `INSERT INTO product_media(product_id,kind,url,alt,is_primary)VALUES($1,'image',$2,$3,true)`, productID, strings.TrimSpace(body.ImageURL), alt)
 	}
 	if err != nil {
+		slog.Warn("admin product creation failed", "error", err)
 		problem(w, 409, "conflict", "محصول ایجاد نشد؛ slug، SKU و شناسه‌های وابسته را بررسی کنید.")
 		return
 	}
@@ -247,64 +277,6 @@ func (s *Server) adminUpdateCategory(w http.ResponseWriter, r *http.Request) {
 	tag, err := s.db.Exec(r.Context(), `UPDATE categories SET name=$2,description=NULLIF($3,''),image_url=NULLIF($4,''),is_featured=$5,position=$6,parent_id=$7 WHERE id=$1`, id, name, strings.TrimSpace(body.Description), strings.TrimSpace(body.ImageURL), body.IsFeatured, body.Position, parent)
 	if err != nil || tag.RowsAffected() != 1 {
 		problem(w, 404, "not_found", "دسته‌بندی پیدا نشد.")
-		return
-	}
-	write(w, 200, map[string]bool{"ok": true})
-}
-
-func (s *Server) adminUpdateProduct(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Name      *string `json:"name"`
-		State     *string `json:"state"`
-		PriceRial *int64  `json:"price_rial"`
-		OnHand    *int    `json:"on_hand"`
-		IsActive  *bool   `json:"is_active"`
-	}
-	if decodeJSON(w, r, &body) != nil {
-		return
-	}
-	variantID := chi.URLParam(r, "id")
-	tx, err := s.db.Begin(r.Context())
-	if err != nil {
-		problem(w, 500, "internal_error", "ویرایش محصول انجام نشد.")
-		return
-	}
-	defer tx.Rollback(r.Context())
-	if body.Name != nil {
-		_, err = tx.Exec(r.Context(), `UPDATE products SET name=$2,updated_at=now() WHERE id=(SELECT product_id FROM product_variants WHERE id=$1)`, variantID, strings.TrimSpace(*body.Name))
-	}
-	if err == nil && body.State != nil {
-		if *body.State != "draft" && *body.State != "active" && *body.State != "archived" {
-			problem(w, 422, "invalid_state", "وضعیت محصول معتبر نیست.")
-			return
-		}
-		_, err = tx.Exec(r.Context(), `UPDATE products SET state=$2,published_at=CASE WHEN $2='active' AND published_at IS NULL THEN now() ELSE published_at END,updated_at=now() WHERE id=(SELECT product_id FROM product_variants WHERE id=$1)`, variantID, *body.State)
-	}
-	if err == nil && body.PriceRial != nil {
-		if *body.PriceRial < 0 {
-			problem(w, 422, "invalid_price", "قیمت معتبر نیست.")
-			return
-		}
-		_, err = tx.Exec(r.Context(), `INSERT INTO variant_prices(variant_id,price_rial)VALUES($1,$2)ON CONFLICT(variant_id)DO UPDATE SET price_rial=excluded.price_rial,updated_at=now()`, variantID, *body.PriceRial)
-	}
-	if err == nil && body.OnHand != nil {
-		if *body.OnHand < 0 {
-			problem(w, 422, "invalid_inventory", "موجودی معتبر نیست.")
-			return
-		}
-		_, err = tx.Exec(r.Context(), `INSERT INTO inventory(variant_id,on_hand)VALUES($1,$2)ON CONFLICT(variant_id)DO UPDATE SET on_hand=$2,reserved=LEAST(inventory.reserved,$2),updated_at=now()`, variantID, *body.OnHand)
-	}
-	if err == nil && body.IsActive != nil {
-		_, err = tx.Exec(r.Context(), `UPDATE product_variants SET is_active=$2 WHERE id=$1`, variantID, *body.IsActive)
-	}
-	if err != nil {
-		problem(w, 500, "internal_error", "ویرایش محصول انجام نشد.")
-		return
-	}
-	claims, _ := s.currentUser(r)
-	_, _ = tx.Exec(r.Context(), `INSERT INTO audit_logs(actor_id,action,entity_type,entity_id)VALUES($1,'variant.update','product_variant',$2)`, claims.UserID, variantID)
-	if err = tx.Commit(r.Context()); err != nil {
-		problem(w, 500, "internal_error", "ویرایش محصول انجام نشد.")
 		return
 	}
 	write(w, 200, map[string]bool{"ok": true})
