@@ -15,7 +15,9 @@ import (
 	"github.com/dysonkala/platform/backend/internal/commerce"
 	"github.com/dysonkala/platform/backend/internal/config"
 	"github.com/dysonkala/platform/backend/internal/httpapi"
+	"github.com/dysonkala/platform/backend/internal/jobs"
 	"github.com/dysonkala/platform/backend/internal/payment"
+	mediastore "github.com/dysonkala/platform/backend/internal/storage"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 )
@@ -51,7 +53,7 @@ func main() {
 	if cfg.SMSProvider == "kavenegar" {
 		sender = auth.KavenegarSender{APIKey: cfg.KavenegarAPIKey, Template: cfg.KavenegarTemplate}
 	}
-	otp := auth.NewOTPService(redisClient, sender, cfg.OTPExpiry, cfg.AccessSecret)
+	otp := auth.NewOTPService(db, redisClient, sender, cfg.SMSProvider, cfg.KavenegarTemplate, cfg.OTPExpiry, cfg.AccessSecret)
 	var paymentProvider payment.Provider = payment.Disabled{}
 	if cfg.PaymentProvider == "mock" {
 		paymentProvider = payment.Mock{BaseURL: cfg.PublicAPIURL}
@@ -59,8 +61,24 @@ func main() {
 		paymentProvider = payment.Zibal{Merchant: cfg.ZibalMerchantID}
 	}
 	commerceService := &commerce.Service{DB: db, Payment: paymentProvider, PaymentName: cfg.PaymentProvider, PublicAPIURL: cfg.PublicAPIURL}
+	media, err := mediastore.NewLocal(cfg.MediaRoot, cfg.MediaBaseURL, cfg.MediaMaxBytes)
+	if err != nil {
+		slog.Error("media storage initialization failed", "error", err)
+		os.Exit(1)
+	}
+	workerContext, stopWorkers := context.WithCancel(context.Background())
+	defer stopWorkers()
+	outbox := jobs.NewOutbox(db, time.Second)
+	outbox.Handle("catalog.product.changed", func(ctx context.Context, event jobs.Event) error {
+		if event.AggregateID == nil {
+			return nil
+		}
+		_, err := db.Exec(ctx, `SELECT refresh_catalog_listing($1)`, *event.AggregateID)
+		return err
+	})
+	go outbox.Run(workerContext)
 	development := strings.HasPrefix(cfg.AppOrigin, "http://localhost")
-	server := httpapi.New(db, catalog.NewRepository(db), otp, auth.NewTokenService(cfg.AccessSecret, cfg.RefreshSecret, cfg.AccessExpiry, cfg.RefreshExpiry), commerceService, development, cfg.SMSProvider == "console" && development, cfg.PaymentProvider == "mock" && development)
+	server := httpapi.New(db, catalog.NewRepository(db), otp, auth.NewTokenService(cfg.AccessSecret, cfg.RefreshSecret, cfg.AccessExpiry, cfg.RefreshExpiry), commerceService, media, development, cfg.SMSProvider == "console" && development, cfg.PaymentProvider == "mock" && development)
 	httpServer := &http.Server{Addr: cfg.Address, Handler: server.Router(cfg.AppOrigin), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		slog.Info("api listening", "address", cfg.Address)
@@ -72,6 +90,7 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
+	stopWorkers()
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = httpServer.Shutdown(shutdown)

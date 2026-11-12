@@ -12,8 +12,10 @@ import (
 	"github.com/dysonkala/platform/backend/internal/auth"
 	"github.com/dysonkala/platform/backend/internal/catalog"
 	"github.com/dysonkala/platform/backend/internal/commerce"
+	"github.com/dysonkala/platform/backend/internal/storage"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -25,18 +27,22 @@ type Server struct {
 	otp         *auth.OTPService
 	tokens      *auth.TokenService
 	commerce    *commerce.Service
+	permissions *auth.PermissionService
+	media       *storage.Local
 	development bool
 	revealOTP   bool
 	mockPayment bool
 }
 
-func New(db *pgxpool.Pool, repo *catalog.Repository, otp *auth.OTPService, tokens *auth.TokenService, commerceService *commerce.Service, development, revealOTP, mockPayment bool) *Server {
-	return &Server{repo: repo, db: db, otp: otp, tokens: tokens, commerce: commerceService, development: development, revealOTP: revealOTP, mockPayment: mockPayment}
+func New(db *pgxpool.Pool, repo *catalog.Repository, otp *auth.OTPService, tokens *auth.TokenService, commerceService *commerce.Service, media *storage.Local, development, revealOTP, mockPayment bool) *Server {
+	return &Server{repo: repo, db: db, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), media: media, development: development, revealOTP: revealOTP, mockPayment: mockPayment}
 }
 func (s *Server) Router(origin string) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer, middleware.Timeout(15*time.Second), securityHeaders)
 	r.Get("/healthz", s.health)
+	r.Get("/media/*", s.serveMedia)
+	r.Head("/media/*", s.serveMedia)
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/products", s.products)
 		r.Get("/products/{slug}", s.product)
@@ -48,7 +54,7 @@ func (s *Server) Router(origin string) http.Handler {
 		r.Post("/auth/refresh", s.refresh)
 		r.Post("/auth/logout", s.logout)
 		r.Group(func(r chi.Router) {
-			r.Use(s.authorize("customer", "administrator", "catalog_manager", "order_manager"))
+			r.Use(s.authenticate)
 			r.Get("/me", s.me)
 			r.Patch("/me", s.updateMe)
 			r.Get("/addresses", s.addresses)
@@ -67,19 +73,22 @@ func (s *Server) Router(origin string) http.Handler {
 		})
 		r.Get("/payments/callback", s.paymentCallback)
 		r.Get("/payments/mock/{authority}/complete", s.mockPaymentComplete)
-		r.With(s.authorize("administrator", "catalog_manager", "order_manager")).Get("/admin/summary", s.adminSummary)
+		r.With(s.authenticate, s.requireAnyPermission("catalog.read", "orders.read")).Get("/admin/summary", s.adminSummary)
 		r.Route("/admin", func(r chi.Router) {
-			r.With(s.authorize("administrator", "catalog_manager")).Get("/products", s.adminProducts)
-			r.With(s.authorize("administrator", "catalog_manager")).Post("/products", s.adminCreateProduct)
-			r.With(s.authorize("administrator", "catalog_manager")).Patch("/products/{id}", s.adminUpdateProduct)
-			r.With(s.authorize("administrator", "catalog_manager")).Get("/brands", s.adminBrands)
-			r.With(s.authorize("administrator", "catalog_manager")).Post("/brands", s.adminCreateBrand)
-			r.With(s.authorize("administrator", "catalog_manager")).Get("/categories", s.adminCategories)
-			r.With(s.authorize("administrator", "catalog_manager")).Post("/categories", s.adminCreateCategory)
-			r.With(s.authorize("administrator", "catalog_manager")).Patch("/categories/{id}", s.adminUpdateCategory)
-			r.With(s.authorize("administrator", "order_manager")).Get("/orders", s.adminOrders)
-			r.With(s.authorize("administrator", "order_manager")).Patch("/orders/{id}", s.adminUpdateOrder)
-			r.With(s.authorize("administrator", "order_manager")).Get("/customers", s.adminCustomers)
+			r.Use(s.authenticate)
+			r.Use(s.auditAdminMutations)
+			r.With(s.requireAnyPermission("catalog.read")).Get("/products", s.adminProducts)
+			r.With(s.requireAnyPermission("catalog.write")).Post("/products", s.adminCreateProduct)
+			r.With(s.requireAnyPermission("catalog.write")).Patch("/products/{id}", s.adminUpdateProduct)
+			r.With(s.requireAnyPermission("catalog.read")).Get("/brands", s.adminBrands)
+			r.With(s.requireAnyPermission("catalog.write")).Post("/brands", s.adminCreateBrand)
+			r.With(s.requireAnyPermission("catalog.read")).Get("/categories", s.adminCategories)
+			r.With(s.requireAnyPermission("catalog.write")).Post("/categories", s.adminCreateCategory)
+			r.With(s.requireAnyPermission("catalog.write")).Patch("/categories/{id}", s.adminUpdateCategory)
+			r.With(s.requireAnyPermission("catalog.write")).Post("/media", s.uploadMedia)
+			r.With(s.requireAnyPermission("orders.read")).Get("/orders", s.adminOrders)
+			r.With(s.requireAnyPermission("orders.write")).Patch("/orders/{id}", s.adminUpdateOrder)
+			r.With(s.requireAnyPermission("customers.read")).Get("/customers", s.adminCustomers)
 		})
 	})
 	return cors(origin, r)
@@ -120,32 +129,56 @@ func (s *Server) adminSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	write(w, 200, map[string]any{"data": map[string]int64{"products": products, "orders": orders, "low_stock": lowStock, "revenue_rial": revenue}})
 }
-func (s *Server) authorize(roles ...string) func(http.Handler) http.Handler {
-	allowed := map[string]bool{}
-	for _, role := range roles {
-		allowed[role] = true
-	}
+
+func (s *Server) authenticate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if raw == "" {
+			if cookie, err := r.Cookie("dysonkala_access"); err == nil {
+				raw = cookie.Value
+			}
+		}
+		claims, err := s.tokens.VerifyAccess(raw)
+		if err != nil {
+			problem(w, 401, "unauthorized", "برای ادامه وارد حساب شوید.")
+			return
+		}
+		var active bool
+		err = s.db.QueryRow(r.Context(), `SELECT is_active FROM users WHERE id=$1`, claims.UserID).Scan(&active)
+		if errors.Is(err, pgx.ErrNoRows) || !active {
+			problem(w, 401, "unauthorized", "حساب کاربری فعال نیست.")
+			return
+		}
+		if err != nil {
+			problem(w, 500, "internal_error", "بررسی دسترسی انجام نشد.")
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), authContextKey{}, claims)))
+	})
+}
+
+func (s *Server) requireAnyPermission(permissions ...string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			raw := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if raw == "" {
-				if cookie, err := r.Cookie("dysonkala_access"); err == nil {
-					raw = cookie.Value
-				}
-			}
-			claims, err := s.tokens.VerifyAccess(raw)
-			if err != nil {
+			claims, ok := r.Context().Value(authContextKey{}).(auth.Claims)
+			if !ok {
 				problem(w, 401, "unauthorized", "برای ادامه وارد حساب شوید.")
 				return
 			}
-			if !allowed[claims.Role] {
+			allowed, err := s.permissions.HasAny(r.Context(), claims.UserID, permissions...)
+			if err != nil {
+				problem(w, 500, "internal_error", "بررسی دسترسی انجام نشد.")
+				return
+			}
+			if !allowed {
 				problem(w, 403, "forbidden", "دسترسی کافی ندارید.")
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), authContextKey{}, claims)))
+			next.ServeHTTP(w, r)
 		})
 	}
 }
+
 func (s *Server) requestOTP(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Phone string `json:"phone"`
@@ -191,16 +224,26 @@ func (s *Server) verifyOTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var userID, role string
 	tx, txErr := s.db.Begin(r.Context())
-	if txErr != nil { problem(w, 500, "internal_error", "ورود انجام نشد."); return }
+	if txErr != nil {
+		problem(w, 500, "internal_error", "ورود انجام نشد.")
+		return
+	}
 	defer tx.Rollback(r.Context())
 	err = tx.QueryRow(r.Context(), `INSERT INTO users(phone,phone_verified_at) VALUES($1,now()) ON CONFLICT(phone) DO UPDATE SET phone_verified_at=COALESCE(users.phone_verified_at,now()),updated_at=now() RETURNING id::text`, phone).Scan(&userID)
-	if err == nil { _, err = tx.Exec(r.Context(), `INSERT INTO user_roles(user_id,role_id) SELECT $1,id FROM roles WHERE code='customer' ON CONFLICT DO NOTHING`, userID) }
-	if err == nil { err = tx.QueryRow(r.Context(), `SELECT COALESCE((SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=$1 ORDER BY CASE r.code WHEN 'administrator' THEN 1 WHEN 'catalog_manager' THEN 2 WHEN 'order_manager' THEN 3 ELSE 4 END LIMIT 1),'customer')`, userID).Scan(&role) }
+	if err == nil {
+		_, err = tx.Exec(r.Context(), `INSERT INTO user_roles(user_id,role_id) SELECT $1,id FROM roles WHERE code='customer' ON CONFLICT DO NOTHING`, userID)
+	}
+	if err == nil {
+		err = tx.QueryRow(r.Context(), `SELECT COALESCE((SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=$1 ORDER BY CASE r.code WHEN 'administrator' THEN 1 WHEN 'catalog_manager' THEN 2 WHEN 'order_manager' THEN 3 ELSE 4 END LIMIT 1),'customer')`, userID).Scan(&role)
+	}
 	if err != nil {
 		problem(w, 500, "internal_error", "ورود انجام نشد.")
 		return
 	}
-	if err = tx.Commit(r.Context()); err != nil { problem(w, 500, "internal_error", "ورود انجام نشد."); return }
+	if err = tx.Commit(r.Context()); err != nil {
+		problem(w, 500, "internal_error", "ورود انجام نشد.")
+		return
+	}
 	access, refresh, err := s.tokens.Pair(userID, role)
 	if err != nil {
 		problem(w, 500, "internal_error", "ورود انجام نشد.")

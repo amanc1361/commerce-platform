@@ -1,46 +1,337 @@
 openapi: 3.1.0
 info:
   title: Dysonkala API
-  version: 1.0.0
-  description: API مستقل تجارت الکترونیک دایسون‌کالا
+  version: 1.1.0
+  description: قرارداد API فروشگاه دایسون‌کالا بر پایه schema نسخه دوم؛ همه مبالغ به ریال هستند.
+  license: { name: Proprietary, identifier: LicenseRef-Proprietary }
 servers:
   - url: /api/v1
+security: []
+tags:
+  - { name: Catalog, description: کاتالوگ عمومی فروشگاه }
+  - { name: Authentication, description: ورود و مدیریت نشست }
+  - { name: Account, description: حساب مشتری }
+  - { name: Admin, description: عملیات محافظت‌شده مدیریت }
 paths:
   /products:
     get:
+      tags: [Catalog]
+      operationId: listProducts
       summary: فهرست محصولات فعال
       parameters:
-        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50 } }
-        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: category, in: query, schema: { type: string } }
+        - { name: brand, in: query, schema: { type: string } }
+        - { name: available, in: query, schema: { type: boolean } }
+        - { name: sort, in: query, schema: { type: string, enum: [newest, price_asc, price_desc] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 12 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
       responses:
-        '200': { description: فهرست صفحه‌بندی‌شده }
+        '200':
+          description: فهرست صفحه‌بندی‌شده
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProductListEnvelope' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '4XX': { $ref: '#/components/responses/ValidationError' }
+  /products/{slug}:
+    get:
+      tags: [Catalog]
+      operationId: getProduct
+      summary: جزئیات محصول فعال
+      parameters:
+        - $ref: '#/components/parameters/Slug'
+      responses:
+        '200': { description: جزئیات محصول }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /categories:
+    get:
+      tags: [Catalog]
+      operationId: listCategories
+      summary: درخت دسته‌بندی‌های فعال
+      responses:
+        '200': { description: فهرست دسته‌بندی‌ها }
+        '4XX': { $ref: '#/components/responses/ValidationError' }
+  /categories/{slug}/brands:
+    get:
+      tags: [Catalog]
+      operationId: listCategoryBrands
+      summary: برندهای موجود در یک دسته‌بندی
+      parameters:
+        - $ref: '#/components/parameters/Slug'
+      responses:
+        '200': { description: فهرست برندها }
+        '4XX': { $ref: '#/components/responses/ValidationError' }
   /auth/otp/request:
     post:
+      tags: [Authentication]
+      operationId: requestOtp
       summary: درخواست کد ورود برای موبایل ایرانی
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [phone], properties: { phone: { type: string, examples: ['09123456789'] } } } } }
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string, examples: ['09123456789'] }
       responses:
-        '202': { description: کد پذیرفته شد }
-        '429': { description: محدودیت ارسال }
+        '202': { description: درخواست پذیرفته شد }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { description: محدودیت ارسال مجدد }
   /auth/otp/verify:
     post:
+      tags: [Authentication]
+      operationId: verifyOtp
       summary: تأیید کد و ایجاد نشست
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [phone, code], properties: { phone: { type: string }, code: { type: string, pattern: '^[0-9]{6}$' } } } } }
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, code]
+              properties:
+                phone: { type: string }
+                code: { type: string, pattern: '^[0-9]{6}$' }
       responses:
-        '200': { description: توکن دسترسی و refresh cookie }
-        '401': { description: کد نادرست یا منقضی }
+        '200':
+          description: نشست ایجاد شد؛ refresh token در کوکی HttpOnly قرار می‌گیرد.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessToken' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /auth/refresh:
     post:
-      summary: چرخش refresh token و صدور access token جدید
+      tags: [Authentication]
+      operationId: refreshSession
+      summary: چرخش refresh token
+      security: [{ refreshCookie: [] }]
       responses:
-        '200': { description: نشست تمدید شد }
-        '401': { description: نشست معتبر نیست }
+        '200':
+          description: نشست تمدید شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessToken' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /auth/logout:
     post:
-      summary: ابطال نشست و پاک‌کردن کوکی‌ها
+      tags: [Authentication]
+      operationId: logout
+      summary: ابطال نشست
+      security: [{ refreshCookie: [] }]
       responses:
         '204': { description: خروج انجام شد }
-
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /me:
+    get:
+      tags: [Account]
+      operationId: getProfile
+      summary: دریافت پروفایل کاربر
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '200': { description: پروفایل کاربر }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [Account]
+      operationId: updateProfile
+      summary: ویرایش پروفایل کاربر
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                first_name: { type: string }
+                last_name: { type: string }
+      responses:
+        '200': { description: پروفایل به‌روزرسانی شد }
+        '4XX': { $ref: '#/components/responses/ValidationError' }
+  /admin/summary:
+    get:
+      tags: [Admin]
+      operationId: getAdminSummary
+      summary: خلاصه مدیریتی
+      description: نیازمند یکی از مجوزهای `catalog.read` یا `orders.read` است.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '200': { description: آمار مدیریتی }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/products:
+    get:
+      tags: [Admin]
+      operationId: listAdminProducts
+      summary: فهرست مدیریتی محصولات
+      description: نیازمند `catalog.read`.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '200': { description: فهرست محصولات و واریانت‌ها }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Admin]
+      operationId: createProduct
+      summary: ایجاد محصول و واریانت اولیه
+      description: نیازمند `catalog.write`. مبلغ `price_rial` فقط به ریال است.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateProduct' }
+      responses:
+        '201': { description: محصول ایجاد شد }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/media:
+    post:
+      tags: [Admin]
+      operationId: uploadMedia
+      summary: ذخیره رسانه در storage محلی مدیریت‌شده
+      description: نیازمند `catalog.write`. نام فایل توسط سرور تولید و MIME واقعی بررسی می‌شود.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '201':
+          description: فایل ذخیره شد
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/MediaObject' }
+        '413': { description: فایل بزرگ‌تر از محدودیت تنظیم‌شده است }
+        '422': { description: MIME پشتیبانی نمی‌شود }
+  /admin/orders:
+    get:
+      tags: [Admin]
+      operationId: listAdminOrders
+      summary: فهرست سفارش‌ها
+      description: نیازمند `orders.read`.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '200': { description: فهرست سفارش‌ها }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/customers:
+    get:
+      tags: [Admin]
+      operationId: listAdminCustomers
+      summary: فهرست مشتریان
+      description: نیازمند `customers.read`.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '200': { description: فهرست مشتریان }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+    accessCookie: { type: apiKey, in: cookie, name: dysonkala_access }
+    refreshCookie: { type: apiKey, in: cookie, name: dysonkala_refresh }
+  parameters:
+    Slug:
+      name: slug
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' }
+  responses:
+    Unauthorized:
+      description: نشست معتبر نیست
+      content: { application/json: { schema: { $ref: '#/components/schemas/ProblemEnvelope' } } }
+    Forbidden:
+      description: مجوز لازم وجود ندارد
+      content: { application/json: { schema: { $ref: '#/components/schemas/ProblemEnvelope' } } }
+    NotFound:
+      description: منبع پیدا نشد
+      content: { application/json: { schema: { $ref: '#/components/schemas/ProblemEnvelope' } } }
+    ValidationError:
+      description: ورودی معتبر نیست
+      content: { application/json: { schema: { $ref: '#/components/schemas/ProblemEnvelope' } } }
+    InternalError:
+      description: خطای داخلی
+      content: { application/json: { schema: { $ref: '#/components/schemas/ProblemEnvelope' } } }
+  schemas:
+    ProblemEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+    AccessToken:
+      type: object
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, const: Bearer }
+        expires_in: { type: integer, examples: [900] }
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount: { type: integer, format: int64, minimum: 0, description: مبلغ به ریال }
+        currency: { type: string, const: IRR }
+    ProductSummary:
+      type: object
+      required: [id, slug, name, available]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        model: { type: string }
+        image: { type: string, format: uri }
+        available: { type: boolean }
+        price: { anyOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+    ProductListEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/ProductSummary' } }
+        meta:
+          type: object
+          required: [limit, offset, total]
+          properties:
+            limit: { type: integer }
+            offset: { type: integer }
+            total: { type: integer }
+    CreateProduct:
+      type: object
+      required: [slug, name, sku, price_rial, on_hand]
+      properties:
+        slug: { type: string, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' }
+        name: { type: string, minLength: 1 }
+        model: { type: string }
+        brand_id: { type: [string, 'null'], format: uuid }
+        category_id: { type: [string, 'null'], format: uuid }
+        short_description: { type: string }
+        description: { type: string }
+        state: { type: string, enum: [draft, active], default: draft }
+        sku: { type: string, minLength: 1 }
+        variant_title: { type: string }
+        price_rial: { type: integer, format: int64, minimum: 0 }
+        compare_at_rial: { type: [integer, 'null'], format: int64, minimum: 0 }
+        on_hand: { type: integer, minimum: 0 }
+        weight_grams: { type: [integer, 'null'], minimum: 0 }
+        image_url: { type: string, format: uri }
+        image_alt: { type: string }
+    MediaObject:
+      type: object
+      required: [key, url, mime_type, size, sha256]
+      properties:
+        key: { type: string }
+        url: { type: string, format: uri }
+        mime_type: { type: string }
+        size: { type: integer, format: int64, minimum: 1 }
+        sha256: { type: string, pattern: '^[a-f0-9]{64}$' }

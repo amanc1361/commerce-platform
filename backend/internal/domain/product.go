@@ -9,11 +9,11 @@ type Specification struct {
 	Value string `json:"value"`
 }
 type ProductImage struct {
-	URL       string `json:"url"`
-	Alt       string `json:"alt"`
-	Position  int    `json:"position"`
-	Kind      string `json:"kind"`
-	Primary   bool   `json:"primary"`
+	URL      string `json:"url"`
+	Alt      string `json:"alt"`
+	Position int    `json:"position"`
+	Kind     string `json:"kind"`
+	Primary  bool   `json:"primary"`
 }
 type ProductCategory struct {
 	ID         string `json:"id"`
@@ -28,23 +28,23 @@ type ProductAttribute struct {
 	ForVariation bool     `json:"forVariation"`
 }
 type ProductVariant struct {
-	ID           string            `json:"id"`
-	SKU          string            `json:"sku"`
-	Title        string            `json:"title"`
-	Attributes   map[string]string `json:"attributes"`
-	WeightGrams  int               `json:"weightGrams,omitempty"`
-	AvailableUnits int             `json:"availableUnits"`
-	Purchasable  bool              `json:"purchasable"`
-	StockStatus  string            `json:"stockStatus"`
-	Price        *Money            `json:"price"`
-	RegularPrice *Money            `json:"regularPrice,omitempty"`
-	Image        string            `json:"image,omitempty"`
+	ID             string            `json:"id"`
+	SKU            string            `json:"sku"`
+	Title          string            `json:"title"`
+	Attributes     map[string]string `json:"attributes"`
+	WeightGrams    int               `json:"weightGrams,omitempty"`
+	AvailableUnits int               `json:"availableUnits"`
+	Purchasable    bool              `json:"purchasable"`
+	StockStatus    string            `json:"stockStatus"`
+	Price          *Money            `json:"price"`
+	RegularPrice   *Money            `json:"regularPrice,omitempty"`
+	Image          string            `json:"image,omitempty"`
 }
 type ProductSEO struct {
-	Title         string `json:"title,omitempty"`
-	Description   string `json:"description,omitempty"`
-	CanonicalURL  string `json:"canonicalUrl,omitempty"`
-	OGImage       string `json:"ogImage,omitempty"`
+	Title        string `json:"title,omitempty"`
+	Description  string `json:"description,omitempty"`
+	CanonicalURL string `json:"canonicalUrl,omitempty"`
+	OGImage      string `json:"ogImage,omitempty"`
 }
 type ProductQuality struct {
 	Score         int      `json:"score"`
