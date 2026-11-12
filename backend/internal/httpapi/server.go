@@ -1,0 +1,301 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dysonkala/platform/backend/internal/auth"
+	"github.com/dysonkala/platform/backend/internal/catalog"
+	"github.com/dysonkala/platform/backend/internal/commerce"
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type authContextKey struct{}
+
+type Server struct {
+	repo        *catalog.Repository
+	db          *pgxpool.Pool
+	otp         *auth.OTPService
+	tokens      *auth.TokenService
+	commerce    *commerce.Service
+	development bool
+	revealOTP   bool
+	mockPayment bool
+}
+
+func New(db *pgxpool.Pool, repo *catalog.Repository, otp *auth.OTPService, tokens *auth.TokenService, commerceService *commerce.Service, development, revealOTP, mockPayment bool) *Server {
+	return &Server{repo: repo, db: db, otp: otp, tokens: tokens, commerce: commerceService, development: development, revealOTP: revealOTP, mockPayment: mockPayment}
+}
+func (s *Server) Router(origin string) http.Handler {
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer, middleware.Timeout(15*time.Second), securityHeaders)
+	r.Get("/healthz", s.health)
+	r.Route("/api/v1", func(r chi.Router) {
+		r.Get("/products", s.products)
+		r.Get("/products/{slug}", s.product)
+		r.Get("/categories", s.categories)
+		r.Get("/categories/{slug}/brands", s.categoryBrands)
+		r.Get("/shipping-methods", s.shippingMethods)
+		r.Post("/auth/otp/request", s.requestOTP)
+		r.Post("/auth/otp/verify", s.verifyOTP)
+		r.Post("/auth/refresh", s.refresh)
+		r.Post("/auth/logout", s.logout)
+		r.Group(func(r chi.Router) {
+			r.Use(s.authorize("customer", "administrator", "catalog_manager", "order_manager"))
+			r.Get("/me", s.me)
+			r.Patch("/me", s.updateMe)
+			r.Get("/addresses", s.addresses)
+			r.Post("/addresses", s.createAddress)
+			r.Delete("/addresses/{id}", s.deleteAddress)
+			r.Get("/cart", s.getCart)
+			r.Post("/cart/items", s.addCartItem)
+			r.Patch("/cart/items/{variantID}", s.setCartItem)
+			r.Delete("/cart/items/{variantID}", s.deleteCartItem)
+			r.Get("/wishlist", s.wishlist)
+			r.Put("/wishlist/{productID}", s.addWishlist)
+			r.Delete("/wishlist/{productID}", s.deleteWishlist)
+			r.Post("/orders", s.createOrder)
+			r.Get("/orders", s.orders)
+			r.Get("/orders/{id}", s.order)
+		})
+		r.Get("/payments/callback", s.paymentCallback)
+		r.Get("/payments/mock/{authority}/complete", s.mockPaymentComplete)
+		r.With(s.authorize("administrator", "catalog_manager", "order_manager")).Get("/admin/summary", s.adminSummary)
+		r.Route("/admin", func(r chi.Router) {
+			r.With(s.authorize("administrator", "catalog_manager")).Get("/products", s.adminProducts)
+			r.With(s.authorize("administrator", "catalog_manager")).Post("/products", s.adminCreateProduct)
+			r.With(s.authorize("administrator", "catalog_manager")).Patch("/products/{id}", s.adminUpdateProduct)
+			r.With(s.authorize("administrator", "catalog_manager")).Get("/brands", s.adminBrands)
+			r.With(s.authorize("administrator", "catalog_manager")).Post("/brands", s.adminCreateBrand)
+			r.With(s.authorize("administrator", "catalog_manager")).Get("/categories", s.adminCategories)
+			r.With(s.authorize("administrator", "catalog_manager")).Post("/categories", s.adminCreateCategory)
+			r.With(s.authorize("administrator", "catalog_manager")).Patch("/categories/{id}", s.adminUpdateCategory)
+			r.With(s.authorize("administrator", "order_manager")).Get("/orders", s.adminOrders)
+			r.With(s.authorize("administrator", "order_manager")).Patch("/orders/{id}", s.adminUpdateOrder)
+			r.With(s.authorize("administrator", "order_manager")).Get("/customers", s.adminCustomers)
+		})
+	})
+	return cors(origin, r)
+}
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+	defer cancel()
+	if s.db.Ping(ctx) != nil {
+		problem(w, 503, "service_unavailable", "سرویس موقتاً در دسترس نیست.")
+		return
+	}
+	write(w, 200, map[string]string{"status": "ok"})
+}
+func (s *Server) products(w http.ResponseWriter, r *http.Request) {
+	limit := intParam(r, "limit", 12, 1, 50)
+	offset := intParam(r, "offset", 0, 0, 10000)
+	filter := catalog.Filter{Query: r.URL.Query().Get("q"), Category: r.URL.Query().Get("category"), Brand: r.URL.Query().Get("brand"), Sort: r.URL.Query().Get("sort"), Available: r.URL.Query().Get("available") == "true", Limit: limit, Offset: offset}
+	items, err := s.repo.Search(r.Context(), filter)
+	if err != nil {
+		problem(w, 500, "internal_error", "خطایی در دریافت محصولات رخ داد.")
+		return
+	}
+	total, err := s.repo.Count(r.Context(), filter)
+	if err != nil {
+		problem(w, 500, "internal_error", "خطایی در شمارش محصولات رخ داد.")
+		return
+	}
+	write(w, 200, map[string]any{"data": items, "meta": map[string]int{"limit": limit, "offset": offset, "total": total}})
+}
+func (s *Server) adminSummary(w http.ResponseWriter, r *http.Request) {
+	var products, orders, lowStock int64
+	var revenue int64
+	err := s.db.QueryRow(r.Context(), `SELECT (SELECT count(*) FROM products WHERE state='active'),(SELECT count(*) FROM orders),(SELECT count(*) FROM inventory WHERE on_hand-reserved<=3),(SELECT COALESCE(sum(total_rial),0) FROM orders WHERE status IN ('paid','processing','shipped','delivered'))`).Scan(&products, &orders, &lowStock, &revenue)
+	if err != nil {
+		problem(w, 500, "internal_error", "دریافت آمار انجام نشد.")
+		return
+	}
+	write(w, 200, map[string]any{"data": map[string]int64{"products": products, "orders": orders, "low_stock": lowStock, "revenue_rial": revenue}})
+}
+func (s *Server) authorize(roles ...string) func(http.Handler) http.Handler {
+	allowed := map[string]bool{}
+	for _, role := range roles {
+		allowed[role] = true
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if raw == "" {
+				if cookie, err := r.Cookie("dysonkala_access"); err == nil {
+					raw = cookie.Value
+				}
+			}
+			claims, err := s.tokens.VerifyAccess(raw)
+			if err != nil {
+				problem(w, 401, "unauthorized", "برای ادامه وارد حساب شوید.")
+				return
+			}
+			if !allowed[claims.Role] {
+				problem(w, 403, "forbidden", "دسترسی کافی ندارید.")
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), authContextKey{}, claims)))
+		})
+	}
+}
+func (s *Server) requestOTP(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Phone string `json:"phone"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body) != nil {
+		problem(w, 400, "invalid_request", "شماره موبایل معتبر نیست.")
+		return
+	}
+	phone, err := auth.NormalizeIranianMobile(body.Phone)
+	if err != nil {
+		problem(w, 422, "invalid_phone", "شماره موبایل ایرانی را درست وارد کنید.")
+		return
+	}
+	code, err := s.otp.Request(r.Context(), phone)
+	if errors.Is(err, auth.ErrRateLimited) {
+		problem(w, 429, "rate_limited", "برای ارسال دوباره کمی صبر کنید.")
+		return
+	}
+	if err != nil {
+		problem(w, 500, "sms_failed", "ارسال کد انجام نشد.")
+		return
+	}
+	response := map[string]any{"ok": true, "expires_in": 120, "resend_after": 60}
+	if s.revealOTP {
+		response["development_code"] = code
+	}
+	write(w, 202, response)
+}
+func (s *Server) verifyOTP(w http.ResponseWriter, r *http.Request) {
+	var body struct{ Phone, Code string }
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body) != nil {
+		problem(w, 400, "invalid_request", "اطلاعات واردشده معتبر نیست.")
+		return
+	}
+	phone, err := auth.NormalizeIranianMobile(body.Phone)
+	if err != nil || len(body.Code) != 6 {
+		problem(w, 422, "invalid_code", "کد واردشده معتبر نیست.")
+		return
+	}
+	if err = s.otp.Verify(r.Context(), phone, body.Code); err != nil {
+		problem(w, 401, "invalid_code", "کد نادرست یا منقضی شده است.")
+		return
+	}
+	var userID, role string
+	tx, txErr := s.db.Begin(r.Context())
+	if txErr != nil { problem(w, 500, "internal_error", "ورود انجام نشد."); return }
+	defer tx.Rollback(r.Context())
+	err = tx.QueryRow(r.Context(), `INSERT INTO users(phone,phone_verified_at) VALUES($1,now()) ON CONFLICT(phone) DO UPDATE SET phone_verified_at=COALESCE(users.phone_verified_at,now()),updated_at=now() RETURNING id::text`, phone).Scan(&userID)
+	if err == nil { _, err = tx.Exec(r.Context(), `INSERT INTO user_roles(user_id,role_id) SELECT $1,id FROM roles WHERE code='customer' ON CONFLICT DO NOTHING`, userID) }
+	if err == nil { err = tx.QueryRow(r.Context(), `SELECT COALESCE((SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=$1 ORDER BY CASE r.code WHEN 'administrator' THEN 1 WHEN 'catalog_manager' THEN 2 WHEN 'order_manager' THEN 3 ELSE 4 END LIMIT 1),'customer')`, userID).Scan(&role) }
+	if err != nil {
+		problem(w, 500, "internal_error", "ورود انجام نشد.")
+		return
+	}
+	if err = tx.Commit(r.Context()); err != nil { problem(w, 500, "internal_error", "ورود انجام نشد."); return }
+	access, refresh, err := s.tokens.Pair(userID, role)
+	if err != nil {
+		problem(w, 500, "internal_error", "ورود انجام نشد.")
+		return
+	}
+	if _, err = s.db.Exec(r.Context(), `INSERT INTO user_sessions(user_id,refresh_token_hash,expires_at,user_agent) VALUES($1,$2,now()+interval '30 days',$3)`, userID, auth.HashToken(refresh), r.UserAgent()); err != nil {
+		problem(w, 500, "internal_error", "ورود انجام نشد.")
+		return
+	}
+	s.setSessionCookies(w, access, refresh)
+	write(w, 200, map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": 900})
+}
+func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
+	cookie, err := r.Cookie("dysonkala_refresh")
+	if err != nil {
+		problem(w, 401, "unauthorized", "نشست معتبر نیست.")
+		return
+	}
+	claims, err := s.tokens.VerifyRefresh(cookie.Value)
+	if err != nil {
+		problem(w, 401, "unauthorized", "نشست معتبر نیست.")
+		return
+	}
+	tag, err := s.db.Exec(r.Context(), `UPDATE user_sessions SET revoked_at=now() WHERE refresh_token_hash=$1 AND user_id=$2 AND revoked_at IS NULL AND expires_at>now()`, auth.HashToken(cookie.Value), claims.UserID)
+	if err != nil || tag.RowsAffected() != 1 {
+		problem(w, 401, "unauthorized", "نشست معتبر نیست.")
+		return
+	}
+	access, refresh, err := s.tokens.Pair(claims.UserID, claims.Role)
+	if err != nil {
+		problem(w, 500, "internal_error", "تمدید نشست انجام نشد.")
+		return
+	}
+	if _, err = s.db.Exec(r.Context(), `INSERT INTO user_sessions(user_id,refresh_token_hash,expires_at,user_agent) VALUES($1,$2,now()+interval '30 days',$3)`, claims.UserID, auth.HashToken(refresh), r.UserAgent()); err != nil {
+		problem(w, 500, "internal_error", "تمدید نشست انجام نشد.")
+		return
+	}
+	s.setSessionCookies(w, access, refresh)
+	write(w, 200, map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": 900})
+}
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	if cookie, err := r.Cookie("dysonkala_refresh"); err == nil {
+		_, _ = s.db.Exec(r.Context(), `UPDATE user_sessions SET revoked_at=now() WHERE refresh_token_hash=$1 AND revoked_at IS NULL`, auth.HashToken(cookie.Value))
+	}
+	http.SetCookie(w, &http.Cookie{Name: "dysonkala_refresh", Value: "", Path: "/api/v1/auth", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: "dysonkala_access", Value: "", Path: "/", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	w.WriteHeader(http.StatusNoContent)
+}
+func (s *Server) setSessionCookies(w http.ResponseWriter, access, refresh string) {
+	http.SetCookie(w, &http.Cookie{Name: "dysonkala_refresh", Value: refresh, Path: "/api/v1/auth", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: 2592000})
+	http.SetCookie(w, &http.Cookie{Name: "dysonkala_access", Value: access, Path: "/", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: 900})
+}
+func intParam(r *http.Request, key string, fallback, min, max int) int {
+	value, err := strconv.Atoi(r.URL.Query().Get(key))
+	if err != nil {
+		return fallback
+	}
+	if value < min {
+		return min
+	}
+	if value > max {
+		return max
+	}
+	return value
+}
+func write(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+func problem(w http.ResponseWriter, status int, code, message string) {
+	write(w, status, map[string]any{"error": map[string]string{"code": code, "message": message}})
+}
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+		next.ServeHTTP(w, r)
+	})
+}
+func cors(origin string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Origin") == origin {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+		}
+		if r.Method == http.MethodOptions {
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+			w.WriteHeader(204)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

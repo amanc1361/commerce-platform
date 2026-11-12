@@ -1,0 +1,40 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"time"
+)
+
+type Config struct {
+	Address, DatabaseURL, RedisURL, AppOrigin      string
+	AccessSecret, RefreshSecret, SMSProvider       string
+	KavenegarAPIKey, KavenegarTemplate             string
+	PaymentProvider, ZibalMerchantID, PublicAPIURL string
+	MediaRoot, ImportRoot, MediaBaseURL            string
+	OTPExpiry, AccessExpiry, RefreshExpiry         time.Duration
+}
+
+func Load() (Config, error) {
+	c := Config{Address: env("HTTP_ADDRESS", ":8080"), DatabaseURL: os.Getenv("DATABASE_URL"), RedisURL: os.Getenv("REDIS_URL"), AppOrigin: env("APP_ORIGIN", "http://localhost:3000"), AccessSecret: os.Getenv("JWT_ACCESS_SECRET"), RefreshSecret: os.Getenv("JWT_REFRESH_SECRET"), SMSProvider: env("SMS_PROVIDER", "console"), KavenegarAPIKey: os.Getenv("KAVENEGAR_API_KEY"), KavenegarTemplate: env("KAVENEGAR_TEMPLATE", "dysonkala-login"), PaymentProvider: env("PAYMENT_PROVIDER", "disabled"), ZibalMerchantID: os.Getenv("ZIBAL_MERCHANT_ID"), PublicAPIURL: env("PUBLIC_API_URL", "http://localhost:8080"), MediaRoot: env("MEDIA_ROOT", "/data/media"), ImportRoot: env("IMPORT_ROOT", "/data/imports"), MediaBaseURL: env("MEDIA_BASE_URL", "http://localhost:8080/media"), OTPExpiry: 2 * time.Minute, AccessExpiry: 15 * time.Minute, RefreshExpiry: 30 * 24 * time.Hour}
+	if c.DatabaseURL == "" || c.RedisURL == "" {
+		return c, fmt.Errorf("DATABASE_URL and REDIS_URL are required")
+	}
+	if len(c.AccessSecret) < 32 || len(c.RefreshSecret) < 32 {
+		return c, fmt.Errorf("JWT secrets must be at least 32 bytes")
+	}
+	if c.SMSProvider == "kavenegar" && c.KavenegarAPIKey == "" {
+		return c, fmt.Errorf("KAVENEGAR_API_KEY is required for kavenegar")
+	}
+	if c.PaymentProvider == "zibal" && c.ZibalMerchantID == "" {
+		return c, fmt.Errorf("ZIBAL_MERCHANT_ID is required for zibal")
+	}
+	return c, nil
+}
+
+func env(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}

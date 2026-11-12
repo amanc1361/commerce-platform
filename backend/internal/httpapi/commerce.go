@@ -1,0 +1,299 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"regexp"
+	"strings"
+
+	"github.com/dysonkala/platform/backend/internal/auth"
+	"github.com/dysonkala/platform/backend/internal/commerce"
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+)
+
+var postalCodePattern = regexp.MustCompile(`^[0-9]{10}$`)
+
+func (s *Server) currentUser(r *http.Request) (auth.Claims, bool) {
+	claims, ok := r.Context().Value(authContextKey{}).(auth.Claims)
+	return claims, ok
+}
+func (s *Server) product(w http.ResponseWriter, r *http.Request) {
+	item, err := s.repo.BySlug(r.Context(), chi.URLParam(r, "slug"))
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 404, "not_found", "محصول پیدا نشد.")
+		return
+	}
+	if err != nil {
+		problem(w, 500, "internal_error", "دریافت محصول انجام نشد.")
+		return
+	}
+	write(w, 200, map[string]any{"data": item})
+}
+func (s *Server) categories(w http.ResponseWriter, r *http.Request) {
+	items, err := s.repo.Categories(r.Context())
+	if err != nil {
+		problem(w, 500, "internal_error", "دریافت دسته‌ها انجام نشد.")
+		return
+	}
+	write(w, 200, map[string]any{"data": items})
+}
+func (s *Server) categoryBrands(w http.ResponseWriter, r *http.Request) {
+	items, err := s.repo.CategoryBrands(r.Context(), chi.URLParam(r, "slug"))
+	if err != nil {
+		problem(w, 500, "internal_error", "دریافت برندهای دسته انجام نشد.")
+		return
+	}
+	write(w, 200, map[string]any{"data": items})
+}
+func (s *Server) shippingMethods(w http.ResponseWriter, r *http.Request) {
+	subtotal := int64(intParam(r, "subtotal", 0, 0, 2_000_000_000))
+	items, err := s.commerce.ShippingMethods(r.Context(), subtotal)
+	if err != nil {
+		problem(w, 500, "internal_error", "دریافت روش‌های ارسال انجام نشد.")
+		return
+	}
+	write(w, 200, map[string]any{"data": items})
+}
+
+func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	profile, err := s.commerce.Profile(r.Context(), claims.UserID)
+	if err != nil {
+		problem(w, 404, "not_found", "حساب کاربری پیدا نشد.")
+		return
+	}
+	write(w, 200, map[string]any{"data": profile})
+}
+func (s *Server) updateMe(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	var body struct {
+		FirstName string `json:"first_name"`
+		LastName  string `json:"last_name"`
+	}
+	if decodeJSON(w, r, &body) != nil {
+		return
+	}
+	body.FirstName = strings.TrimSpace(body.FirstName)
+	body.LastName = strings.TrimSpace(body.LastName)
+	if len([]rune(body.FirstName)) > 80 || len([]rune(body.LastName)) > 80 {
+		problem(w, 422, "invalid_name", "نام واردشده معتبر نیست.")
+		return
+	}
+	profile, err := s.commerce.UpdateProfile(r.Context(), claims.UserID, body.FirstName, body.LastName)
+	if err != nil {
+		problem(w, 500, "internal_error", "ذخیرهٔ اطلاعات انجام نشد.")
+		return
+	}
+	write(w, 200, map[string]any{"data": profile})
+}
+func (s *Server) addresses(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	items, err := s.commerce.Addresses(r.Context(), claims.UserID)
+	if err != nil {
+		problem(w, 500, "internal_error", "دریافت نشانی‌ها انجام نشد.")
+		return
+	}
+	write(w, 200, map[string]any{"data": items})
+}
+func (s *Server) createAddress(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	var body commerce.Address
+	if decodeJSON(w, r, &body) != nil {
+		return
+	}
+	phone, err := auth.NormalizeIranianMobile(body.Phone)
+	if err != nil {
+		problem(w, 422, "invalid_phone", "شماره موبایل معتبر نیست.")
+		return
+	}
+	body.Phone = phone
+	body.PostalCode = normalizeDigits(body.PostalCode)
+	if !postalCodePattern.MatchString(body.PostalCode) || strings.TrimSpace(body.Province) == "" || strings.TrimSpace(body.City) == "" || len([]rune(strings.TrimSpace(body.Address))) < 5 {
+		problem(w, 422, "invalid_address", "نشانی یا کد پستی معتبر نیست.")
+		return
+	}
+	item, err := s.commerce.CreateAddress(r.Context(), claims.UserID, body)
+	if err != nil {
+		problem(w, 500, "internal_error", "ذخیرهٔ نشانی انجام نشد.")
+		return
+	}
+	write(w, 201, map[string]any{"data": item})
+}
+func (s *Server) deleteAddress(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	err := s.commerce.DeleteAddress(r.Context(), claims.UserID, chi.URLParam(r, "id"))
+	if errors.Is(err, commerce.ErrNotFound) {
+		problem(w, 404, "not_found", "نشانی پیدا نشد.")
+		return
+	}
+	if err != nil {
+		problem(w, 500, "internal_error", "حذف نشانی انجام نشد.")
+		return
+	}
+	w.WriteHeader(204)
+}
+
+func (s *Server) getCart(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	cart, err := s.commerce.Cart(r.Context(), claims.UserID)
+	if err != nil {
+		problem(w, 500, "internal_error", "دریافت سبد انجام نشد.")
+		return
+	}
+	write(w, 200, map[string]any{"data": cart})
+}
+func (s *Server) addCartItem(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	var body struct {
+		ProductID string `json:"product_id"`
+		VariantID string `json:"variant_id"`
+		Quantity  int    `json:"quantity"`
+	}
+	if decodeJSON(w, r, &body) != nil {
+		return
+	}
+	cart, err := s.commerce.AddCartItem(r.Context(), claims.UserID, body.ProductID, body.VariantID, body.Quantity)
+	if handleCommerceError(w, err) {
+		return
+	}
+	write(w, 200, map[string]any{"data": cart})
+}
+func (s *Server) setCartItem(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	var body struct {
+		Quantity int `json:"quantity"`
+	}
+	if decodeJSON(w, r, &body) != nil {
+		return
+	}
+	cart, err := s.commerce.SetCartItem(r.Context(), claims.UserID, chi.URLParam(r, "variantID"), body.Quantity)
+	if handleCommerceError(w, err) {
+		return
+	}
+	write(w, 200, map[string]any{"data": cart})
+}
+func (s *Server) deleteCartItem(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	cart, err := s.commerce.SetCartItem(r.Context(), claims.UserID, chi.URLParam(r, "variantID"), 0)
+	if handleCommerceError(w, err) {
+		return
+	}
+	write(w, 200, map[string]any{"data": cart})
+}
+
+func (s *Server) wishlist(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	items, err := s.commerce.Wishlist(r.Context(), claims.UserID)
+	if err != nil {
+		problem(w, 500, "internal_error", "دریافت علاقه‌مندی‌ها انجام نشد.")
+		return
+	}
+	write(w, 200, map[string]any{"data": items})
+}
+func (s *Server) addWishlist(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	err := s.commerce.SetWishlist(r.Context(), claims.UserID, chi.URLParam(r, "productID"), true)
+	if handleCommerceError(w, err) {
+		return
+	}
+	w.WriteHeader(204)
+}
+func (s *Server) deleteWishlist(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	err := s.commerce.SetWishlist(r.Context(), claims.UserID, chi.URLParam(r, "productID"), false)
+	if err != nil {
+		problem(w, 500, "internal_error", "حذف علاقه‌مندی انجام نشد.")
+		return
+	}
+	w.WriteHeader(204)
+}
+
+func (s *Server) createOrder(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	var body struct {
+		AddressID      string `json:"address_id"`
+		ShippingMethod string `json:"shipping_method"`
+		Note           string `json:"note"`
+	}
+	if decodeJSON(w, r, &body) != nil {
+		return
+	}
+	order, err := s.commerce.CreateOrder(r.Context(), claims.UserID, body.AddressID, body.ShippingMethod, strings.TrimSpace(body.Note), r.Header.Get("Idempotency-Key"))
+	if handleCommerceError(w, err) {
+		return
+	}
+	write(w, 201, map[string]any{"data": order})
+}
+func (s *Server) orders(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	items, err := s.commerce.Orders(r.Context(), claims.UserID)
+	if err != nil {
+		problem(w, 500, "internal_error", "دریافت سفارش‌ها انجام نشد.")
+		return
+	}
+	write(w, 200, map[string]any{"data": items})
+}
+func (s *Server) order(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	item, err := s.commerce.Order(r.Context(), claims.UserID, chi.URLParam(r, "id"))
+	if handleCommerceError(w, err) {
+		return
+	}
+	write(w, 200, map[string]any{"data": item})
+}
+func (s *Server) paymentCallback(w http.ResponseWriter, r *http.Request) {
+	authority := r.URL.Query().Get("trackId")
+	if authority == "" {
+		authority = r.URL.Query().Get("authority")
+	}
+	success := r.URL.Query().Get("success") == "1" || strings.EqualFold(r.URL.Query().Get("success"), "true")
+	order, err := s.commerce.CompletePayment(r.Context(), authority, success)
+	if handleCommerceError(w, err) {
+		return
+	}
+	write(w, 200, map[string]any{"data": order})
+}
+func (s *Server) mockPaymentComplete(w http.ResponseWriter, r *http.Request) {
+	if !s.mockPayment {
+		problem(w, 404, "not_found", "مسیر پیدا نشد.")
+		return
+	}
+	order, err := s.commerce.CompletePayment(r.Context(), chi.URLParam(r, "authority"), true)
+	if handleCommerceError(w, err) {
+		return
+	}
+	write(w, 200, map[string]any{"data": order, "message": "پرداخت آزمایشی با موفقیت ثبت شد."})
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(destination); err != nil {
+		problem(w, 400, "invalid_request", "اطلاعات درخواست معتبر نیست.")
+		return err
+	}
+	return nil
+}
+func handleCommerceError(w http.ResponseWriter, err error) bool {
+	if err == nil {
+		return false
+	}
+	switch {
+	case errors.Is(err, commerce.ErrNotFound):
+		problem(w, 404, "not_found", "مورد درخواستی پیدا نشد.")
+	case errors.Is(err, commerce.ErrOutOfStock):
+		problem(w, 409, "out_of_stock", "موجودی کالا کافی نیست.")
+	case errors.Is(err, commerce.ErrEmptyCart):
+		problem(w, 409, "empty_cart", "سبد خرید خالی است.")
+	case errors.Is(err, commerce.ErrConflict):
+		problem(w, 409, "conflict", "درخواست با وضعیت فعلی سازگار نیست.")
+	default:
+		problem(w, 500, "internal_error", "انجام عملیات ممکن نشد.")
+	}
+	return true
+}
+func normalizeDigits(value string) string {
+	return strings.NewReplacer("۰", "0", "۱", "1", "۲", "2", "۳", "3", "۴", "4", "۵", "5", "۶", "6", "۷", "7", "۸", "8", "۹", "9", "٠", "0", "١", "1", "٢", "2", "٣", "3", "٤", "4", "٥", "5", "٦", "6", "٧", "7", "٨", "8", "٩", "9", " ", "", "-", "").Replace(value)
+}

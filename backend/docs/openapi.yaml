@@ -1,0 +1,46 @@
+openapi: 3.1.0
+info:
+  title: Dysonkala API
+  version: 1.0.0
+  description: API مستقل تجارت الکترونیک دایسون‌کالا
+servers:
+  - url: /api/v1
+paths:
+  /products:
+    get:
+      summary: فهرست محصولات فعال
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        '200': { description: فهرست صفحه‌بندی‌شده }
+  /auth/otp/request:
+    post:
+      summary: درخواست کد ورود برای موبایل ایرانی
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [phone], properties: { phone: { type: string, examples: ['09123456789'] } } } } }
+      responses:
+        '202': { description: کد پذیرفته شد }
+        '429': { description: محدودیت ارسال }
+  /auth/otp/verify:
+    post:
+      summary: تأیید کد و ایجاد نشست
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [phone, code], properties: { phone: { type: string }, code: { type: string, pattern: '^[0-9]{6}$' } } } } }
+      responses:
+        '200': { description: توکن دسترسی و refresh cookie }
+        '401': { description: کد نادرست یا منقضی }
+  /auth/refresh:
+    post:
+      summary: چرخش refresh token و صدور access token جدید
+      responses:
+        '200': { description: نشست تمدید شد }
+        '401': { description: نشست معتبر نیست }
+  /auth/logout:
+    post:
+      summary: ابطال نشست و پاک‌کردن کوکی‌ها
+      responses:
+        '204': { description: خروج انجام شد }
+
