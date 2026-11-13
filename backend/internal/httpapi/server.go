@@ -19,6 +19,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 )
 
 type authContextKey struct{}
@@ -26,6 +27,7 @@ type authContextKey struct{}
 type Server struct {
 	repo         *catalog.Repository
 	db           *pgxpool.Pool
+	redis        *redis.Client
 	otp          *auth.OTPService
 	tokens       *auth.TokenService
 	commerce     *commerce.Service
@@ -39,13 +41,14 @@ type Server struct {
 	mockPayment  bool
 }
 
-func New(db *pgxpool.Pool, repo *catalog.Repository, otp *auth.OTPService, tokens *auth.TokenService, commerceService *commerce.Service, media *storage.Local, imports *importer.Service, development, revealOTP, mockPayment bool) *Server {
-	return &Server{repo: repo, db: db, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), catalogAdmin: catalog.NewAdminService(db), media: media, imports: imports, operations: &operations.Service{DB: db}, development: development, revealOTP: revealOTP, mockPayment: mockPayment}
+func New(db *pgxpool.Pool, redisClient *redis.Client, repo *catalog.Repository, otp *auth.OTPService, tokens *auth.TokenService, commerceService *commerce.Service, media *storage.Local, imports *importer.Service, development, revealOTP, mockPayment bool) *Server {
+	return &Server{repo: repo, db: db, redis: redisClient, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), catalogAdmin: catalog.NewAdminService(db), media: media, imports: imports, operations: &operations.Service{DB: db}, development: development, revealOTP: revealOTP, mockPayment: mockPayment}
 }
 func (s *Server) Router(origin string) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer, middleware.Timeout(15*time.Second), securityHeaders)
 	r.Get("/healthz", s.health)
+	r.Get("/readyz", s.ready)
 	r.Get("/media/*", s.serveMedia)
 	r.Head("/media/*", s.serveMedia)
 	r.Route("/api/v1", func(r chi.Router) {
@@ -119,9 +122,12 @@ func (s *Server) Router(origin string) http.Handler {
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	write(w, 200, map[string]string{"status": "ok"})
+}
+func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), time.Second)
 	defer cancel()
-	if s.db.Ping(ctx) != nil {
+	if s.db.Ping(ctx) != nil || s.redis.Ping(ctx).Err() != nil {
 		problem(w, 503, "service_unavailable", "سرویس موقتاً در دسترس نیست.")
 		return
 	}
@@ -346,6 +352,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})
@@ -359,7 +366,8 @@ func cors(origin string, next http.Handler) http.Handler {
 		}
 		if r.Method == http.MethodOptions {
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Max-Age", "600")
 			w.WriteHeader(204)
 			return
 		}

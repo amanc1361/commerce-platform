@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -25,10 +24,12 @@ import (
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
-		resp, err := http.Get("http://127.0.0.1:8080/healthz")
+		client := http.Client{Timeout: 2 * time.Second}
+		resp, err := client.Get("http://127.0.0.1:8080/readyz")
 		if err != nil || resp.StatusCode != 200 {
 			os.Exit(1)
 		}
+		_ = resp.Body.Close()
 		return
 	}
 	cfg, err := config.Load()
@@ -98,8 +99,8 @@ func main() {
 			}
 		}
 	}()
-	development := strings.HasPrefix(cfg.AppOrigin, "http://localhost")
-	server := httpapi.New(db, catalog.NewRepository(db), otp, auth.NewTokenService(cfg.AccessSecret, cfg.RefreshSecret, cfg.AccessExpiry, cfg.RefreshExpiry), commerceService, media, importService, development, cfg.SMSProvider == "console" && development, cfg.PaymentProvider == "mock" && development)
+	development := cfg.Environment == "development"
+	server := httpapi.New(db, redisClient, catalog.NewRepository(db), otp, auth.NewTokenService(cfg.AccessSecret, cfg.RefreshSecret, cfg.AccessExpiry, cfg.RefreshExpiry), commerceService, media, importService, development, cfg.SMSProvider == "console" && development, cfg.PaymentProvider == "mock" && development)
 	httpServer := &http.Server{Addr: cfg.Address, Handler: server.Router(cfg.AppOrigin), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		slog.Info("api listening", "address", cfg.Address)
