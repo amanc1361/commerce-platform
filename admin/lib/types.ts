@@ -46,6 +46,7 @@ export type CartItem = { variant_id:string; product_id:string; slug:string; name
 export type Cart = { id:string; items:CartItem[]; subtotal_rial:number; item_count:number };
 export type Address = { id:string; title:string; recipient_name:string; phone:string; province:string; city:string; address:string; postal_code:string };
 export type ShippingMethod = { code:string; title:string; description:string; price_rial:number };
-export type Order = { id:string; number:number; status:string; subtotal_rial:number; shipping_rial:number; discount_rial:number; total_rial:number; shipping_method:string; tracking_code?:string; created_at:string; payment_url?:string };
+export type OrderItem = { id:string; variant_id?:string; product_name:string; variant_title?:string; sku:string; unit_price_rial:number; quantity:number; line_total_rial:number };
+export type Order = { id:string; number:number; status:string; payment_status?:string; subtotal_rial:number; shipping_rial:number; discount_rial:number; total_rial:number; shipping_method:string; tracking_code?:string; created_at:string; payment_url?:string; address?:Address; items?:OrderItem[] };
 export type Profile = { id:string; phone:string; first_name:string; last_name:string; role:string };
 
