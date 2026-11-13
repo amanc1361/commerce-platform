@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Dysonkala API
-  version: 1.4.0
+  version: 1.5.0
   description: قرارداد API فروشگاه دایسون‌کالا بر پایه schema نسخه دوم؛ همه مبالغ به ریال هستند.
   license: { name: Proprietary, identifier: LicenseRef-Proprietary }
 servers:
@@ -309,6 +309,54 @@ paths:
       responses:
         '200': { description: آدرس پرداخت برگردانده شد }
         '409': { description: وضعیت سفارش یا رزرو اجازه پرداخت نمی‌دهد }
+  /orders/{id}/returns:
+    post:
+      tags: [Commerce]
+      operationId: createReturnRequest
+      summary: ثبت درخواست مرجوعی برای سفارش تحویل‌شده
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, items]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 1000 }
+                items:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [order_item_id, quantity]
+                    properties:
+                      order_item_id: { type: string, format: uuid }
+                      quantity: { type: integer, minimum: 1 }
+      responses:
+        '201': { description: درخواست مرجوعی ثبت شد }
+        '409': { description: سفارش یا تعداد اقلام واجد شرایط نیست }
+  /returns:
+    get:
+      tags: [Commerce]
+      operationId: listMyReturns
+      summary: فهرست درخواست‌های مرجوعی مشتری
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '200': { description: درخواست‌ها همراه اقلام و سوابق بازپرداخت }
+  /returns/{id}/cancel:
+    patch:
+      tags: [Commerce]
+      operationId: cancelMyReturn
+      summary: لغو درخواست پیش از بررسی اپراتور
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: درخواست لغو شد }
+        '409': { description: درخواست دیگر قابل لغو نیست }
   /payments/callback:
     get:
       tags: [Commerce]
@@ -677,6 +725,74 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: کد با کمپین دیگری تداخل دارد }
         '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/returns:
+    get:
+      tags: [Admin]
+      operationId: listAdminReturns
+      summary: صف درخواست‌های مرجوعی
+      description: نیازمند `returns.read`.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [requested, approved, rejected, received, completed, cancelled] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: صف صفحه‌بندی‌شده مرجوعی‌ها }
+  /admin/returns/{id}:
+    get:
+      tags: [Admin]
+      operationId: getAdminReturn
+      summary: پرونده مرجوعی
+      description: نیازمند `returns.read`.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: مرجوعی همراه اقلام و بازپرداخت‌ها }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Admin]
+      operationId: transitionAdminReturn
+      summary: انتقال مرجوعی به مرحله بعد
+      description: نیازمند `returns.write`؛ گزینه restock فقط هنگام دریافت فیزیکی اعمال می‌شود.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [approved, rejected, received, completed, cancelled] }
+                restock: { type: boolean, default: false }
+      responses:
+        '200': { description: مرحله به‌روزرسانی شد }
+        '409': { description: انتقال مرحله مجاز نیست }
+  /admin/returns/{id}/refunds:
+    post:
+      tags: [Admin]
+      operationId: createAdminReturnRefund
+      summary: ثبت نتیجه بازپرداخت مرجوعی دریافت‌شده
+      description: نیازمند `refunds.write`؛ مبلغ از سقف اقلام و مانده پرداخت بیشتر نمی‌شود.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount_rial, status, idempotency_key]
+              properties:
+                amount_rial: { type: integer, format: int64, minimum: 1 }
+                status: { type: string, enum: [succeeded, failed] }
+                provider_reference: { type: string }
+                idempotency_key: { type: string, minLength: 8 }
+      responses:
+        '201': { description: نتیجه بازپرداخت ثبت شد }
+        '409': { description: مبلغ یا وضعیت با مانده سفارش سازگار نیست }
   /admin/imports:
     get:
       tags: [Admin]
@@ -735,6 +851,19 @@ components:
       description: خطای داخلی
       content: { application/json: { schema: { $ref: '#/components/schemas/ProblemEnvelope' } } }
   schemas:
+    ReturnRequest:
+      type: object
+      required: [id, order_id, order_number, status, reason, created_at, items, refunds, max_refundable_rial]
+      properties:
+        id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        order_number: { type: integer, format: int64 }
+        status: { type: string, enum: [requested, approved, rejected, received, completed, cancelled] }
+        reason: { type: string }
+        created_at: { type: string, format: date-time }
+        max_refundable_rial: { type: integer, format: int64, minimum: 0 }
+        items: { type: array, items: { type: object } }
+        refunds: { type: array, items: { type: object } }
     PromotionQuote:
       type: object
       required: [code, name, kind, amount_rial, total_rial]

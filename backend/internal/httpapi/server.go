@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dysonkala/platform/backend/internal/aftersales"
 	"github.com/dysonkala/platform/backend/internal/analytics"
 	"github.com/dysonkala/platform/backend/internal/auth"
 	"github.com/dysonkala/platform/backend/internal/catalog"
@@ -40,13 +41,14 @@ type Server struct {
 	operations   *operations.Service
 	analytics    *analytics.Service
 	promotions   *promotions.Service
+	afterSales   *aftersales.Service
 	development  bool
 	revealOTP    bool
 	mockPayment  bool
 }
 
 func New(db *pgxpool.Pool, redisClient *redis.Client, repo *catalog.Repository, otp *auth.OTPService, tokens *auth.TokenService, commerceService *commerce.Service, media *storage.Local, imports *importer.Service, development, revealOTP, mockPayment bool) *Server {
-	return &Server{repo: repo, db: db, redis: redisClient, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), catalogAdmin: catalog.NewAdminService(db), media: media, imports: imports, operations: &operations.Service{DB: db}, analytics: &analytics.Service{DB: db}, promotions: promotions.New(db), development: development, revealOTP: revealOTP, mockPayment: mockPayment}
+	return &Server{repo: repo, db: db, redis: redisClient, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), catalogAdmin: catalog.NewAdminService(db), media: media, imports: imports, operations: &operations.Service{DB: db}, analytics: &analytics.Service{DB: db}, promotions: promotions.New(db), afterSales: aftersales.New(db), development: development, revealOTP: revealOTP, mockPayment: mockPayment}
 }
 func (s *Server) Router(origin string) http.Handler {
 	r := chi.NewRouter()
@@ -84,6 +86,9 @@ func (s *Server) Router(origin string) http.Handler {
 			r.Get("/orders", s.orders)
 			r.Get("/orders/{id}", s.order)
 			r.Post("/orders/{id}/payment", s.retryOrderPayment)
+			r.Post("/orders/{id}/returns", s.createReturn)
+			r.Get("/returns", s.customerReturns)
+			r.Patch("/returns/{id}/cancel", s.cancelReturn)
 		})
 		r.Get("/payments/callback", s.paymentCallback)
 		r.Get("/payments/mock/{authority}/complete", s.mockPaymentComplete)
@@ -125,6 +130,10 @@ func (s *Server) Router(origin string) http.Handler {
 			r.With(s.requireAnyPermission("promotions.read")).Get("/promotions", s.adminPromotions)
 			r.With(s.requireAnyPermission("promotions.write")).Post("/promotions", s.adminCreatePromotion)
 			r.With(s.requireAnyPermission("promotions.write")).Put("/promotions/{id}", s.adminUpdatePromotion)
+			r.With(s.requireAnyPermission("returns.read")).Get("/returns", s.adminReturns)
+			r.With(s.requireAnyPermission("returns.read")).Get("/returns/{id}", s.adminReturn)
+			r.With(s.requireAnyPermission("returns.write")).Patch("/returns/{id}", s.adminTransitionReturn)
+			r.With(s.requireAnyPermission("refunds.write")).Post("/returns/{id}/refunds", s.adminCreateRefund)
 		})
 	})
 	return cors(origin, r)
