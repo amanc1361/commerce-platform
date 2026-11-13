@@ -8,6 +8,7 @@ import {
   RotateCcw,
   MessageSquareText,
   FileText,
+  UsersRound,
 } from "lucide-react";
 import { AdminClient } from "@/components/admin-client";
 export const metadata = {
@@ -53,6 +54,10 @@ export default function AdminPage() {
           <a href="#content">
             <FileText />
             مدیریت محتوا
+          </a>
+          <a href="#access">
+            <UsersRound />
+            کاربران و دسترسی
           </a>
           <a href="#imports">
             <Upload />

@@ -15,6 +15,7 @@ import { AdminPromotions } from "./admin-promotions";
 import { AdminReturns } from "./admin-returns";
 import { AdminReviews } from "./admin-reviews";
 import { AdminContent } from "./admin-content";
+import { AdminAccess } from "./admin-access";
 
 type Summary = {
   products: number;
@@ -137,6 +138,7 @@ export function AdminClient() {
       <AdminInventory />
       <AdminPromotions />
       <AdminContent />
+      <AdminAccess />
       <AdminCatalogCreate onProductCreated={loadProducts} />
       <section id="products">
         <h2>تنوع‌ها و قیمت</h2>
