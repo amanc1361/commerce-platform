@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dysonkala/platform/backend/internal/analytics"
 	"github.com/dysonkala/platform/backend/internal/auth"
 	"github.com/dysonkala/platform/backend/internal/catalog"
 	"github.com/dysonkala/platform/backend/internal/commerce"
@@ -36,13 +37,14 @@ type Server struct {
 	media        *storage.Local
 	imports      *importer.Service
 	operations   *operations.Service
+	analytics    *analytics.Service
 	development  bool
 	revealOTP    bool
 	mockPayment  bool
 }
 
 func New(db *pgxpool.Pool, redisClient *redis.Client, repo *catalog.Repository, otp *auth.OTPService, tokens *auth.TokenService, commerceService *commerce.Service, media *storage.Local, imports *importer.Service, development, revealOTP, mockPayment bool) *Server {
-	return &Server{repo: repo, db: db, redis: redisClient, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), catalogAdmin: catalog.NewAdminService(db), media: media, imports: imports, operations: &operations.Service{DB: db}, development: development, revealOTP: revealOTP, mockPayment: mockPayment}
+	return &Server{repo: repo, db: db, redis: redisClient, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), catalogAdmin: catalog.NewAdminService(db), media: media, imports: imports, operations: &operations.Service{DB: db}, analytics: &analytics.Service{DB: db}, development: development, revealOTP: revealOTP, mockPayment: mockPayment}
 }
 func (s *Server) Router(origin string) http.Handler {
 	r := chi.NewRouter()
@@ -116,6 +118,7 @@ func (s *Server) Router(origin string) http.Handler {
 			r.With(s.requireAnyPermission("catalog.read")).Get("/inventory/{variantID}/movements", s.adminInventoryMovements)
 			r.With(s.requireAnyPermission("catalog.write")).Post("/inventory/{variantID}/adjustments", s.adminAdjustInventory)
 			r.With(s.requireAnyPermission("customers.read")).Get("/customers", s.adminCustomers)
+			r.With(s.requireAnyPermission("analytics.read")).Get("/analytics", s.adminAnalytics)
 		})
 	})
 	return cors(origin, r)

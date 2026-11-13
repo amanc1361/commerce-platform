@@ -188,6 +188,14 @@ func (r *Repository) BySlug(ctx context.Context, slug string) (domain.Product, e
 	}
 	return p, nil
 }
+
+func (r *Repository) RecordView(ctx context.Context, productID string) error {
+	_, err := r.db.Exec(ctx, `
+		INSERT INTO product_daily_stats(product_id,day,views)
+		VALUES($1,(now() AT TIME ZONE 'Asia/Tehran')::date,1)
+		ON CONFLICT(product_id,day) DO UPDATE SET views=product_daily_stats.views+1`, productID)
+	return err
+}
 func (r *Repository) Categories(ctx context.Context) ([]Category, error) {
 	rows, err := r.db.Query(ctx, `SELECT c.id::text,c.slug,c.name,COALESCE(c.description,''),COALESCE(c.image_url,''),CASE WHEN c.image_url IS NULL THEN '' ELSE 'managed' END,COALESCE(parent.id::text,''),COALESCE(parent.slug,''),count(DISTINCT p.id) FILTER(WHERE p.state='active'),c.is_featured,c.position FROM categories c LEFT JOIN categories parent ON parent.id=c.parent_id LEFT JOIN products p ON p.primary_category_id=c.id OR EXISTS(SELECT 1 FROM product_categories pc WHERE pc.product_id=p.id AND pc.category_id=c.id) WHERE c.is_active GROUP BY c.id,parent.id,parent.slug ORDER BY c.parent_id NULLS FIRST,c.position,c.name`)
 	if err != nil {

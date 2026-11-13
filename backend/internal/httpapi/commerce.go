@@ -30,6 +30,7 @@ func (s *Server) product(w http.ResponseWriter, r *http.Request) {
 		problem(w, 500, "internal_error", "دریافت محصول انجام نشد.")
 		return
 	}
+	_ = s.repo.RecordView(r.Context(), item.ID)
 	write(w, 200, map[string]any{"data": item})
 }
 func (s *Server) categories(w http.ResponseWriter, r *http.Request) {

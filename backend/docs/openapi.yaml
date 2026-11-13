@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Dysonkala API
-  version: 1.2.0
+  version: 1.3.0
   description: قرارداد API فروشگاه دایسون‌کالا بر پایه schema نسخه دوم؛ همه مبالغ به ریال هستند.
   license: { name: Proprietary, identifier: LicenseRef-Proprietary }
 servers:
@@ -298,6 +298,26 @@ paths:
       security: [{ bearerAuth: [] }, { accessCookie: [] }]
       responses:
         '200': { description: آمار مدیریتی }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/analytics:
+    get:
+      tags: [Admin]
+      operationId: getAdminAnalytics
+      summary: گزارش فروش و سلامت عملیاتی
+      description: نیازمند مجوز `analytics.read`. مبالغ به ریال و روزها بر اساس منطقه زمانی تهران هستند.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 7, maximum: 90, default: 30 } }
+      responses:
+        '200':
+          description: گزارش تحلیلی بازه انتخابی
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/AdminAnalytics' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /admin/products:
     get:
@@ -640,6 +660,32 @@ components:
       description: خطای داخلی
       content: { application/json: { schema: { $ref: '#/components/schemas/ProblemEnvelope' } } }
   schemas:
+    AdminAnalytics:
+      type: object
+      required: [period_days, summary, daily, order_statuses, top_products, operations]
+      properties:
+        period_days: { type: integer, minimum: 7, maximum: 90 }
+        summary:
+          type: object
+          required: [orders, units, revenue_rial, average_order_rial]
+          properties:
+            orders: { type: integer, format: int64 }
+            units: { type: integer, format: int64 }
+            revenue_rial: { type: integer, format: int64 }
+            average_order_rial: { type: integer, format: int64 }
+        daily:
+          type: array
+          items:
+            type: object
+            required: [day, orders, units, revenue_rial]
+            properties:
+              day: { type: string, format: date }
+              orders: { type: integer, format: int64 }
+              units: { type: integer, format: int64 }
+              revenue_rial: { type: integer, format: int64 }
+        order_statuses: { type: array, items: { type: object } }
+        top_products: { type: array, items: { type: object } }
+        operations: { type: object }
     ProblemEnvelope:
       type: object
       required: [error]
