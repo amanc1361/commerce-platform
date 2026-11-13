@@ -465,3 +465,19 @@ body{font-size:16px;line-height:1.8}
   .description-section>div{padding:0 39px 17px 0}
   .description-section>div p{font-size:13.5px;line-height:1.95}
 }
+
+/* Data-safe storefront states for a newly imported v2 catalogue. */
+.category-art-placeholder{position:relative;z-index:1;width:100%;height:100%;display:grid;place-items:center;background:radial-gradient(circle at 30% 22%,rgba(255,255,255,.9),transparent 27%),linear-gradient(145deg,#dce9f1,#b9cad7);color:#31566d;overflow:hidden}
+.category-art-placeholder:before,.category-art-placeholder:after{content:"";position:absolute;border:1px solid rgba(65,104,130,.18);border-radius:50%}
+.category-art-placeholder:before{width:72%;aspect-ratio:1;inset:auto -18% -28% auto}.category-art-placeholder:after{width:48%;aspect-ratio:1;inset:-19% auto auto -12%}
+.category-art-placeholder b{font:400 clamp(42px,6vw,78px)/1 var(--display);opacity:.72}
+.shop-category-card.is-placeholder .category-art-placeholder{height:auto;aspect-ratio:1;border-radius:13px}.shop-category-card.is-placeholder:before{display:none}
+.directory-cover.is-placeholder .category-art-placeholder{position:absolute;inset:0}
+.catalog-empty-state{min-height:220px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:22px;padding:clamp(24px,4vw,42px);border:1px dashed rgba(74,111,137,.34);border-radius:24px;background:linear-gradient(145deg,rgba(247,251,254,.82),rgba(222,233,242,.72));color:#294256}
+.catalog-empty-state>svg{width:34px;height:34px;color:#4787aa}.catalog-empty-state h2{margin:0 0 5px;font:700 clamp(19px,2.2vw,27px)/1.6 var(--sans)}.catalog-empty-state p{max-width:65ch;margin:0;color:#60788b;font-size:13px;line-height:2}.catalog-empty-state>a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:9px 15px;border-radius:12px;background:#1d3447;color:#fff;font-size:12px;white-space:nowrap}.catalog-empty-state.is-compact{min-height:150px}
+.directory-empty{padding-block:clamp(45px,7vw,90px)}
+
+@media(max-width:700px){
+  .catalog-empty-state{min-height:0;grid-template-columns:auto 1fr;gap:12px;padding:20px;border-radius:18px}.catalog-empty-state>svg{align-self:start;width:27px;height:27px;margin-top:3px}.catalog-empty-state h2{font-size:18px}.catalog-empty-state p{font-size:12px;line-height:1.9}.catalog-empty-state>a{grid-column:1/-1;width:100%}
+  .category-art-placeholder b{font-size:46px}
+}
