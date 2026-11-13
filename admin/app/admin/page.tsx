@@ -6,6 +6,7 @@ import {
   Tags,
   Upload,
   RotateCcw,
+  MessageSquareText,
 } from "lucide-react";
 import { AdminClient } from "@/components/admin-client";
 export const metadata = {
@@ -39,6 +40,10 @@ export default function AdminPage() {
           <a href="#returns">
             <RotateCcw />
             مرجوعی‌ها
+          </a>
+          <a href="#reviews">
+            <MessageSquareText />
+            نقد و امتیاز
           </a>
           <a href="#products">
             <PackageSearch />

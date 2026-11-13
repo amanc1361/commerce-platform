@@ -52,5 +52,7 @@ export type PromotionQuote = { code:string; name:string; kind:"percent"|"fixed"|
 export type ReturnItem = { order_item_id:string; product_name:string; variant_title:string; sku:string; quantity:number; ordered_quantity:number; unit_price_rial:number };
 export type Refund = { id:string; status:string; amount_rial:number; provider_reference:string; created_at:string };
 export type ReturnRequest = { id:string; order_id:string; order_number:number; status:string; reason:string; created_at:string; items:ReturnItem[]; refunds:Refund[]; max_refundable_rial:number; customer_name?:string; customer_phone?:string };
+export type Review = { id:string; product_id:string; product_slug?:string; product_name?:string; rating:number; title:string; body:string; status?:"pending"|"approved"|"rejected"; admin_reply?:string; reviewer_name?:string; verified_purchase:boolean; created_at:string; updated_at?:string };
+export type ReviewPage = { items:Review[]; summary:{count:number;average:number}; limit:number; offset:number };
 export type Profile = { id:string; phone:string; first_name:string; last_name:string; role:string };
 
