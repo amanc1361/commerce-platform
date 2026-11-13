@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Dysonkala API
-  version: 1.7.0
+  version: 1.8.0
   description: قرارداد API فروشگاه دایسون‌کالا بر پایه schema نسخه دوم؛ همه مبالغ به ریال هستند.
   license: { name: Proprietary, identifier: LicenseRef-Proprietary }
 servers:
@@ -141,6 +141,31 @@ paths:
       responses:
         '200': { description: فهرست نقدهای منتشرشده و میانگین امتیاز }
         '404': { $ref: '#/components/responses/NotFound' }
+  /products/{slug}/related:
+    get:
+      tags: [Catalog]
+      operationId: listRelatedProducts
+      summary: پیشنهادهای مدیریت‌شده برای محصول فعال
+      parameters:
+        - $ref: '#/components/parameters/Slug'
+      responses:
+        '200': { description: محصولات مرتبط، جانبی، جایگزین و پیشنهاد بهتر }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/products/{id}/related:
+    get:
+      tags: [Admin, Catalog]
+      operationId: adminListRelatedProducts
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses: { '200': { description: ارتباط‌های ثبت‌شده محصول } }
+    put:
+      tags: [Admin, Catalog]
+      operationId: adminSetRelatedProducts
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses: { '200': { description: پیشنهادهای محصول جایگزین شدند } }
   /products/{id}/review:
     put:
       tags: [Account]

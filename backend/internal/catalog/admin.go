@@ -14,6 +14,7 @@ import (
 type AdminService struct{ db *pgxpool.Pool }
 
 var ErrInventoryBelowReserved = errors.New("inventory cannot be lower than reserved quantity")
+var ErrInvalidRelatedProduct = errors.New("invalid related product")
 
 func NewAdminService(db *pgxpool.Pool) *AdminService { return &AdminService{db: db} }
 

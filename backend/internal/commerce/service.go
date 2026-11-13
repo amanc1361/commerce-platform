@@ -223,7 +223,7 @@ func (s *Service) SetCartItem(ctx context.Context, userID, variantID string, qua
 }
 
 func (s *Service) Wishlist(ctx context.Context, userID string) ([]map[string]any, error) {
-	rows, err := s.DB.Query(ctx, `SELECT p.id::text,p.slug,p.name,COALESCE(p.model,''),COALESCE(media.url,''),cl.min_price_rial,COALESCE(cl.is_available,false) FROM wishlists w JOIN products p ON p.id=w.product_id LEFT JOIN catalog_listing cl ON cl.product_id=p.id LEFT JOIN LATERAL(SELECT url FROM product_media WHERE product_id=p.id AND kind='image'ORDER BY is_primary DESC,position LIMIT 1)media ON true WHERE w.user_id=$1 ORDER BY w.created_at DESC`, userID)
+	rows, err := s.DB.Query(ctx, `SELECT p.id::text,p.slug,p.name,COALESCE(p.model,''),COALESCE(media.url,''),cl.min_price_rial,COALESCE(cl.is_available,false) FROM wishlists w JOIN products p ON p.id=w.product_id LEFT JOIN catalog_listing cl ON cl.product_id=p.id LEFT JOIN LATERAL(SELECT url FROM product_media WHERE product_id=p.id AND kind='image'ORDER BY is_primary DESC,position LIMIT 1)media ON true WHERE w.user_id=$1 AND p.state='active' ORDER BY w.created_at DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +242,7 @@ func (s *Service) Wishlist(ctx context.Context, userID string) ([]map[string]any
 }
 func (s *Service) SetWishlist(ctx context.Context, userID, productID string, add bool) error {
 	if add {
-		tag, err := s.DB.Exec(ctx, `INSERT INTO wishlists(user_id,product_id)SELECT $1,id FROM products WHERE id=$2 ON CONFLICT DO NOTHING`, userID, productID)
+		tag, err := s.DB.Exec(ctx, `INSERT INTO wishlists(user_id,product_id) SELECT $1,id FROM products WHERE id=$2 AND state='active' ON CONFLICT(user_id,product_id) DO UPDATE SET product_id=EXCLUDED.product_id`, userID, productID)
 		if err == nil && tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
