@@ -150,6 +150,20 @@ func (s *Local) Resolve(key string) (string, error) {
 	return resolved, nil
 }
 
+// URLForKey returns a public URL only for an existing, locally managed file.
+func (s *Local) URLForKey(key string) (string, error) {
+	path, err := s.Resolve(key)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", ErrInvalidKey
+	}
+	normalized := filepath.ToSlash(strings.TrimPrefix(strings.ReplaceAll(key, "\\", "/"), "/"))
+	return s.baseURL + "/" + strings.Join(encodeSegments(normalized), "/"), nil
+}
+
 func randomName() (string, error) {
 	value := make([]byte, 16)
 	if _, err := rand.Read(value); err != nil {

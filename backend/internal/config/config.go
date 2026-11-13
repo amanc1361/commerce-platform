@@ -13,18 +13,25 @@ type Config struct {
 	KavenegarAPIKey, KavenegarTemplate             string
 	PaymentProvider, ZibalMerchantID, PublicAPIURL string
 	MediaRoot, ImportRoot, MediaBaseURL            string
-	MediaMaxBytes                                  int64
+	MediaMaxBytes, ImportMaxBytes                  int64
 	OTPExpiry, AccessExpiry, RefreshExpiry         time.Duration
 }
 
 func Load() (Config, error) {
-	c := Config{Address: env("HTTP_ADDRESS", ":8080"), DatabaseURL: os.Getenv("DATABASE_URL"), RedisURL: os.Getenv("REDIS_URL"), AppOrigin: env("APP_ORIGIN", "http://localhost:3000"), AccessSecret: os.Getenv("JWT_ACCESS_SECRET"), RefreshSecret: os.Getenv("JWT_REFRESH_SECRET"), SMSProvider: env("SMS_PROVIDER", "console"), KavenegarAPIKey: os.Getenv("KAVENEGAR_API_KEY"), KavenegarTemplate: env("KAVENEGAR_TEMPLATE", "dysonkala-login"), PaymentProvider: env("PAYMENT_PROVIDER", "disabled"), ZibalMerchantID: os.Getenv("ZIBAL_MERCHANT_ID"), PublicAPIURL: env("PUBLIC_API_URL", "http://localhost:8080"), MediaRoot: env("MEDIA_ROOT", "/data/media"), ImportRoot: env("IMPORT_ROOT", "/data/imports"), MediaBaseURL: env("MEDIA_BASE_URL", "http://localhost:8080/media"), MediaMaxBytes: 25 << 20, OTPExpiry: 2 * time.Minute, AccessExpiry: 15 * time.Minute, RefreshExpiry: 30 * 24 * time.Hour}
+	c := Config{Address: env("HTTP_ADDRESS", ":8080"), DatabaseURL: os.Getenv("DATABASE_URL"), RedisURL: os.Getenv("REDIS_URL"), AppOrigin: env("APP_ORIGIN", "http://localhost:3000"), AccessSecret: os.Getenv("JWT_ACCESS_SECRET"), RefreshSecret: os.Getenv("JWT_REFRESH_SECRET"), SMSProvider: env("SMS_PROVIDER", "console"), KavenegarAPIKey: os.Getenv("KAVENEGAR_API_KEY"), KavenegarTemplate: env("KAVENEGAR_TEMPLATE", "dysonkala-login"), PaymentProvider: env("PAYMENT_PROVIDER", "disabled"), ZibalMerchantID: os.Getenv("ZIBAL_MERCHANT_ID"), PublicAPIURL: env("PUBLIC_API_URL", "http://localhost:8080"), MediaRoot: env("MEDIA_ROOT", "/data/media"), ImportRoot: env("IMPORT_ROOT", "/data/imports"), MediaBaseURL: env("MEDIA_BASE_URL", "http://localhost:8080/media"), MediaMaxBytes: 25 << 20, ImportMaxBytes: 50 << 20, OTPExpiry: 2 * time.Minute, AccessExpiry: 15 * time.Minute, RefreshExpiry: 30 * 24 * time.Hour}
 	if raw := os.Getenv("MEDIA_MAX_BYTES"); raw != "" {
 		value, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || value <= 0 {
 			return c, fmt.Errorf("MEDIA_MAX_BYTES must be a positive integer")
 		}
 		c.MediaMaxBytes = value
+	}
+	if raw := os.Getenv("IMPORT_MAX_BYTES"); raw != "" {
+		value, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || value <= 0 {
+			return c, fmt.Errorf("IMPORT_MAX_BYTES must be a positive integer")
+		}
+		c.ImportMaxBytes = value
 	}
 	if c.DatabaseURL == "" || c.RedisURL == "" {
 		return c, fmt.Errorf("DATABASE_URL and REDIS_URL are required")

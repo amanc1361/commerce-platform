@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "brands": [{"external_id":"brand-sample","slug":"sample-brand","name":"برند نمونه","description":"داده ساختگی برای آزمون ایمپورت محلی"}],
+  "categories": [{"external_id":"category-sample","slug":"sample-appliances","name":"لوازم نمونه","position":10,"is_active":true,"is_featured":false}],
+  "attributes": [{"external_id":"attribute-color","code":"color","name":"رنگ","data_type":"option","is_filterable":true,"is_variant_axis":true,"position":10,"options":[{"external_id":"option-black","label":"مشکی","value":"black","position":10}]}],
+  "products": [{"external_id":"product-sample","slug":"sample-local-product","name":"محصول آزمایشی محلی","model":"LOCAL-001","brand_external_id":"brand-sample","primary_category_external_id":"category-sample","category_external_ids":["category-sample"],"short_description":"فقط برای آزمون ساختار جدید","description":"این محصول ساختگی است و از هیچ وب‌سایتی دریافت نشده است.","state":"draft","attributes":{"color":"black"},"variants":[{"sku":"LOCAL-SAMPLE-001","title":"مشکی","is_active":true,"weight_grams":1200,"price_rial":12500000,"compare_at_rial":13500000,"on_hand":3,"options":{"color":"black"}}]}]
+}

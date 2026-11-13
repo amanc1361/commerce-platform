@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Dysonkala API
-  version: 1.1.0
+  version: 1.2.0
   description: قرارداد API فروشگاه دایسون‌کالا بر پایه schema نسخه دوم؛ همه مبالغ به ریال هستند.
   license: { name: Proprietary, identifier: LicenseRef-Proprietary }
 servers:
@@ -338,6 +338,36 @@ paths:
       responses:
         '200': { description: فهرست مشتریان }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/imports:
+    get:
+      tags: [Admin]
+      operationId: listImportJobs
+      summary: Local import history
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Import jobs and reports }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Admin]
+      operationId: createImportJob
+      summary: Store and run a local JSON or CSV file
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, source]
+              properties:
+                file: { type: string, format: binary }
+                source: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{1,63}$' }
+                domain: { type: string, enum: [brands, categories, attributes, attribute_options, products, variants, prices, inventory, media] }
+                dry_run: { type: boolean, default: true }
+      responses:
+        '202': { description: File stored and job queued }
+        '409': { description: Checksum already committed for this source }
+        '422': { $ref: '#/components/responses/ValidationError' }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }

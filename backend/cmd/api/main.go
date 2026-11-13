@@ -15,6 +15,7 @@ import (
 	"github.com/dysonkala/platform/backend/internal/commerce"
 	"github.com/dysonkala/platform/backend/internal/config"
 	"github.com/dysonkala/platform/backend/internal/httpapi"
+	"github.com/dysonkala/platform/backend/internal/importer"
 	"github.com/dysonkala/platform/backend/internal/jobs"
 	"github.com/dysonkala/platform/backend/internal/payment"
 	mediastore "github.com/dysonkala/platform/backend/internal/storage"
@@ -66,6 +67,12 @@ func main() {
 		slog.Error("media storage initialization failed", "error", err)
 		os.Exit(1)
 	}
+	staging, err := importer.NewStaging(cfg.ImportRoot, cfg.ImportMaxBytes)
+	if err != nil {
+		slog.Error("import staging initialization failed", "error", err)
+		os.Exit(1)
+	}
+	importService := importer.NewService(db, staging, media)
 	workerContext, stopWorkers := context.WithCancel(context.Background())
 	defer stopWorkers()
 	outbox := jobs.NewOutbox(db, time.Second)
@@ -78,7 +85,7 @@ func main() {
 	})
 	go outbox.Run(workerContext)
 	development := strings.HasPrefix(cfg.AppOrigin, "http://localhost")
-	server := httpapi.New(db, catalog.NewRepository(db), otp, auth.NewTokenService(cfg.AccessSecret, cfg.RefreshSecret, cfg.AccessExpiry, cfg.RefreshExpiry), commerceService, media, development, cfg.SMSProvider == "console" && development, cfg.PaymentProvider == "mock" && development)
+	server := httpapi.New(db, catalog.NewRepository(db), otp, auth.NewTokenService(cfg.AccessSecret, cfg.RefreshSecret, cfg.AccessExpiry, cfg.RefreshExpiry), commerceService, media, importService, development, cfg.SMSProvider == "console" && development, cfg.PaymentProvider == "mock" && development)
 	httpServer := &http.Server{Addr: cfg.Address, Handler: server.Router(cfg.AppOrigin), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		slog.Info("api listening", "address", cfg.Address)

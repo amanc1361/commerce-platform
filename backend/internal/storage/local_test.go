@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -45,5 +46,29 @@ func TestLocalRejectsUnsafeAndOversizedInput(t *testing.T) {
 	}
 	if _, err = store.Resolve("../secret"); !errors.Is(err, ErrInvalidKey) {
 		t.Fatalf("expected ErrInvalidKey, got %v", err)
+	}
+}
+
+func TestURLForKeyRequiresManagedFile(t *testing.T) {
+	root := t.TempDir()
+	store, err := NewLocal(root, "http://localhost:8080/media", 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(filepath.Join(root, "2026", "11"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(root, "2026", "11", "sample image.png"), []byte("image"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	url, err := store.URLForKey("2026/11/sample image.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if url != "http://localhost:8080/media/2026/11/sample%20image.png" {
+		t.Fatalf("unexpected URL %q", url)
+	}
+	if _, err = store.URLForKey("missing.png"); !errors.Is(err, ErrInvalidKey) {
+		t.Fatalf("got %v", err)
 	}
 }
