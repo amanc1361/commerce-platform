@@ -3,6 +3,7 @@ import {
   Boxes,
   PackageSearch,
   ShoppingCart,
+  Tags,
   Upload,
 } from "lucide-react";
 import { AdminClient } from "@/components/admin-client";
@@ -29,6 +30,10 @@ export default function AdminPage() {
           <a href="#inventory">
             <Boxes />
             موجودی
+          </a>
+          <a href="#promotions">
+            <Tags />
+            تخفیف‌ها
           </a>
           <a href="#products">
             <PackageSearch />
