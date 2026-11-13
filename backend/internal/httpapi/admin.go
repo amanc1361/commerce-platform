@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/dysonkala/platform/backend/internal/operations"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -283,60 +284,12 @@ func (s *Server) adminUpdateCategory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) adminOrders(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(r.Context(), `SELECT o.id::text,o.number,o.status,o.total_rial,COALESCE(sm.name,''),COALESCE(sh.tracking_code,''),u.phone,o.created_at FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)sh ON true ORDER BY o.created_at DESC LIMIT $1 OFFSET $2`, intParam(r, "limit", 50, 1, 100), intParam(r, "offset", 0, 0, 10000))
-	if err != nil {
-		problem(w, 500, "internal_error", "دریافت سفارش‌ها انجام نشد.")
+	filter := operations.OrderFilter{Query: r.URL.Query().Get("q"), Status: r.URL.Query().Get("status"), PaymentStatus: r.URL.Query().Get("payment_status"), Limit: intParam(r, "limit", 25, 1, 100), Offset: intParam(r, "offset", 0, 0, 100000)}
+	page, err := s.operations.Orders(r.Context(), filter)
+	if handleOperationsError(w, err) {
 		return
 	}
-	defer rows.Close()
-	items := []map[string]any{}
-	for rows.Next() {
-		var id, status, shipping, tracking, phone string
-		var number, total int64
-		var created any
-		if err = rows.Scan(&id, &number, &status, &total, &shipping, &tracking, &phone, &created); err != nil {
-			problem(w, 500, "internal_error", "دریافت سفارش‌ها انجام نشد.")
-			return
-		}
-		items = append(items, map[string]any{"id": id, "number": number, "status": status, "total_rial": total, "shipping_method": shipping, "tracking_code": tracking, "customer_phone": phone, "created_at": created})
-	}
-	write(w, 200, map[string]any{"data": items})
-}
-func (s *Server) adminUpdateOrder(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Status       string `json:"status"`
-		TrackingCode string `json:"tracking_code"`
-	}
-	if decodeJSON(w, r, &body) != nil {
-		return
-	}
-	allowed := map[string]bool{"paid": true, "processing": true, "shipped": true, "delivered": true, "cancelled": true, "refunded": true, "partially_refunded": true}
-	if !allowed[body.Status] {
-		problem(w, 422, "invalid_status", "وضعیت سفارش معتبر نیست.")
-		return
-	}
-	id := chi.URLParam(r, "id")
-	tx, err := s.db.Begin(r.Context())
-	if err != nil {
-		problem(w, 500, "internal_error", "به‌روزرسانی سفارش انجام نشد.")
-		return
-	}
-	defer tx.Rollback(r.Context())
-	var previous string
-	if err = tx.QueryRow(r.Context(), `UPDATE orders SET status=$2,updated_at=now() WHERE id=$1 RETURNING status::text`, id, body.Status).Scan(&previous); err != nil {
-		problem(w, 404, "not_found", "سفارش پیدا نشد.")
-		return
-	}
-	if strings.TrimSpace(body.TrackingCode) != "" {
-		_, err = tx.Exec(r.Context(), `INSERT INTO shipments(order_id,tracking_code,status,shipped_at)VALUES($1,$2,CASE WHEN $3='delivered' THEN 'delivered' ELSE 'shipped' END,now())`, id, strings.TrimSpace(body.TrackingCode), body.Status)
-	}
-	claims, _ := s.currentUser(r)
-	_, _ = tx.Exec(r.Context(), `INSERT INTO order_status_history(order_id,to_status,actor_id)VALUES($1,$2,$3)`, id, body.Status, claims.UserID)
-	if err != nil || tx.Commit(r.Context()) != nil {
-		problem(w, 500, "internal_error", "به‌روزرسانی سفارش انجام نشد.")
-		return
-	}
-	write(w, 200, map[string]bool{"ok": true})
+	write(w, http.StatusOK, map[string]any{"data": page})
 }
 func (s *Server) adminCustomers(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.Query(r.Context(), `SELECT u.id::text,u.phone,COALESCE(u.first_name,''),COALESCE(u.last_name,''),COALESCE(string_agg(DISTINCT r.code,','),'customer'),u.is_active,count(DISTINCT o.id),u.created_at FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id LEFT JOIN orders o ON o.user_id=u.id GROUP BY u.id ORDER BY u.created_at DESC LIMIT $1`, intParam(r, "limit", 50, 1, 100))

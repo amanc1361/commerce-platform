@@ -464,9 +464,114 @@ paths:
       summary: فهرست سفارش‌ها
       description: نیازمند `orders.read`.
       security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { in: query, name: q, schema: { type: string } }
+        - { in: query, name: status, schema: { type: string } }
+        - { in: query, name: payment_status, schema: { type: string } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, default: 0 } }
       responses:
         '200': { description: فهرست سفارش‌ها }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/orders/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Admin]
+      operationId: getAdminOrder
+      summary: پرونده عملیاتی سفارش
+      description: اقلام، نشانی snapshot، پرداخت‌ها و رویدادها، مرسوله‌ها، بازپرداخت‌ها و تاریخچه وضعیت را برمی‌گرداند.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '200': { description: جزئیات کامل سفارش }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Admin]
+      operationId: transitionAdminOrder
+      summary: انتقال سفارش به مرحله معتبر بعدی
+      description: وضعیت پرداخت فقط توسط چرخه پرداخت تغییر می‌کند؛ transitionهای عملیاتی نامعتبر رد می‌شوند.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [processing, shipped, delivered, cancelled] }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200': { description: سفارش به‌روزشده }
+        '409': { description: transition با وضعیت فعلی سازگار نیست }
+  /admin/orders/{id}/shipment:
+    put:
+      tags: [Admin]
+      operationId: upsertAdminShipment
+      summary: ثبت یا به‌روزرسانی مرسوله سفارش
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                carrier: { type: string }
+                tracking_code: { type: string }
+                status: { type: string, enum: [pending, ready, shipped, delivered, returned, cancelled] }
+      responses:
+        '200': { description: سفارش و مرسوله به‌روزشده }
+        '409': { description: اطلاعات مرسوله یا مرحله سفارش معتبر نیست }
+  /admin/inventory:
+    get:
+      tags: [Admin]
+      operationId: listAdminInventory
+      summary: فهرست موجودی تنوع‌ها
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { in: query, name: q, schema: { type: string } }
+        - { in: query, name: low_stock, schema: { type: boolean, default: false } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: موجودی صفحه‌بندی‌شده }
+  /admin/inventory/{variantID}/adjustments:
+    post:
+      tags: [Admin]
+      operationId: adjustAdminInventory
+      summary: ثبت اصلاح افزایشی یا کاهشی موجودی
+      description: موجودی نهایی نمی‌تواند منفی یا کمتر از مقدار رزروشده باشد و هر تغییر در inventory_movements ثبت می‌شود.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { in: path, name: variantID, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [delta, reason]
+              properties:
+                delta: { type: integer, not: { const: 0 } }
+                reason: { type: string, minLength: 1 }
+      responses:
+        '200': { description: موجودی به‌روزشده }
+        '409': { description: اصلاح موجودی با رزرو فعال سازگار نیست }
+  /admin/inventory/{variantID}/movements:
+    get:
+      tags: [Admin]
+      operationId: listAdminInventoryMovements
+      summary: تاریخچه گردش موجودی تنوع
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { in: path, name: variantID, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { description: گردش موجودی }
   /admin/customers:
     get:
       tags: [Admin]

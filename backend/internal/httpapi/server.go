@@ -13,6 +13,7 @@ import (
 	"github.com/dysonkala/platform/backend/internal/catalog"
 	"github.com/dysonkala/platform/backend/internal/commerce"
 	"github.com/dysonkala/platform/backend/internal/importer"
+	"github.com/dysonkala/platform/backend/internal/operations"
 	"github.com/dysonkala/platform/backend/internal/storage"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -32,13 +33,14 @@ type Server struct {
 	catalogAdmin *catalog.AdminService
 	media        *storage.Local
 	imports      *importer.Service
+	operations   *operations.Service
 	development  bool
 	revealOTP    bool
 	mockPayment  bool
 }
 
 func New(db *pgxpool.Pool, repo *catalog.Repository, otp *auth.OTPService, tokens *auth.TokenService, commerceService *commerce.Service, media *storage.Local, imports *importer.Service, development, revealOTP, mockPayment bool) *Server {
-	return &Server{repo: repo, db: db, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), catalogAdmin: catalog.NewAdminService(db), media: media, imports: imports, development: development, revealOTP: revealOTP, mockPayment: mockPayment}
+	return &Server{repo: repo, db: db, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), catalogAdmin: catalog.NewAdminService(db), media: media, imports: imports, operations: &operations.Service{DB: db}, development: development, revealOTP: revealOTP, mockPayment: mockPayment}
 }
 func (s *Server) Router(origin string) http.Handler {
 	r := chi.NewRouter()
@@ -104,7 +106,12 @@ func (s *Server) Router(origin string) http.Handler {
 			r.With(s.requireAnyPermission("imports.read")).Get("/imports", s.adminImports)
 			r.With(s.requireAnyPermission("imports.write")).Post("/imports", s.adminCreateImport)
 			r.With(s.requireAnyPermission("orders.read")).Get("/orders", s.adminOrders)
-			r.With(s.requireAnyPermission("orders.write")).Patch("/orders/{id}", s.adminUpdateOrder)
+			r.With(s.requireAnyPermission("orders.read")).Get("/orders/{id}", s.adminOrder)
+			r.With(s.requireAnyPermission("orders.write")).Patch("/orders/{id}", s.adminSetOrderStatus)
+			r.With(s.requireAnyPermission("orders.write")).Put("/orders/{id}/shipment", s.adminSetShipment)
+			r.With(s.requireAnyPermission("catalog.read")).Get("/inventory", s.adminInventory)
+			r.With(s.requireAnyPermission("catalog.read")).Get("/inventory/{variantID}/movements", s.adminInventoryMovements)
+			r.With(s.requireAnyPermission("catalog.write")).Post("/inventory/{variantID}/adjustments", s.adminAdjustInventory)
 			r.With(s.requireAnyPermission("customers.read")).Get("/customers", s.adminCustomers)
 		})
 	})
