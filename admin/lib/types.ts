@@ -56,3 +56,8 @@ export type Review = { id:string; product_id:string; product_slug?:string; produ
 export type ReviewPage = { items:Review[]; summary:{count:number;average:number}; limit:number; offset:number };
 export type Profile = { id:string; phone:string; first_name:string; last_name:string; role:string };
 
+export type ContentSEO = { title:string; description:string; canonical_url:string; robots:string; og_image_url:string; structured_data?:unknown };
+export type ContentPage = { id:string; slug:string; title:string; body:string; status:"draft"|"published"; seo:ContentSEO };
+export type Collection = { id:string; slug:string; title:string; is_active:boolean; position:number; product_ids:string[]; products?:Product[] };
+export type RedirectRule = { source_path:string; target_path:string; status_code:301|308 };
+

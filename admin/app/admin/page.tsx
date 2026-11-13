@@ -7,6 +7,7 @@ import {
   Upload,
   RotateCcw,
   MessageSquareText,
+  FileText,
 } from "lucide-react";
 import { AdminClient } from "@/components/admin-client";
 export const metadata = {
@@ -48,6 +49,10 @@ export default function AdminPage() {
           <a href="#products">
             <PackageSearch />
             محصولات
+          </a>
+          <a href="#content">
+            <FileText />
+            مدیریت محتوا
           </a>
           <a href="#imports">
             <Upload />
