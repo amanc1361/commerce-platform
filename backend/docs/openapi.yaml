@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Dysonkala API
-  version: 1.8.0
+  version: 1.9.0
   description: قرارداد API فروشگاه دایسون‌کالا بر پایه schema نسخه دوم؛ همه مبالغ به ریال هستند.
   license: { name: Proprietary, identifier: LicenseRef-Proprietary }
 servers:
@@ -833,6 +833,96 @@ paths:
       responses:
         '200': { description: فهرست مشتریان }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/access/users:
+    get:
+      tags: [Admin]
+      operationId: listAdminUsers
+      summary: جست‌وجو و فهرست حساب‌های کاربری همراه نقش‌ها
+      description: نیازمند `users.read`.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { in: query, name: q, schema: { type: string } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: کاربران، نقش‌ها و تعداد کل }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/access/users/{id}:
+    put:
+      tags: [Admin]
+      operationId: setAdminUserAccess
+      summary: فعال‌سازی یا غیرفعال‌سازی حساب و جایگزینی نقش‌های کاربر
+      description: نیازمند `users.write`؛ نشست‌های قبلی کاربر با موفقیت عملیات باطل می‌شوند.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [is_active, roles]
+              properties:
+                is_active: { type: boolean }
+                roles: { type: array, items: { type: string } }
+      responses:
+        '200': { description: دسترسی ذخیره شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: جلوگیری از قفل حساب مدیر یا حذف آخرین مدیر فعال }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/access/roles:
+    get:
+      tags: [Admin]
+      operationId: listAdminRoles
+      summary: فهرست نقش‌ها و مجوزهای قابل تخصیص
+      description: نیازمند `roles.read`.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '200': { description: نقش‌ها و مجوزها }
+    post:
+      tags: [Admin]
+      operationId: createAdminRole
+      summary: ایجاد نقش سفارشی
+      description: نیازمند `roles.write`.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoleInput' }
+      responses:
+        '201': { description: نقش ایجاد شد }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/access/roles/{id}:
+    put:
+      tags: [Admin]
+      operationId: updateAdminRole
+      summary: تغییر عنوان و مجوزهای نقش
+      description: نیازمند `roles.write`؛ نقش مدیر سامانه محافظت‌شده است.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoleInput' }
+      responses:
+        '200': { description: نقش به‌روزرسانی شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: نقش محافظت‌شده است }
+    delete:
+      tags: [Admin]
+      operationId: deleteAdminRole
+      summary: حذف نقش سفارشی بدون کاربر وابسته
+      description: نیازمند `roles.write`.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: نقش حذف شد }
+        '409': { description: نقش سیستمی یا در حال استفاده است }
   /admin/promotions:
     get:
       tags: [Admin]
@@ -1041,6 +1131,13 @@ components:
       description: خطای داخلی
       content: { application/json: { schema: { $ref: '#/components/schemas/ProblemEnvelope' } } }
   schemas:
+    RoleInput:
+      type: object
+      required: [title, permissions]
+      properties:
+        code: { type: string, pattern: '^[a-z][a-z0-9_]{2,31}$' }
+        title: { type: string, minLength: 1 }
+        permissions: { type: array, maxItems: 100, items: { type: string } }
     ReturnRequest:
       type: object
       required: [id, order_id, order_number, status, reason, created_at, items, refunds, max_refundable_rial]

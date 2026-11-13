@@ -36,6 +36,7 @@ type Server struct {
 	tokens       *auth.TokenService
 	commerce     *commerce.Service
 	permissions  *auth.PermissionService
+	access       *auth.AccessService
 	catalogAdmin *catalog.AdminService
 	media        *storage.Local
 	imports      *importer.Service
@@ -50,7 +51,7 @@ type Server struct {
 }
 
 func New(db *pgxpool.Pool, redisClient *redis.Client, repo *catalog.Repository, otp *auth.OTPService, tokens *auth.TokenService, commerceService *commerce.Service, media *storage.Local, imports *importer.Service, development, revealOTP, mockPayment bool) *Server {
-	return &Server{repo: repo, db: db, redis: redisClient, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), catalogAdmin: catalog.NewAdminService(db), media: media, imports: imports, operations: &operations.Service{DB: db}, analytics: &analytics.Service{DB: db}, promotions: promotions.New(db), afterSales: aftersales.New(db), reviews: reviews.New(db), development: development, revealOTP: revealOTP, mockPayment: mockPayment}
+	return &Server{repo: repo, db: db, redis: redisClient, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), access: auth.NewAccessService(db), catalogAdmin: catalog.NewAdminService(db), media: media, imports: imports, operations: &operations.Service{DB: db}, analytics: &analytics.Service{DB: db}, promotions: promotions.New(db), afterSales: aftersales.New(db), reviews: reviews.New(db), development: development, revealOTP: revealOTP, mockPayment: mockPayment}
 }
 func (s *Server) Router(origin string) http.Handler {
 	r := chi.NewRouter()
@@ -137,6 +138,12 @@ func (s *Server) Router(origin string) http.Handler {
 			r.With(s.requireAnyPermission("catalog.read")).Get("/inventory/{variantID}/movements", s.adminInventoryMovements)
 			r.With(s.requireAnyPermission("catalog.write")).Post("/inventory/{variantID}/adjustments", s.adminAdjustInventory)
 			r.With(s.requireAnyPermission("customers.read")).Get("/customers", s.adminCustomers)
+			r.With(s.requireAnyPermission("users.read")).Get("/access/users", s.adminAccessUsers)
+			r.With(s.requireAnyPermission("users.write")).Put("/access/users/{id}", s.adminSetUserAccess)
+			r.With(s.requireAnyPermission("roles.read")).Get("/access/roles", s.adminAccessRoles)
+			r.With(s.requireAnyPermission("roles.write")).Post("/access/roles", s.adminCreateRole)
+			r.With(s.requireAnyPermission("roles.write")).Put("/access/roles/{id}", s.adminUpdateRole)
+			r.With(s.requireAnyPermission("roles.write")).Delete("/access/roles/{id}", s.adminDeleteRole)
 			r.With(s.requireAnyPermission("analytics.read")).Get("/analytics", s.adminAnalytics)
 			r.With(s.requireAnyPermission("promotions.read")).Get("/promotions", s.adminPromotions)
 			r.With(s.requireAnyPermission("promotions.write")).Post("/promotions", s.adminCreatePromotion)
