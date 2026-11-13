@@ -5,6 +5,7 @@ import "./admin-imports.css";
 import "./admin-analytics.css";
 import "./admin-layout.css";
 import "./promotions.css";
+import "./after-sales.css";
 import "./catalog-experience.css";
 import "./storefront-refinement.css";
 

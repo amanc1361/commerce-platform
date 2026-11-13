@@ -5,6 +5,7 @@ import {
   ShoppingCart,
   Tags,
   Upload,
+  RotateCcw,
 } from "lucide-react";
 import { AdminClient } from "@/components/admin-client";
 export const metadata = {
@@ -34,6 +35,10 @@ export default function AdminPage() {
           <a href="#promotions">
             <Tags />
             تخفیف‌ها
+          </a>
+          <a href="#returns">
+            <RotateCcw />
+            مرجوعی‌ها
           </a>
           <a href="#products">
             <PackageSearch />

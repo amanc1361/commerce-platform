@@ -49,5 +49,8 @@ export type ShippingMethod = { code:string; title:string; description:string; pr
 export type OrderItem = { id:string; variant_id?:string; product_name:string; variant_title?:string; sku:string; unit_price_rial:number; quantity:number; line_total_rial:number };
 export type Order = { id:string; number:number; status:string; payment_status?:string; subtotal_rial:number; shipping_rial:number; discount_rial:number; total_rial:number; shipping_method:string; tracking_code?:string; created_at:string; payment_url?:string; address?:Address; items?:OrderItem[] };
 export type PromotionQuote = { code:string; name:string; kind:"percent"|"fixed"|"free_shipping"; amount_rial:number; total_rial:number };
+export type ReturnItem = { order_item_id:string; product_name:string; variant_title:string; sku:string; quantity:number; ordered_quantity:number; unit_price_rial:number };
+export type Refund = { id:string; status:string; amount_rial:number; provider_reference:string; created_at:string };
+export type ReturnRequest = { id:string; order_id:string; order_number:number; status:string; reason:string; created_at:string; items:ReturnItem[]; refunds:Refund[]; max_refundable_rial:number; customer_name?:string; customer_phone?:string };
 export type Profile = { id:string; phone:string; first_name:string; last_name:string; role:string };
 

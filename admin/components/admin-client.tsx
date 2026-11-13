@@ -12,6 +12,7 @@ import { AdminImports } from "./admin-imports";
 import { AdminInventory } from "./admin-inventory";
 import { AdminOrders } from "./admin-orders";
 import { AdminPromotions } from "./admin-promotions";
+import { AdminReturns } from "./admin-returns";
 
 type Summary = {
   products: number;
@@ -129,6 +130,7 @@ export function AdminClient() {
         </div>
       )}
       <AdminOrders />
+      <AdminReturns />
       <AdminInventory />
       <AdminPromotions />
       <AdminCatalogCreate onProductCreated={loadProducts} />
