@@ -1,2 +1,55 @@
-import {BarChart3,Boxes,PackageSearch,ShoppingCart,Upload} from "lucide-react";import {AdminClient} from "@/components/admin-client";
-export const metadata={title:"مدیریت فروشگاه",robots:{index:false,follow:false}};export default function AdminPage(){return <main className="admin-shell"><aside><h1>دایسون‌کالا <span>مدیریت</span></h1><nav><a className="active" href="#dashboard"><BarChart3/>داشبورد</a><a href="#orders"><ShoppingCart/>سفارش‌ها</a><a href="#inventory"><Boxes/>موجودی</a><a href="#products"><PackageSearch/>محصولات</a><a href="#imports"><Upload/>ایمپورت داده</a></nav></aside><section id="dashboard"><header><div><p>نمای عملیاتی</p><h2>مدیریت فروشگاه</h2></div><a href="/حساب">حساب کاربری</a></header><AdminClient/></section></main>}
+import {
+  BarChart3,
+  Boxes,
+  PackageSearch,
+  ShoppingCart,
+  Upload,
+} from "lucide-react";
+import { AdminClient } from "@/components/admin-client";
+export const metadata = {
+  title: "مدیریت فروشگاه",
+  robots: { index: false, follow: false },
+};
+export default function AdminPage() {
+  return (
+    <main className="admin-shell">
+      <aside>
+        <h1>
+          دایسون‌کالا <span>مدیریت</span>
+        </h1>
+        <nav>
+          <a className="active" href="#analytics">
+            <BarChart3 />
+            داشبورد
+          </a>
+          <a href="#orders">
+            <ShoppingCart />
+            سفارش‌ها
+          </a>
+          <a href="#inventory">
+            <Boxes />
+            موجودی
+          </a>
+          <a href="#products">
+            <PackageSearch />
+            محصولات
+          </a>
+          <a href="#imports">
+            <Upload />
+            ایمپورت داده
+          </a>
+        </nav>
+      </aside>
+      <section id="dashboard">
+        <header>
+          <div>
+            <p>نمای عملیاتی</p>
+            <h2>مدیریت فروشگاه</h2>
+          </div>
+          <a href="/حساب">حساب کاربری</a>
+        </header>
+        <AdminClient />
+      </section>
+    </main>
+  );
+}

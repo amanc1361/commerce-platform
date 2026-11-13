@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "./commerce.css";
 import "./admin-imports.css";
+import "./admin-analytics.css";
+import "./admin-layout.css";
 import "./catalog-experience.css";
 import "./storefront-refinement.css";
 
