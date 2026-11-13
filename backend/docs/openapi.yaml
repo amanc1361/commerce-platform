@@ -23,7 +23,7 @@ paths:
         - { name: category, in: query, schema: { type: string } }
         - { name: brand, in: query, schema: { type: string } }
         - { name: available, in: query, schema: { type: boolean } }
-        - { name: sort, in: query, schema: { type: string, enum: [newest, price_asc, price_desc] } }
+        - { name: sort, in: query, schema: { type: string, enum: [newest, price_asc, price_desc, name], default: newest } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 12 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
       responses:

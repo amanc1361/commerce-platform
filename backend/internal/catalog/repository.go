@@ -44,15 +44,7 @@ func (r *Repository) Search(ctx context.Context, f Filter) ([]domain.Product, er
 	args := []any{}
 	add := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
 	where := filterWhere(f, add)
-	order := "p.published_at DESC NULLS LAST,p.created_at DESC"
-	switch f.Sort {
-	case "price-asc":
-		order = "listing.min_price_rial ASC NULLS LAST"
-	case "price-desc":
-		order = "listing.min_price_rial DESC NULLS LAST"
-	case "name":
-		order = "p.name ASC"
-	}
+	order := catalogSortOrder(f.Sort)
 	limit := f.Limit
 	if limit < 1 || limit > 50 {
 		limit = 12
@@ -72,6 +64,19 @@ func (r *Repository) Search(ctx context.Context, f Filter) ([]domain.Product, er
 		items = append(items, p)
 	}
 	return items, rows.Err()
+}
+
+func catalogSortOrder(value string) string {
+	switch value {
+	case "price_asc", "price-asc":
+		return "listing.min_price_rial ASC NULLS LAST"
+	case "price_desc", "price-desc":
+		return "listing.min_price_rial DESC NULLS LAST"
+	case "name":
+		return "p.name ASC"
+	default:
+		return "p.published_at DESC NULLS LAST,p.created_at DESC"
+	}
 }
 func filterWhere(f Filter, add func(any) string) []string {
 	where := []string{"p.state='active'"}
