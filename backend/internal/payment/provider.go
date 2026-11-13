@@ -3,6 +3,7 @@ package payment
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,8 +13,8 @@ import (
 )
 
 type Request struct {
-	OrderID, CallbackURL, Description string
-	AmountRial                        int64
+	OrderID, CallbackURL, Description, IdempotencyKey string
+	AmountRial                                        int64
 }
 type Result struct{ Authority, PaymentURL string }
 type Provider interface {
@@ -91,7 +92,8 @@ func (z Zibal) call(ctx context.Context, endpoint string, body, out any) error {
 type Mock struct{ BaseURL string }
 
 func (m Mock) Create(_ context.Context, in Request) (Result, error) {
-	authority := "mock-" + strings.ReplaceAll(in.OrderID, "-", "")
+	digest := sha256.Sum256([]byte(in.IdempotencyKey))
+	authority := fmt.Sprintf("mock-%s-%x", strings.ReplaceAll(in.OrderID, "-", ""), digest[:4])
 	return Result{Authority: authority, PaymentURL: strings.TrimRight(m.BaseURL, "/") + "/api/v1/payments/mock/" + authority + "/complete"}, nil
 }
 func (Mock) Verify(_ context.Context, authority string, amountRial int64) error {

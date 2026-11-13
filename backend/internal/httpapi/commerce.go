@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -243,6 +244,14 @@ func (s *Server) order(w http.ResponseWriter, r *http.Request) {
 	}
 	write(w, 200, map[string]any{"data": item})
 }
+func (s *Server) retryOrderPayment(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	item, err := s.commerce.RetryPayment(r.Context(), claims.UserID, chi.URLParam(r, "id"), r.Header.Get("Idempotency-Key"))
+	if handleCommerceError(w, err) {
+		return
+	}
+	write(w, 200, map[string]any{"data": item})
+}
 func (s *Server) paymentCallback(w http.ResponseWriter, r *http.Request) {
 	authority := r.URL.Query().Get("trackId")
 	if authority == "" {
@@ -250,10 +259,22 @@ func (s *Server) paymentCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	success := r.URL.Query().Get("success") == "1" || strings.EqualFold(r.URL.Query().Get("success"), "true")
 	order, err := s.commerce.CompletePayment(r.Context(), authority, success)
-	if handleCommerceError(w, err) {
+	if wantsJSON(r) {
+		if handleCommerceError(w, err) {
+			return
+		}
+		write(w, 200, map[string]any{"data": order})
 		return
 	}
-	write(w, 200, map[string]any{"data": order})
+	if order.ID == "" && err != nil {
+		handleCommerceError(w, err)
+		return
+	}
+	status := "failed"
+	if err == nil && order.Status == "paid" {
+		status = "success"
+	}
+	http.Redirect(w, r, paymentResultURL(s.commerce.AppOrigin, order.ID, status), http.StatusSeeOther)
 }
 func (s *Server) mockPaymentComplete(w http.ResponseWriter, r *http.Request) {
 	if !s.mockPayment {
@@ -261,10 +282,27 @@ func (s *Server) mockPaymentComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	order, err := s.commerce.CompletePayment(r.Context(), chi.URLParam(r, "authority"), true)
-	if handleCommerceError(w, err) {
+	if wantsJSON(r) {
+		if handleCommerceError(w, err) {
+			return
+		}
+		write(w, 200, map[string]any{"data": order, "message": "پرداخت آزمایشی با موفقیت ثبت شد."})
 		return
 	}
-	write(w, 200, map[string]any{"data": order, "message": "پرداخت آزمایشی با موفقیت ثبت شد."})
+	status := "failed"
+	if err == nil && order.Status == "paid" {
+		status = "success"
+	}
+	http.Redirect(w, r, paymentResultURL(s.commerce.AppOrigin, order.ID, status), http.StatusSeeOther)
+}
+
+func wantsJSON(r *http.Request) bool {
+	return r.URL.Query().Get("format") == "json" || strings.Contains(r.Header.Get("Accept"), "application/json")
+}
+
+func paymentResultURL(origin, orderID, status string) string {
+	query := url.Values{"order": {orderID}, "status": {status}}
+	return strings.TrimRight(origin, "/") + "/نتیجه-پرداخت?" + query.Encode()
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {

@@ -61,7 +61,7 @@ func main() {
 	} else if cfg.PaymentProvider == "zibal" {
 		paymentProvider = payment.Zibal{Merchant: cfg.ZibalMerchantID}
 	}
-	commerceService := &commerce.Service{DB: db, Payment: paymentProvider, PaymentName: cfg.PaymentProvider, PublicAPIURL: cfg.PublicAPIURL}
+	commerceService := &commerce.Service{DB: db, Payment: paymentProvider, PaymentName: cfg.PaymentProvider, PublicAPIURL: cfg.PublicAPIURL, AppOrigin: cfg.AppOrigin}
 	media, err := mediastore.NewLocal(cfg.MediaRoot, cfg.MediaBaseURL, cfg.MediaMaxBytes)
 	if err != nil {
 		slog.Error("media storage initialization failed", "error", err)
@@ -84,6 +84,20 @@ func main() {
 		return err
 	})
 	go outbox.Run(workerContext)
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			if _, err := commerceService.ReleaseExpiredReservations(workerContext); err != nil && workerContext.Err() == nil {
+				slog.Error("reservation cleanup failed", "error", err)
+			}
+			select {
+			case <-workerContext.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
 	development := strings.HasPrefix(cfg.AppOrigin, "http://localhost")
 	server := httpapi.New(db, catalog.NewRepository(db), otp, auth.NewTokenService(cfg.AccessSecret, cfg.RefreshSecret, cfg.AccessExpiry, cfg.RefreshExpiry), commerceService, media, importService, development, cfg.SMSProvider == "console" && development, cfg.PaymentProvider == "mock" && development)
 	httpServer := &http.Server{Addr: cfg.Address, Handler: server.Router(cfg.AppOrigin), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}

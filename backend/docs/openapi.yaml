@@ -11,6 +11,7 @@ tags:
   - { name: Catalog, description: کاتالوگ عمومی فروشگاه }
   - { name: Authentication, description: ورود و مدیریت نشست }
   - { name: Account, description: حساب مشتری }
+  - { name: Commerce, description: سبد خرید، ارسال، سفارش و پرداخت }
   - { name: Admin, description: عملیات محافظت‌شده مدیریت }
 paths:
   /products:
@@ -150,6 +151,144 @@ paths:
       responses:
         '200': { description: پروفایل به‌روزرسانی شد }
         '4XX': { $ref: '#/components/responses/ValidationError' }
+  /shipping-methods:
+    get:
+      tags: [Commerce]
+      operationId: listShippingMethods
+      summary: روش‌های ارسال فعال
+      parameters:
+        - { name: subtotal, in: query, schema: { type: integer, format: int64, minimum: 0 } }
+      responses:
+        '200': { description: روش‌ها و هزینه‌ها به ریال }
+  /addresses:
+    get:
+      tags: [Commerce]
+      operationId: listAddresses
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '200': { description: نشانی‌های کاربر }
+    post:
+      tags: [Commerce]
+      operationId: createAddress
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/AddressInput' } } }
+      responses:
+        '201': { description: نشانی ذخیره شد }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /addresses/{id}:
+    delete:
+      tags: [Commerce]
+      operationId: deleteAddress
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: نشانی حذف شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /cart:
+    get:
+      tags: [Commerce]
+      operationId: getCart
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '200': { description: سبد فعال کاربر, content: { application/json: { schema: { $ref: '#/components/schemas/CartEnvelope' } } } }
+  /cart/items:
+    post:
+      tags: [Commerce]
+      operationId: addCartItem
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [product_id, quantity]
+              properties:
+                product_id: { type: string, format: uuid }
+                variant_id: { type: string, format: uuid }
+                quantity: { type: integer, minimum: 1, maximum: 20 }
+      responses:
+        '200': { description: سبد به‌روزرسانی شد }
+        '409': { description: موجودی کافی نیست یا درخواست ناسازگار است }
+  /cart/items/{variantID}:
+    parameters:
+      - { name: variantID, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [Commerce]
+      operationId: setCartItemQuantity
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '200': { description: تعداد به‌روزرسانی شد }
+    delete:
+      tags: [Commerce]
+      operationId: deleteCartItem
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '200': { description: کالا حذف و سبد جدید برگردانده شد }
+  /orders:
+    get:
+      tags: [Commerce]
+      operationId: listMyOrders
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '200': { description: سفارش‌های کاربر }
+    post:
+      tags: [Commerce]
+      operationId: createOrder
+      description: هدر `Idempotency-Key` برای جلوگیری از سفارش تکراری الزامی است.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 8 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [address_id, shipping_method]
+              properties:
+                address_id: { type: string, format: uuid }
+                shipping_method: { type: string }
+                note: { type: string, maxLength: 1000 }
+      responses:
+        '201': { description: سفارش و تلاش پرداخت ایجاد شد }
+        '409': { description: سبد خالی، موجودی ناکافی یا تضاد idempotency }
+  /orders/{id}:
+    get:
+      tags: [Commerce]
+      operationId: getMyOrder
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: سفارش همراه اقلام و snapshot نشانی }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /orders/{id}/payment:
+    post:
+      tags: [Commerce]
+      operationId: retryOrderPayment
+      description: برای سفارش `pending_payment` با رزرو معتبر تلاش پرداخت جدید می‌سازد.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 8 } }
+      responses:
+        '200': { description: آدرس پرداخت برگردانده شد }
+        '409': { description: وضعیت سفارش یا رزرو اجازه پرداخت نمی‌دهد }
+  /payments/callback:
+    get:
+      tags: [Commerce]
+      operationId: paymentCallback
+      summary: callback درگاه و هدایت به صفحه نتیجه
+      parameters:
+        - { name: trackId, in: query, schema: { type: string } }
+        - { name: success, in: query, schema: { type: string } }
+      responses:
+        '303': { description: هدایت امن به صفحه نتیجه پرداخت در frontend }
+        '200': { description: نتیجه JSON زمانی که `Accept: application/json` ارسال شود }
   /admin/summary:
     get:
       tags: [Admin]
@@ -442,6 +581,74 @@ components:
             limit: { type: integer }
             offset: { type: integer }
             total: { type: integer }
+    AddressInput:
+      type: object
+      required: [recipient_name, phone, province, city, address, postal_code]
+      properties:
+        title: { type: string }
+        recipient_name: { type: string, minLength: 1 }
+        phone: { type: string, examples: ['09123456789'] }
+        province: { type: string, minLength: 1 }
+        city: { type: string, minLength: 1 }
+        address: { type: string, minLength: 5 }
+        postal_code: { type: string, pattern: '^[0-9]{10}$' }
+    CartItem:
+      type: object
+      required: [variant_id, product_id, slug, name, quantity, available, unit_price_rial, total_rial]
+      properties:
+        variant_id: { type: string, format: uuid }
+        product_id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        variant_title: { type: string }
+        image: { type: string }
+        quantity: { type: integer, minimum: 1 }
+        available: { type: integer, minimum: 0 }
+        unit_price_rial: { type: integer, format: int64, minimum: 0 }
+        total_rial: { type: integer, format: int64, minimum: 0 }
+    CartEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [id, items, subtotal_rial, item_count]
+          properties:
+            id: { type: string, format: uuid }
+            items: { type: array, items: { $ref: '#/components/schemas/CartItem' } }
+            subtotal_rial: { type: integer, format: int64, minimum: 0 }
+            item_count: { type: integer, minimum: 0 }
+    Order:
+      type: object
+      required: [id, number, status, subtotal_rial, shipping_rial, discount_rial, total_rial, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer, format: int64 }
+        status: { type: string, enum: [pending_payment, paid, processing, shipped, delivered, cancelled, refunded, partially_refunded] }
+        payment_status: { type: string, enum: [initiated, pending, succeeded, failed, cancelled, refunded, partially_refunded] }
+        subtotal_rial: { type: integer, format: int64, minimum: 0 }
+        shipping_rial: { type: integer, format: int64, minimum: 0 }
+        discount_rial: { type: integer, format: int64, minimum: 0 }
+        total_rial: { type: integer, format: int64, minimum: 0 }
+        shipping_method: { type: string }
+        tracking_code: { type: string }
+        payment_url: { type: string, format: uri }
+        created_at: { type: string, format: date-time }
+        address: { $ref: '#/components/schemas/AddressInput' }
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, product_name, sku, unit_price_rial, quantity, line_total_rial]
+            properties:
+              id: { type: string, format: uuid }
+              variant_id: { type: string, format: uuid }
+              product_name: { type: string }
+              variant_title: { type: string }
+              sku: { type: string }
+              unit_price_rial: { type: integer, format: int64 }
+              quantity: { type: integer, minimum: 1 }
+              line_total_rial: { type: integer, format: int64 }
     CreateProduct:
       type: object
       required: [slug, name, sku, price_rial, on_hand]

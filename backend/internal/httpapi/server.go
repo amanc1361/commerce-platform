@@ -73,6 +73,7 @@ func (s *Server) Router(origin string) http.Handler {
 			r.Post("/orders", s.createOrder)
 			r.Get("/orders", s.orders)
 			r.Get("/orders/{id}", s.order)
+			r.Post("/orders/{id}/payment", s.retryOrderPayment)
 		})
 		r.Get("/payments/callback", s.paymentCallback)
 		r.Get("/payments/mock/{authority}/complete", s.mockPaymentComplete)
