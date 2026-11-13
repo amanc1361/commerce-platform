@@ -10,6 +10,7 @@ import "./reviews.css";
 import "./catalog-experience.css";
 import "./storefront-refinement.css";
 import "./content-management.css";
+import "./wishlist.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),

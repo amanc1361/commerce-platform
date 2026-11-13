@@ -1,1 +1,2 @@
 .admin-shell>section{min-width:0}
+.admin-related-add{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:.7rem;margin:1rem 0}.admin-related-list{display:grid;gap:.55rem;margin:1rem 0}.admin-related-list article{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.75rem;border:1px solid #d3e0e8;border-radius:.8rem;background:#fff}.admin-related-list span{display:grid}.admin-related-list small{color:#60788a}@media(max-width:700px){.admin-related-add{grid-template-columns:1fr}.admin-related-list article{align-items:flex-start}}

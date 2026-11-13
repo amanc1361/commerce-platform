@@ -60,4 +60,6 @@ export type ContentSEO = { title:string; description:string; canonical_url:strin
 export type ContentPage = { id:string; slug:string; title:string; body:string; status:"draft"|"published"; seo:ContentSEO };
 export type Collection = { id:string; slug:string; title:string; is_active:boolean; position:number; product_ids:string[]; products?:Product[] };
 export type RedirectRule = { source_path:string; target_path:string; status_code:301|308 };
+export type WishlistItem = { id:string; slug:string; name:string; model:string; image:string; price_rial:number|null; available:boolean };
+export type RelatedProduct = { relation_type:"related"|"accessory"|"alternative"|"upsell"; product:Product };
 
