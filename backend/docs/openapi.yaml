@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Dysonkala API
-  version: 1.6.0
+  version: 1.7.0
   description: قرارداد API فروشگاه دایسون‌کالا بر پایه schema نسخه دوم؛ همه مبالغ به ریال هستند.
   license: { name: Proprietary, identifier: LicenseRef-Proprietary }
 servers:
@@ -13,7 +13,91 @@ tags:
   - { name: Account, description: حساب مشتری }
   - { name: Commerce, description: سبد خرید، ارسال، سفارش و پرداخت }
   - { name: Admin, description: عملیات محافظت‌شده مدیریت }
+  - { name: Content, description: صفحات، مجموعه‌های فروشگاه و انتقال نشانی‌ها }
 paths:
+  /collections:
+    get:
+      tags: [Content]
+      operationId: listCollections
+      summary: مجموعه‌های فعال صفحه اصلی به ترتیب نمایش
+      responses:
+        '200': { description: مجموعه‌ها و شناسه محصولات فعال آن‌ها }
+  /content-pages/{slug}:
+    get:
+      tags: [Content]
+      operationId: getContentPage
+      summary: صفحه محتوایی منتشرشده همراه SEO
+      parameters:
+        - $ref: '#/components/parameters/Slug'
+      responses:
+        '200': { description: صفحه منتشرشده }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /redirects/resolve:
+    get:
+      tags: [Content]
+      operationId: resolveRedirect
+      summary: یافتن مقصد یک مسیر محلی
+      parameters:
+        - { name: path, in: query, required: true, schema: { type: string } }
+      responses:
+        '200': { description: قانون انتقال 301 یا 308 }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/content/pages:
+    get:
+      tags: [Admin, Content]
+      operationId: adminListContentPages
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      responses: { '200': { description: همه صفحات محتوایی } }
+    post:
+      tags: [Admin, Content]
+      operationId: adminCreateContentPage
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      responses: { '201': { description: صفحه ایجاد شد } }
+  /admin/content/pages/{id}:
+    put:
+      tags: [Admin, Content]
+      operationId: adminUpdateContentPage
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses: { '200': { description: صفحه و SEO ویرایش شد } }
+  /admin/content/collections:
+    get:
+      tags: [Admin, Content]
+      operationId: adminListCollections
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      responses: { '200': { description: همه مجموعه‌ها } }
+    post:
+      tags: [Admin, Content]
+      operationId: adminCreateCollection
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      responses: { '201': { description: مجموعه ایجاد شد } }
+  /admin/content/collections/{id}:
+    put:
+      tags: [Admin, Content]
+      operationId: adminUpdateCollection
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses: { '200': { description: مجموعه و ترتیب محصولات ویرایش شد } }
+  /admin/content/redirects:
+    get:
+      tags: [Admin, Content]
+      operationId: adminListRedirects
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      responses: { '200': { description: همه انتقال‌ها } }
+    put:
+      tags: [Admin, Content]
+      operationId: adminUpsertRedirect
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      responses: { '200': { description: انتقال ذخیره شد } }
+    delete:
+      tags: [Admin, Content]
+      operationId: adminDeleteRedirect
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: source, in: query, required: true, schema: { type: string } }
+      responses: { '204': { description: انتقال حذف شد } }
   /products:
     get:
       tags: [Catalog]
