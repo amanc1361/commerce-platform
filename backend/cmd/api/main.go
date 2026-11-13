@@ -17,6 +17,7 @@ import (
 	"github.com/dysonkala/platform/backend/internal/importer"
 	"github.com/dysonkala/platform/backend/internal/jobs"
 	"github.com/dysonkala/platform/backend/internal/payment"
+	"github.com/dysonkala/platform/backend/internal/promotions"
 	mediastore "github.com/dysonkala/platform/backend/internal/storage"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
@@ -62,7 +63,8 @@ func main() {
 	} else if cfg.PaymentProvider == "zibal" {
 		paymentProvider = payment.Zibal{Merchant: cfg.ZibalMerchantID}
 	}
-	commerceService := &commerce.Service{DB: db, Payment: paymentProvider, PaymentName: cfg.PaymentProvider, PublicAPIURL: cfg.PublicAPIURL, AppOrigin: cfg.AppOrigin}
+	promotionService := promotions.New(db)
+	commerceService := &commerce.Service{DB: db, Payment: paymentProvider, PaymentName: cfg.PaymentProvider, PublicAPIURL: cfg.PublicAPIURL, AppOrigin: cfg.AppOrigin, Promotions: promotionService}
 	media, err := mediastore.NewLocal(cfg.MediaRoot, cfg.MediaBaseURL, cfg.MediaMaxBytes)
 	if err != nil {
 		slog.Error("media storage initialization failed", "error", err)

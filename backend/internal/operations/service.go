@@ -310,6 +310,9 @@ func (s *Service) UpdateOrderStatus(ctx context.Context, id, actor, target, reas
 		if err != nil {
 			return err
 		}
+		if _, err = tx.Exec(ctx, `DELETE FROM promotion_redemptions WHERE order_id=$1`, id); err != nil {
+			return err
+		}
 	}
 	if _, err = tx.Exec(ctx, `UPDATE orders SET status=$2,updated_at=now() WHERE id=$1`, id, target); err != nil {
 		return err

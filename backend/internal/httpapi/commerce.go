@@ -10,6 +10,7 @@ import (
 
 	"github.com/dysonkala/platform/backend/internal/auth"
 	"github.com/dysonkala/platform/backend/internal/commerce"
+	"github.com/dysonkala/platform/backend/internal/promotions"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 )
@@ -217,16 +218,33 @@ func (s *Server) createOrder(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		AddressID      string `json:"address_id"`
 		ShippingMethod string `json:"shipping_method"`
+		PromotionCode  string `json:"promotion_code"`
 		Note           string `json:"note"`
 	}
 	if decodeJSON(w, r, &body) != nil {
 		return
 	}
-	order, err := s.commerce.CreateOrder(r.Context(), claims.UserID, body.AddressID, body.ShippingMethod, strings.TrimSpace(body.Note), r.Header.Get("Idempotency-Key"))
+	order, err := s.commerce.CreateOrder(r.Context(), claims.UserID, body.AddressID, body.ShippingMethod, strings.TrimSpace(body.PromotionCode), strings.TrimSpace(body.Note), r.Header.Get("Idempotency-Key"))
 	if handleCommerceError(w, err) {
 		return
 	}
 	write(w, 201, map[string]any{"data": order})
+}
+
+func (s *Server) promotionQuote(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	var body struct {
+		Code           string `json:"code"`
+		ShippingMethod string `json:"shipping_method"`
+	}
+	if decodeJSON(w, r, &body) != nil {
+		return
+	}
+	quote, err := s.commerce.PromotionQuote(r.Context(), claims.UserID, body.Code, body.ShippingMethod)
+	if handleCommerceError(w, err) {
+		return
+	}
+	write(w, http.StatusOK, map[string]any{"data": quote})
 }
 func (s *Server) orders(w http.ResponseWriter, r *http.Request) {
 	claims, _ := s.currentUser(r)
@@ -328,6 +346,14 @@ func handleCommerceError(w http.ResponseWriter, err error) bool {
 		problem(w, 409, "empty_cart", "سبد خرید خالی است.")
 	case errors.Is(err, commerce.ErrConflict):
 		problem(w, 409, "conflict", "درخواست با وضعیت فعلی سازگار نیست.")
+	case errors.Is(err, promotions.ErrNotFound):
+		problem(w, 422, "promotion_not_found", "کد تخفیف معتبر یا فعال نیست.")
+	case errors.Is(err, promotions.ErrMinimum):
+		problem(w, 422, "promotion_minimum", "حداقل مبلغ لازم برای این کد تخفیف تأمین نشده است.")
+	case errors.Is(err, promotions.ErrUsageExhausted):
+		problem(w, 409, "promotion_usage_exhausted", "ظرفیت استفاده از این کد تخفیف تکمیل شده است.")
+	case errors.Is(err, promotions.ErrInvalid):
+		problem(w, 422, "promotion_invalid", "این کد تخفیف برای سبد فعلی قابل استفاده نیست.")
 	default:
 		problem(w, 500, "internal_error", "انجام عملیات ممکن نشد.")
 	}

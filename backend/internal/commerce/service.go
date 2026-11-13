@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dysonkala/platform/backend/internal/payment"
+	"github.com/dysonkala/platform/backend/internal/promotions"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -23,6 +24,7 @@ type Service struct {
 	Payment                   payment.Provider
 	PaymentName, PublicAPIURL string
 	AppOrigin                 string
+	Promotions                *promotions.Service
 }
 type CartItem struct {
 	VariantID     string `json:"variant_id"`
@@ -266,7 +268,32 @@ func (s *Service) ShippingMethods(ctx context.Context, _ int64) ([]ShippingMetho
 	return items, rows.Err()
 }
 
-func (s *Service) CreateOrder(ctx context.Context, userID, addressID, shippingCode, note, idempotency string) (Order, error) {
+func (s *Service) PromotionQuote(ctx context.Context, userID, code, shippingCode string) (promotions.Quote, error) {
+	if s.Promotions == nil {
+		return promotions.Quote{}, promotions.ErrInvalid
+	}
+	cart, err := s.Cart(ctx, userID)
+	if err != nil {
+		return promotions.Quote{}, err
+	}
+	if len(cart.Items) == 0 {
+		return promotions.Quote{}, ErrEmptyCart
+	}
+	var shipping int64
+	if err = s.DB.QueryRow(ctx, `SELECT base_price_rial FROM shipping_methods WHERE code=$1 AND is_active`, shippingCode).Scan(&shipping); errors.Is(err, pgx.ErrNoRows) {
+		return promotions.Quote{}, ErrNotFound
+	}
+	if err != nil {
+		return promotions.Quote{}, err
+	}
+	lines := make([]promotions.Line, 0, len(cart.Items))
+	for _, item := range cart.Items {
+		lines = append(lines, promotions.Line{ProductID: item.ProductID, Subtotal: item.TotalRial})
+	}
+	return s.Promotions.Quote(ctx, userID, code, cart.SubtotalRial, shipping, lines)
+}
+
+func (s *Service) CreateOrder(ctx context.Context, userID, addressID, shippingCode, promotionCode, note, idempotency string) (Order, error) {
 	if idempotency == "" {
 		return Order{}, ErrConflict
 	}
@@ -296,12 +323,12 @@ func (s *Service) CreateOrder(ctx context.Context, userID, addressID, shippingCo
 		return Order{}, err
 	}
 	type line struct {
-		variant, name, title, sku string
-		qty                       int
-		price                     int64
+		variant, product, name, title, sku string
+		qty                                int
+		price                              int64
 	}
 	lines := []line{}
-	rows, err := tx.Query(ctx, `SELECT v.id::text,p.name,v.title,v.sku,ci.quantity,vp.price_rial,i.on_hand-i.reserved FROM cart_items ci JOIN product_variants v ON v.id=ci.variant_id JOIN products p ON p.id=v.product_id JOIN variant_prices vp ON vp.variant_id=v.id JOIN inventory i ON i.variant_id=v.id WHERE ci.cart_id=$1 AND p.state='active' AND v.is_active ORDER BY v.id FOR UPDATE OF i`, cartID)
+	rows, err := tx.Query(ctx, `SELECT v.id::text,p.id::text,p.name,v.title,v.sku,ci.quantity,vp.price_rial,i.on_hand-i.reserved FROM cart_items ci JOIN product_variants v ON v.id=ci.variant_id JOIN products p ON p.id=v.product_id JOIN variant_prices vp ON vp.variant_id=v.id JOIN inventory i ON i.variant_id=v.id WHERE ci.cart_id=$1 AND p.state='active' AND v.is_active ORDER BY v.id FOR UPDATE OF i`, cartID)
 	if err != nil {
 		return Order{}, err
 	}
@@ -309,7 +336,7 @@ func (s *Service) CreateOrder(ctx context.Context, userID, addressID, shippingCo
 	for rows.Next() {
 		var l line
 		var available int
-		if err = rows.Scan(&l.variant, &l.name, &l.title, &l.sku, &l.qty, &l.price, &available); err != nil {
+		if err = rows.Scan(&l.variant, &l.product, &l.name, &l.title, &l.sku, &l.qty, &l.price, &available); err != nil {
 			rows.Close()
 			return Order{}, err
 		}
@@ -332,14 +359,37 @@ func (s *Service) CreateOrder(ctx context.Context, userID, addressID, shippingCo
 	if err != nil {
 		return Order{}, err
 	}
+	var promotionQuote promotions.Quote
+	if strings.TrimSpace(promotionCode) != "" {
+		if s.Promotions == nil {
+			return Order{}, promotions.ErrInvalid
+		}
+		promotionLines := make([]promotions.Line, 0, len(lines))
+		for _, item := range lines {
+			promotionLines = append(promotionLines, promotions.Line{ProductID: item.product, Subtotal: item.price * int64(item.qty)})
+		}
+		promotionQuote, err = promotions.EvaluateForOrder(ctx, tx, userID, promotionCode, subtotal, shipping, promotionLines)
+		if err != nil {
+			return Order{}, err
+		}
+	}
 	var o Order
-	if err = tx.QueryRow(ctx, `INSERT INTO orders(user_id,address_snapshot,shipping_method_id,subtotal_rial,shipping_rial,idempotency_key,customer_note)VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,''))RETURNING id::text,number,status,total_rial,created_at`, userID, snapshot, shippingID, subtotal, shipping, idempotency, note).Scan(&o.ID, &o.Number, &o.Status, &o.TotalRial, &o.CreatedAt); err != nil {
+	if err = tx.QueryRow(ctx, `INSERT INTO orders(user_id,address_snapshot,shipping_method_id,subtotal_rial,shipping_rial,discount_rial,idempotency_key,customer_note)VALUES($1,$2,$3,$4,$5,$6,$7,NULLIF($8,''))RETURNING id::text,number,status,total_rial,created_at`, userID, snapshot, shippingID, subtotal, shipping, promotionQuote.AmountRial, idempotency, note).Scan(&o.ID, &o.Number, &o.Status, &o.TotalRial, &o.CreatedAt); err != nil {
 		return Order{}, err
 	}
 	_, _ = tx.Exec(ctx, `INSERT INTO order_status_history(order_id,to_status,actor_id,reason)VALUES($1,'pending_payment',$2,'checkout')`, o.ID, userID)
 	o.SubtotalRial = subtotal
 	o.ShippingRial = shipping
+	o.DiscountRial = promotionQuote.AmountRial
 	o.ShippingMethod = shippingCode
+	if promotionQuote.PromotionID != "" {
+		if _, err = tx.Exec(ctx, `INSERT INTO order_discounts(order_id,promotion_id,amount_rial)VALUES($1,$2,$3)`, o.ID, promotionQuote.PromotionID, promotionQuote.AmountRial); err != nil {
+			return Order{}, err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO promotion_redemptions(promotion_id,order_id,user_id)VALUES($1,$2,$3)`, promotionQuote.PromotionID, o.ID, userID); err != nil {
+			return Order{}, promotions.ErrUsageExhausted
+		}
+	}
 	for _, l := range lines {
 		var orderItemID string
 		if err = tx.QueryRow(ctx, `INSERT INTO order_items(order_id,variant_id,product_name,variant_title,sku,unit_price_rial,quantity)VALUES($1,$2,$3,$4,$5,$6,$7)RETURNING id::text`, o.ID, l.variant, l.name, l.title, l.sku, l.price, l.qty).Scan(&orderItemID); err != nil {
@@ -437,6 +487,7 @@ func (s *Service) cancelOrder(ctx context.Context, orderID, reason string) {
 	_, _ = tx.Exec(ctx, `UPDATE orders SET status='cancelled',updated_at=now()WHERE id=$1 AND status='pending_payment'`, orderID)
 	_, _ = tx.Exec(ctx, `INSERT INTO order_status_history(order_id,from_status,to_status,reason)SELECT id,'pending_payment','cancelled',$2 FROM orders WHERE id=$1 AND status='cancelled' AND NOT EXISTS(SELECT 1 FROM order_status_history WHERE order_id=$1 AND to_status='cancelled')`, orderID, reason)
 	_, _ = tx.Exec(ctx, `WITH changed AS(UPDATE payments SET status='failed',provider_response=COALESCE(provider_response,'{}'::jsonb)||jsonb_build_object('reason',$2),updated_at=now()WHERE order_id=$1 AND status IN('initiated','pending') RETURNING id) INSERT INTO payment_events(payment_id,event_type,payload)SELECT id,'failed',jsonb_build_object('reason',$2) FROM changed`, orderID, reason)
+	_, _ = tx.Exec(ctx, `DELETE FROM promotion_redemptions WHERE order_id=$1`, orderID)
 	_ = tx.Commit(ctx)
 }
 func (s *Service) CompletePayment(ctx context.Context, authority string, success bool) (Order, error) {

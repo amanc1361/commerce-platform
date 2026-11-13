@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Dysonkala API
-  version: 1.3.0
+  version: 1.4.0
   description: قرارداد API فروشگاه دایسون‌کالا بر پایه schema نسخه دوم؛ همه مبالغ به ریال هستند.
   license: { name: Proprietary, identifier: LicenseRef-Proprietary }
 servers:
@@ -228,6 +228,36 @@ paths:
       security: [{ bearerAuth: [] }, { accessCookie: [] }]
       responses:
         '200': { description: کالا حذف و سبد جدید برگردانده شد }
+  /promotions/quote:
+    post:
+      tags: [Commerce]
+      operationId: quotePromotion
+      summary: محاسبه کد تخفیف روی سبد فعال
+      description: نتیجه صرفاً پیش‌نمایش است؛ هنگام ثبت سفارش، محدودیت‌ها و مبلغ در تراکنش دوباره ارزیابی می‌شوند.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, shipping_method]
+              properties:
+                code: { type: string, pattern: '^[A-Za-z0-9_-]{3,32}$' }
+                shipping_method: { type: string }
+      responses:
+        '200':
+          description: پیش‌نمایش مبلغ تخفیف و جمع قابل پرداخت
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/PromotionQuote' }
+        '404': { description: کد فعال پیدا نشد }
+        '409': { description: حداقل خرید یا سقف استفاده رعایت نشده است }
+        '422': { $ref: '#/components/responses/ValidationError' }
   /orders:
     get:
       tags: [Commerce]
@@ -252,6 +282,7 @@ paths:
               properties:
                 address_id: { type: string, format: uuid }
                 shipping_method: { type: string }
+                promotion_code: { type: string, pattern: '^[A-Za-z0-9_-]{3,32}$' }
                 note: { type: string, maxLength: 1000 }
       responses:
         '201': { description: سفارش و تلاش پرداخت ایجاد شد }
@@ -288,7 +319,7 @@ paths:
         - { name: success, in: query, schema: { type: string } }
       responses:
         '303': { description: هدایت امن به صفحه نتیجه پرداخت در frontend }
-        '200': { description: نتیجه JSON زمانی که `Accept: application/json` ارسال شود }
+        '200': { description: "نتیجه JSON زمانی که `Accept: application/json` ارسال شود" }
   /admin/summary:
     get:
       tags: [Admin]
@@ -602,6 +633,50 @@ paths:
       responses:
         '200': { description: فهرست مشتریان }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/promotions:
+    get:
+      tags: [Admin]
+      operationId: listAdminPromotions
+      summary: فهرست کمپین‌ها و کدهای تخفیف
+      description: نیازمند `promotions.read`.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      responses:
+        '200': { description: فهرست تخفیف‌ها همراه هدف‌ها و تعداد استفاده }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Admin]
+      operationId: createAdminPromotion
+      summary: ایجاد کمپین تخفیف
+      description: نیازمند `promotions.write`.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Promotion' }
+      responses:
+        '201': { description: تخفیف ایجاد شد }
+        '409': { description: کد تکراری است }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/promotions/{id}:
+    put:
+      tags: [Admin]
+      operationId: updateAdminPromotion
+      summary: ویرایش یا غیرفعال‌کردن کمپین تخفیف
+      description: نیازمند `promotions.write`؛ کمپین‌ها برای حفظ سابقه حذف نمی‌شوند.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Promotion' }
+      responses:
+        '200': { description: تخفیف به‌روزرسانی شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: کد با کمپین دیگری تداخل دارد }
+        '422': { $ref: '#/components/responses/ValidationError' }
   /admin/imports:
     get:
       tags: [Admin]
@@ -660,6 +735,35 @@ components:
       description: خطای داخلی
       content: { application/json: { schema: { $ref: '#/components/schemas/ProblemEnvelope' } } }
   schemas:
+    PromotionQuote:
+      type: object
+      required: [code, name, kind, amount_rial, total_rial]
+      properties:
+        code: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [percent, fixed, free_shipping] }
+        amount_rial: { type: integer, format: int64, minimum: 1 }
+        total_rial: { type: integer, format: int64, minimum: 0 }
+    Promotion:
+      type: object
+      required: [code, name, kind, value, min_subtotal_rial, starts_at, ends_at, is_active, stackable, product_ids, category_ids]
+      properties:
+        id: { type: string, format: uuid, readOnly: true }
+        code: { type: string, pattern: '^[A-Za-z0-9_-]{3,32}$' }
+        name: { type: string, minLength: 1 }
+        kind: { type: string, enum: [percent, fixed, free_shipping] }
+        value: { type: string, description: درصد یا مبلغ ثابت؛ برای ارسال رایگان صفر }
+        min_subtotal_rial: { type: integer, format: int64, minimum: 0 }
+        max_discount_rial: { type: [integer, 'null'], format: int64, minimum: 0 }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        usage_limit: { type: [integer, 'null'], minimum: 1 }
+        per_user_limit: { type: [integer, 'null'], minimum: 1 }
+        is_active: { type: boolean }
+        stackable: { type: boolean }
+        product_ids: { type: array, items: { type: string, format: uuid } }
+        category_ids: { type: array, items: { type: string, format: uuid } }
+        redemptions: { type: integer, format: int64, minimum: 0, readOnly: true }
     AdminAnalytics:
       type: object
       required: [period_days, summary, daily, order_statuses, top_products, operations]

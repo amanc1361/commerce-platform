@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dysonkala/platform/backend/internal/payment"
+	"github.com/dysonkala/platform/backend/internal/promotions"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -51,17 +52,29 @@ func TestCheckoutLifecycle(t *testing.T) {
 	if _, err = db.Exec(ctx, `INSERT INTO payment_providers(code,name)VALUES('mock','Mock')ON CONFLICT(code)DO UPDATE SET is_active=true`); err != nil {
 		t.Fatal(err)
 	}
+	var promotionID string
+	if err = db.QueryRow(ctx, `INSERT INTO promotions(code,name,kind,value,starts_at,ends_at,usage_limit,per_user_limit)VALUES($1,'Integration discount','percent',10,now()-interval '1 hour',now()+interval '1 day',10,1)RETURNING id::text`, fmt.Sprintf("SAVE%d", suffix%1_000_000)).Scan(&promotionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(ctx, `INSERT INTO promotion_products(promotion_id,product_id)VALUES($1,$2)`, promotionID, productID); err != nil {
+		t.Fatal(err)
+	}
 
-	service := Service{DB: db, Payment: payment.Mock{BaseURL: "http://api.test"}, PaymentName: "mock", PublicAPIURL: "http://api.test", AppOrigin: "http://app.test"}
+	promotionService := promotions.New(db)
+	service := Service{DB: db, Payment: payment.Mock{BaseURL: "http://api.test"}, PaymentName: "mock", PublicAPIURL: "http://api.test", AppOrigin: "http://app.test", Promotions: promotionService}
 	cart, err := service.AddCartItem(ctx, userID, productID, variantID, 2)
 	if err != nil || cart.ItemCount != 2 || cart.SubtotalRial != 2_500_000 {
 		t.Fatalf("add cart: cart=%+v err=%v", cart, err)
 	}
-	order, err := service.CreateOrder(ctx, userID, addressID, "test-shipping", "integration", fmt.Sprintf("checkout-%d", suffix))
+	quote, err := service.PromotionQuote(ctx, userID, fmt.Sprintf("save%d", suffix%1_000_000), "test-shipping")
+	if err != nil || quote.AmountRial != 250_000 || quote.TotalRial != 2_350_000 {
+		t.Fatalf("promotion quote: quote=%+v err=%v", quote, err)
+	}
+	order, err := service.CreateOrder(ctx, userID, addressID, "test-shipping", quote.Code, "integration", fmt.Sprintf("checkout-%d", suffix))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if order.Status != "pending_payment" || order.TotalRial != 2_600_000 || order.PaymentURL == "" {
+	if order.Status != "pending_payment" || order.DiscountRial != 250_000 || order.TotalRial != 2_350_000 || order.PaymentURL == "" {
 		t.Fatalf("unexpected created order: %+v", order)
 	}
 	var authority string
@@ -83,5 +96,9 @@ func TestCheckoutLifecycle(t *testing.T) {
 	}
 	if onHand != 3 || reserved != 0 || reservationStatus != "committed" {
 		t.Fatalf("inventory not committed: on_hand=%d reserved=%d status=%s", onHand, reserved, reservationStatus)
+	}
+	var redemptions int
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM promotion_redemptions WHERE promotion_id=$1 AND order_id=$2 AND user_id=$3`, promotionID, order.ID, userID).Scan(&redemptions); err != nil || redemptions != 1 {
+		t.Fatalf("promotion redemption not recorded: count=%d err=%v", redemptions, err)
 	}
 }

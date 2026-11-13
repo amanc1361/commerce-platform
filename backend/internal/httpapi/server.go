@@ -15,6 +15,7 @@ import (
 	"github.com/dysonkala/platform/backend/internal/commerce"
 	"github.com/dysonkala/platform/backend/internal/importer"
 	"github.com/dysonkala/platform/backend/internal/operations"
+	"github.com/dysonkala/platform/backend/internal/promotions"
 	"github.com/dysonkala/platform/backend/internal/storage"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -38,13 +39,14 @@ type Server struct {
 	imports      *importer.Service
 	operations   *operations.Service
 	analytics    *analytics.Service
+	promotions   *promotions.Service
 	development  bool
 	revealOTP    bool
 	mockPayment  bool
 }
 
 func New(db *pgxpool.Pool, redisClient *redis.Client, repo *catalog.Repository, otp *auth.OTPService, tokens *auth.TokenService, commerceService *commerce.Service, media *storage.Local, imports *importer.Service, development, revealOTP, mockPayment bool) *Server {
-	return &Server{repo: repo, db: db, redis: redisClient, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), catalogAdmin: catalog.NewAdminService(db), media: media, imports: imports, operations: &operations.Service{DB: db}, analytics: &analytics.Service{DB: db}, development: development, revealOTP: revealOTP, mockPayment: mockPayment}
+	return &Server{repo: repo, db: db, redis: redisClient, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), catalogAdmin: catalog.NewAdminService(db), media: media, imports: imports, operations: &operations.Service{DB: db}, analytics: &analytics.Service{DB: db}, promotions: promotions.New(db), development: development, revealOTP: revealOTP, mockPayment: mockPayment}
 }
 func (s *Server) Router(origin string) http.Handler {
 	r := chi.NewRouter()
@@ -78,6 +80,7 @@ func (s *Server) Router(origin string) http.Handler {
 			r.Put("/wishlist/{productID}", s.addWishlist)
 			r.Delete("/wishlist/{productID}", s.deleteWishlist)
 			r.Post("/orders", s.createOrder)
+			r.Post("/promotions/quote", s.promotionQuote)
 			r.Get("/orders", s.orders)
 			r.Get("/orders/{id}", s.order)
 			r.Post("/orders/{id}/payment", s.retryOrderPayment)
@@ -119,6 +122,9 @@ func (s *Server) Router(origin string) http.Handler {
 			r.With(s.requireAnyPermission("catalog.write")).Post("/inventory/{variantID}/adjustments", s.adminAdjustInventory)
 			r.With(s.requireAnyPermission("customers.read")).Get("/customers", s.adminCustomers)
 			r.With(s.requireAnyPermission("analytics.read")).Get("/analytics", s.adminAnalytics)
+			r.With(s.requireAnyPermission("promotions.read")).Get("/promotions", s.adminPromotions)
+			r.With(s.requireAnyPermission("promotions.write")).Post("/promotions", s.adminCreatePromotion)
+			r.With(s.requireAnyPermission("promotions.write")).Put("/promotions/{id}", s.adminUpdatePromotion)
 		})
 	})
 	return cors(origin, r)
