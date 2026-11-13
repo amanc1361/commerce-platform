@@ -17,6 +17,7 @@ import (
 	"github.com/dysonkala/platform/backend/internal/importer"
 	"github.com/dysonkala/platform/backend/internal/operations"
 	"github.com/dysonkala/platform/backend/internal/promotions"
+	"github.com/dysonkala/platform/backend/internal/reviews"
 	"github.com/dysonkala/platform/backend/internal/storage"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -42,13 +43,14 @@ type Server struct {
 	analytics    *analytics.Service
 	promotions   *promotions.Service
 	afterSales   *aftersales.Service
+	reviews      *reviews.Service
 	development  bool
 	revealOTP    bool
 	mockPayment  bool
 }
 
 func New(db *pgxpool.Pool, redisClient *redis.Client, repo *catalog.Repository, otp *auth.OTPService, tokens *auth.TokenService, commerceService *commerce.Service, media *storage.Local, imports *importer.Service, development, revealOTP, mockPayment bool) *Server {
-	return &Server{repo: repo, db: db, redis: redisClient, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), catalogAdmin: catalog.NewAdminService(db), media: media, imports: imports, operations: &operations.Service{DB: db}, analytics: &analytics.Service{DB: db}, promotions: promotions.New(db), afterSales: aftersales.New(db), development: development, revealOTP: revealOTP, mockPayment: mockPayment}
+	return &Server{repo: repo, db: db, redis: redisClient, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), catalogAdmin: catalog.NewAdminService(db), media: media, imports: imports, operations: &operations.Service{DB: db}, analytics: &analytics.Service{DB: db}, promotions: promotions.New(db), afterSales: aftersales.New(db), reviews: reviews.New(db), development: development, revealOTP: revealOTP, mockPayment: mockPayment}
 }
 func (s *Server) Router(origin string) http.Handler {
 	r := chi.NewRouter()
@@ -60,6 +62,7 @@ func (s *Server) Router(origin string) http.Handler {
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/products", s.products)
 		r.Get("/products/{slug}", s.product)
+		r.Get("/products/{slug}/reviews", s.productReviews)
 		r.Get("/categories", s.categories)
 		r.Get("/categories/{slug}/brands", s.categoryBrands)
 		r.Get("/shipping-methods", s.shippingMethods)
@@ -89,6 +92,8 @@ func (s *Server) Router(origin string) http.Handler {
 			r.Post("/orders/{id}/returns", s.createReturn)
 			r.Get("/returns", s.customerReturns)
 			r.Patch("/returns/{id}/cancel", s.cancelReturn)
+			r.Get("/reviews", s.customerReviews)
+			r.Put("/products/{id}/review", s.upsertReview)
 		})
 		r.Get("/payments/callback", s.paymentCallback)
 		r.Get("/payments/mock/{authority}/complete", s.mockPaymentComplete)
@@ -131,6 +136,8 @@ func (s *Server) Router(origin string) http.Handler {
 			r.With(s.requireAnyPermission("promotions.write")).Post("/promotions", s.adminCreatePromotion)
 			r.With(s.requireAnyPermission("promotions.write")).Put("/promotions/{id}", s.adminUpdatePromotion)
 			r.With(s.requireAnyPermission("returns.read")).Get("/returns", s.adminReturns)
+			r.With(s.requireAnyPermission("reviews.read")).Get("/reviews", s.adminReviews)
+			r.With(s.requireAnyPermission("reviews.write")).Patch("/reviews/{id}", s.adminModerateReview)
 			r.With(s.requireAnyPermission("returns.read")).Get("/returns/{id}", s.adminReturn)
 			r.With(s.requireAnyPermission("returns.write")).Patch("/returns/{id}", s.adminTransitionReturn)
 			r.With(s.requireAnyPermission("refunds.write")).Post("/returns/{id}/refunds", s.adminCreateRefund)
