@@ -32,6 +32,15 @@ type AdminProduct struct {
 	Variants          []AdminVariant          `json:"variants"`
 	Media             []AdminMedia            `json:"media"`
 	Attributes        []ProductAttributeValue `json:"attributes"`
+	SEO               AdminProductSEO         `json:"seo"`
+}
+
+type AdminProductSEO struct {
+	Title        string `json:"title"`
+	Description  string `json:"description"`
+	CanonicalURL string `json:"canonical_url"`
+	Robots       string `json:"robots"`
+	OGImageURL   string `json:"og_image_url"`
 }
 
 type AdminVariant struct {
@@ -96,6 +105,11 @@ func (s *AdminService) Product(ctx context.Context, id string) (AdminProduct, er
 	err := s.db.QueryRow(ctx, `SELECT id::text,slug,name,COALESCE(model,''),COALESCE(brand_id::text,''),COALESCE(primary_category_id::text,''),COALESCE(short_description,''),COALESCE(description,''),state::text FROM products WHERE id=$1`, id).
 		Scan(&p.ID, &p.Slug, &p.Name, &p.Model, &p.BrandID, &p.PrimaryCategoryID, &p.ShortDescription, &p.Description, &p.State)
 	if err != nil {
+		return p, err
+	}
+	err = s.db.QueryRow(ctx, `SELECT COALESCE(title,''),COALESCE(description,''),COALESCE(canonical_url,''),COALESCE(robots,''),COALESCE(og_image_url,'') FROM seo_metadata WHERE product_id=$1`, id).
+		Scan(&p.SEO.Title, &p.SEO.Description, &p.SEO.CanonicalURL, &p.SEO.Robots, &p.SEO.OGImageURL)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return p, err
 	}
 	p.CategoryIDs = []string{}

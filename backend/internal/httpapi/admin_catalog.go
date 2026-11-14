@@ -65,6 +65,28 @@ func (s *Server) adminUpdateProductDetails(w http.ResponseWriter, r *http.Reques
 	write(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+func (s *Server) adminUpdateProductSEO(w http.ResponseWriter, r *http.Request) {
+	var body catalog.AdminProductSEO
+	if decodeJSON(w, r, &body) != nil {
+		return
+	}
+	if !contains([]string{"", "index,follow", "noindex,nofollow"}, body.Robots) {
+		problem(w, http.StatusUnprocessableEntity, "invalid_seo", "تنظیم نمایش در موتور جستجو معتبر نیست.")
+		return
+	}
+	_, err := s.db.Exec(r.Context(), `INSERT INTO seo_metadata(product_id,title,description,canonical_url,robots,og_image_url)
+		VALUES($1,NULLIF($2,''),NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),NULLIF($6,''))
+		ON CONFLICT(product_id) DO UPDATE SET title=EXCLUDED.title,description=EXCLUDED.description,
+		canonical_url=EXCLUDED.canonical_url,robots=EXCLUDED.robots,og_image_url=EXCLUDED.og_image_url`,
+		chi.URLParam(r, "id"), strings.TrimSpace(body.Title), strings.TrimSpace(body.Description),
+		strings.TrimSpace(body.CanonicalURL), body.Robots, strings.TrimSpace(body.OGImageURL))
+	if err != nil {
+		problem(w, http.StatusConflict, "conflict", "ذخیره تنظیمات سئو انجام نشد.")
+		return
+	}
+	write(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 type adminVariantBody struct {
 	SKU           string   `json:"sku"`
 	Title         string   `json:"title"`
@@ -239,6 +261,60 @@ func (s *Server) adminDeleteProductMedia(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) adminSetPrimaryMedia(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	tx, err := s.db.Begin(r.Context())
+	if err != nil {
+		problem(w, http.StatusInternalServerError, "internal_error", "تغییر تصویر اصلی انجام نشد.")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	var productID string
+	err = tx.QueryRow(r.Context(), `SELECT product_id::text FROM product_media WHERE id=$1 AND kind='image' AND variant_id IS NULL FOR UPDATE`, id).Scan(&productID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, http.StatusNotFound, "not_found", "تصویر محصول پیدا نشد.")
+		return
+	}
+	if err == nil {
+		_, err = tx.Exec(r.Context(), `UPDATE product_media SET is_primary=false WHERE product_id=$1 AND kind='image' AND variant_id IS NULL`, productID)
+	}
+	if err == nil {
+		_, err = tx.Exec(r.Context(), `UPDATE product_media SET is_primary=true WHERE id=$1`, id)
+	}
+	if err == nil {
+		err = tx.Commit(r.Context())
+	}
+	if err != nil {
+		problem(w, http.StatusInternalServerError, "internal_error", "تغییر تصویر اصلی انجام نشد.")
+		return
+	}
+	write(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) adminUpdateProductMedia(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Alt      string `json:"alt"`
+		Position int    `json:"position"`
+	}
+	if decodeJSON(w, r, &body) != nil {
+		return
+	}
+	if body.Position < 0 {
+		problem(w, http.StatusUnprocessableEntity, "invalid_media", "ترتیب تصویر معتبر نیست.")
+		return
+	}
+	tag, err := s.db.Exec(r.Context(), `UPDATE product_media SET alt=$2,position=$3 WHERE id=$1`, chi.URLParam(r, "id"), strings.TrimSpace(body.Alt), body.Position)
+	if err != nil {
+		problem(w, http.StatusInternalServerError, "internal_error", "ویرایش تصویر انجام نشد.")
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		problem(w, http.StatusNotFound, "not_found", "رسانه پیدا نشد.")
+		return
+	}
+	write(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func validProductState(state string) bool {
