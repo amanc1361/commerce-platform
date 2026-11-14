@@ -1,0 +1,120 @@
+"use client";
+
+import { FormEvent, useRef, useState } from "react";
+import { api } from "@/lib/api";
+import { uploadProductImage } from "@/lib/admin-media";
+
+type Media = { id: string; variant_id: string; kind: "image" | "video" | "document"; url: string; alt: string; mime_type: string; position: number; is_primary: boolean };
+type Variant = { id: string; title: string; sku: string };
+
+export function AdminMediaManager({ productId, items, variants, refresh }: { productId: string; items: Media[]; variants: Variant[]; refresh: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const ordered = [...items].sort((a, b) => a.position - b.position);
+  const images = ordered.filter(item => item.kind === "image");
+
+  async function upload(files: FileList | File[]) {
+    const selected = Array.from(files);
+    if (!selected.length) return;
+    const invalid = selected.find(file => !["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type));
+    if (invalid) { setMessage(`فرمت «${invalid.name}» پشتیبانی نمی‌شود. JPG، PNG، WebP یا GIF انتخاب کنید.`); return; }
+    setBusy(true);
+    let completed = 0;
+    try {
+      const nextPosition = Math.max(-1, ...items.map(item => item.position)) + 1;
+      for (const [index, file] of selected.entries()) {
+        setMessage(`در حال بارگذاری تصویر ${index + 1} از ${selected.length}…`);
+        await uploadProductImage(productId, file, nextPosition + index, !items.some(item => item.is_primary && item.kind === "image" && !item.variant_id) && index === 0);
+        completed++;
+      }
+      setMessage(`${completed.toLocaleString("fa-IR")} تصویر به گالری اضافه شد.`);
+    } catch (error) {
+      setMessage(`${completed.toLocaleString("fa-IR")} تصویر ذخیره شد. ${error instanceof Error ? error.message : "بارگذاری تصویر بعدی انجام نشد."}`);
+    } finally {
+      setBusy(false);
+      if (input.current) input.current.value = "";
+      await refresh();
+    }
+  }
+
+  async function remove(id: string) {
+    if (!window.confirm("این تصویر از گالری محصول حذف شود؟")) return;
+    setBusy(true);
+    try { await api(`/admin/media/${id}`, { method: "DELETE" }); await refresh(); setMessage("رسانه حذف شد."); }
+    catch (error) { setMessage(error instanceof Error ? error.message : "حذف رسانه انجام نشد."); }
+    finally { setBusy(false); }
+  }
+
+  async function setPrimary(id: string) {
+    setBusy(true);
+    try { await api(`/admin/media/${id}/primary`, { method: "PATCH" }); await refresh(); setMessage("تصویر اصلی تغییر کرد."); }
+    catch (error) { setMessage(error instanceof Error ? error.message : "تغییر تصویر اصلی انجام نشد."); }
+    finally { setBusy(false); }
+  }
+
+  async function updateMedia(item: Media, alt: string) {
+    setBusy(true);
+    try {
+      await api(`/admin/media/${item.id}`, { method: "PATCH", body: JSON.stringify({ alt, position: item.position }) });
+      await refresh(); setMessage("توضیح تصویر ذخیره شد.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "ذخیرهٔ توضیح تصویر انجام نشد."); }
+    finally { setBusy(false); }
+  }
+
+  async function moveMedia(index: number, step: -1 | 1) {
+    const target = index + step;
+    if (target < 0 || target >= ordered.length) return;
+    const moved = [...ordered];
+    [moved[index], moved[target]] = [moved[target], moved[index]];
+    setBusy(true);
+    try {
+      for (const [position, item] of moved.entries()) {
+        if (item.position !== position) await api(`/admin/media/${item.id}`, { method: "PATCH", body: JSON.stringify({ alt: item.alt, position }) });
+      }
+      await refresh(); setMessage("ترتیب گالری ذخیره شد.");
+    } catch (error) { await refresh(); setMessage(error instanceof Error ? error.message : "تغییر ترتیب گالری انجام نشد."); }
+    finally { setBusy(false); }
+  }
+
+  async function addByURL(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    setBusy(true);
+    try {
+      await api(`/admin/products/${productId}/media`, { method: "POST", body: JSON.stringify({
+        kind: data.get("kind"), url: data.get("url"), alt: data.get("alt"), mime_type: "",
+        variant_id: data.get("variant_id") || "", position: Math.max(-1, ...items.map(item => item.position)) + 1,
+        is_primary: images.length === 0 && data.get("kind") === "image",
+      }) });
+      form.reset(); await refresh(); setMessage("رسانه به محصول اضافه شد.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "افزودن رسانه انجام نشد."); }
+    finally { setBusy(false); }
+  }
+
+  return <section id="admin-product-media" className="admin-subsection admin-gallery-editor" aria-busy={busy}>
+    <div className="admin-section-title"><div><p>تصاویر محصول</p><h3>گالری محصول</h3></div><span>{images.length.toLocaleString("fa-IR")} تصویر</span></div>
+    <p>چند عکس را یک‌جا انتخاب کنید. اولین عکس، تصویر اصلی محصول می‌شود.</p>
+    <div className="admin-gallery-drop" data-dragging={dragging} onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); void upload(event.dataTransfer.files); }}>
+      <strong>عکس‌ها را اینجا رها کنید</strong><span>یا از دستگاه انتخاب کنید</span>
+      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple disabled={busy} onChange={event => { if (event.target.files) void upload(event.target.files); }} aria-label="انتخاب تصاویر محصول" />
+    </div>
+    <p role="status" aria-live="polite">{message}</p>
+    {ordered.length > 0 && <div className="admin-media-list">{ordered.map((item, index) => <article key={item.id}>
+      {item.kind === "image" ? <img src={item.url} alt={item.alt || "تصویر محصول"} /> : <div className="media-file">{item.kind === "video" ? "ویدئو" : "سند"}</div>}
+      <form className="admin-media-details" onSubmit={event => { event.preventDefault(); void updateMedia(item, String(new FormData(event.currentTarget).get("alt") || "")); }}><label>توضیح تصویر<input name="alt" defaultValue={item.alt} placeholder="مثلاً نمای روبه‌روی محصول" /></label><small>{item.is_primary ? "تصویر اصلی · " : ""}{item.variant_id ? "وابسته به تنوع · " : ""}جایگاه {(index + 1).toLocaleString("fa-IR")}</small><button type="submit" className="secondary" disabled={busy}>ذخیره توضیح</button></form>
+      <div className="admin-media-actions"><button type="button" className="secondary" disabled={busy || index === 0} onClick={() => void moveMedia(index, -1)} aria-label="انتقال به جایگاه قبل">↑</button><button type="button" className="secondary" disabled={busy || index === ordered.length - 1} onClick={() => void moveMedia(index, 1)} aria-label="انتقال به جایگاه بعد">↓</button>{item.kind === "image" && !item.variant_id && !item.is_primary && <button type="button" className="secondary" disabled={busy} onClick={() => void setPrimary(item.id)}>تصویر اصلی</button>}<button type="button" className="secondary" disabled={busy} onClick={() => void remove(item.id)}>حذف</button></div>
+    </article>)}</div>}
+    <details className="admin-gallery-more"><summary>افزودن ویدئو، سند یا نشانی تصویر</summary>
+      <form className="admin-media-form" onSubmit={addByURL}>
+        <label>نوع رسانه<select name="kind" defaultValue="video"><option value="image">تصویر</option><option value="video">ویدئو</option><option value="document">سند</option></select></label>
+        <label>نشانی فایل<input name="url" dir="ltr" type="url" placeholder="https://..." required /></label>
+        <label>توضیح رسانه<input name="alt" placeholder="توضیح کوتاه" /></label>
+        <label>وابسته به تنوع<select name="variant_id" defaultValue=""><option value="">کل محصول</option>{variants.map(item => <option value={item.id} key={item.id}>{item.title} — {item.sku}</option>)}</select></label>
+        <button disabled={busy}>افزودن رسانه</button>
+      </form>
+    </details>
+  </section>;
+}

@@ -2,27 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, APIError } from "@/lib/api";
-import { formatPrice } from "@/lib/format";
-import { AdminAnalytics } from "./admin-analytics";
 import { AdminBrands } from "./admin-brands";
 import { AdminCatalogCreate } from "./admin-catalog-create";
 import { AdminCatalogManager } from "./admin-catalog-manager";
 import { AdminCategories } from "./admin-categories";
-import { AdminImports } from "./admin-imports";
-import { AdminInventory } from "./admin-inventory";
-import { AdminOrders } from "./admin-orders";
-import { AdminPromotions } from "./admin-promotions";
-import { AdminReturns } from "./admin-returns";
-import { AdminReviews } from "./admin-reviews";
-import { AdminContent } from "./admin-content";
-import { AdminAccess } from "./admin-access";
 
-type Summary = {
-  products: number;
-  orders: number;
-  low_stock: number;
-  revenue_rial: number;
-};
 type Product = {
   id: string;
   product_id: string;
@@ -37,8 +21,9 @@ type Product = {
 const pageSize = 50;
 
 export function AdminClient() {
-  const [summary, setSummary] = useState<Summary>();
+  const [tab, setTab] = useState<"list" | "create" | "brands" | "categories">("list");
   const [products, setProducts] = useState<Product[]>([]);
+  const [hasMore, setHasMore] = useState(false);
   const [page, setPage] = useState(1);
   const [message, setMessage] = useState("");
   const [selectedProduct, setSelectedProduct] = useState<string>();
@@ -53,18 +38,13 @@ export function AdminClient() {
     );
   const loadProducts = useCallback(async () => {
     try {
-      setProducts(
-        await api<Product[]>(
-          `/admin/products?limit=${pageSize}&offset=${(page - 1) * pageSize}`,
-        ),
-      );
+      const result = await api<Product[]>(`/admin/products?limit=${pageSize + 1}&offset=${(page - 1) * pageSize}`);
+      setHasMore(result.length > pageSize);
+      setProducts(result.slice(0, pageSize));
     } catch (error) {
       handleError(error);
     }
   }, [page]);
-  useEffect(() => {
-    void api<Summary>("/admin/summary").then(setSummary).catch(handleError);
-  }, []);
   useEffect(() => {
     void loadProducts();
   }, [loadProducts]);
@@ -105,49 +85,24 @@ export function AdminClient() {
       handleError(error);
     }
   }
-  const pages = Math.max(1, Math.ceil((summary?.products || 0) / pageSize));
+  const pages = page + (hasMore ? 1 : 0);
   return (
     <>
-      <AdminAnalytics />
+      <div className="admin-product-tabs" role="group" aria-label="بخش‌های محصولات">
+        {([ ["list", "فهرست و قیمت"], ["create", "افزودن"], ["brands", "برندها"], ["categories", "دسته‌بندی‌ها"] ] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={tab === value} onClick={() => setTab(value)}>{label}</button>)}
+      </div>
       <p role="status" className="admin-message">
         {message}
       </p>
-      {summary && (
-        <div className="admin-stats">
-          <article>
-            <span>محصول فعال</span>
-            <b>{summary.products.toLocaleString("fa-IR")}</b>
-          </article>
-          <article>
-            <span>سفارش</span>
-            <b>{summary.orders.toLocaleString("fa-IR")}</b>
-          </article>
-          <article>
-            <span>کم‌موجود</span>
-            <b>{summary.low_stock.toLocaleString("fa-IR")}</b>
-          </article>
-          <article>
-            <span>فروش</span>
-            <b>{formatPrice(summary.revenue_rial)}</b>
-          </article>
-        </div>
-      )}
-      <AdminOrders />
-      <AdminReturns />
-      <AdminReviews />
-      <AdminInventory />
-      <AdminPromotions />
-      <AdminContent />
-      <AdminAccess />
-      <AdminCatalogCreate onProductCreated={loadProducts} />
-      <section id="products">
+      {tab === "create" && <AdminCatalogCreate onProductCreated={(id, notice) => { setMessage(notice); setSelectedProduct(id); setTab("list"); void loadProducts(); }} />}
+      {tab === "list" && !selectedProduct && <section id="products">
         <h2>تنوع‌ها و قیمت</h2>
         <p>
           {products.length
             ? `صفحه ${page.toLocaleString("fa-IR")} از ${pages.toLocaleString("fa-IR")}`
             : "هنوز محصولی در ساختار جدید ثبت نشده است."}
         </p>
-        <div className="table-wrap">
+        {products.length ? <div className="table-wrap">
           <table>
             <thead>
               <tr>
@@ -169,7 +124,7 @@ export function AdminClient() {
               ))}
             </tbody>
           </table>
-        </div>
+        </div> : <div className="admin-empty compact"><h3>هنوز محصولی ثبت نشده است</h3><p>برای شروع، از تب «افزودن» محصول و تنوع اولیه آن را بسازید.</p><button type="button" className="admin-primary" onClick={() => setTab("create")}>افزودن محصول</button></div>}
         <div className="admin-pager">
           <button
             disabled={page <= 1}
@@ -178,23 +133,22 @@ export function AdminClient() {
             صفحه قبل
           </button>
           <button
-            disabled={page >= pages}
+            disabled={!hasMore}
             onClick={() => setPage((value) => value + 1)}
           >
             صفحه بعد
           </button>
         </div>
-      </section>
-      {selectedProduct && (
+      </section>}
+      {tab === "list" && selectedProduct && (
         <AdminCatalogManager
           productId={selectedProduct}
           onChanged={loadProducts}
           onClose={() => setSelectedProduct(undefined)}
         />
       )}
-      <AdminImports />
-      <AdminBrands />
-      <AdminCategories />
+      {tab === "brands" && <AdminBrands />}
+      {tab === "categories" && <AdminCategories />}
     </>
   );
 }
