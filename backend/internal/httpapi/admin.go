@@ -138,8 +138,16 @@ func (s *Server) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
 	if body.State == "" {
 		body.State = "draft"
 	}
+	if body.State == "active" {
+		problem(w, 422, "publish_requires_draft", "محصول جدید باید ابتدا به‌صورت پیش‌نویس ثبت و پس از تکمیل تصاویر منتشر شود.")
+		return
+	}
 	if !slugPattern.MatchString(body.Slug) || body.Name == "" || body.SKU == "" || body.PriceRial < 0 || body.OnHand < 0 || (body.State != "draft" && body.State != "active") {
 		problem(w, 422, "invalid_product", "اطلاعات محصول معتبر نیست.")
+		return
+	}
+	if body.State == "active" {
+		problem(w, 422, "draft_required", "محصول جدید باید ابتدا به‌صورت پیش‌نویس ساخته شود و پس از ثبت تصویر و اطلاعات تکمیلی منتشر شود.")
 		return
 	}
 	if body.CompareAtRial != nil && *body.CompareAtRial < body.PriceRial {
@@ -281,6 +289,26 @@ func (s *Server) adminUpdateCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) adminDeleteCategory(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var children, products int
+	err := s.db.QueryRow(r.Context(), `SELECT (SELECT count(*) FROM categories WHERE parent_id=$1),(SELECT count(DISTINCT product_id) FROM (SELECT id product_id FROM products WHERE primary_category_id=$1 UNION SELECT product_id FROM product_categories WHERE category_id=$1) linked)`, id).Scan(&children, &products)
+	if err != nil {
+		problem(w, 404, "not_found", "دسته‌بندی پیدا نشد.")
+		return
+	}
+	if children > 0 || products > 0 {
+		problem(w, 409, "category_in_use", "این دسته دارای محصول یا زیردسته است؛ ابتدا وابستگی‌های آن را منتقل کنید.")
+		return
+	}
+	tag, err := s.db.Exec(r.Context(), `DELETE FROM categories WHERE id=$1`, id)
+	if err != nil || tag.RowsAffected() != 1 {
+		problem(w, 409, "category_delete_failed", "حذف دسته‌بندی انجام نشد.")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) adminOrders(w http.ResponseWriter, r *http.Request) {

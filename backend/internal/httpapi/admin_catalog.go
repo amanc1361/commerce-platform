@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -9,6 +10,41 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 )
+
+const structuredDescriptionPrefix = "dysonkala:blocks:v1\n"
+
+func descriptionHasContent(value string) bool {
+	value = strings.TrimSpace(value)
+	if !strings.HasPrefix(value, structuredDescriptionPrefix) {
+		return value != ""
+	}
+	var blocks []struct {
+		Text  string   `json:"text"`
+		Items []string `json:"items"`
+		Spans []struct {
+			Text string `json:"text"`
+		} `json:"spans"`
+	}
+	if json.Unmarshal([]byte(strings.TrimPrefix(value, structuredDescriptionPrefix)), &blocks) != nil {
+		return false
+	}
+	for _, block := range blocks {
+		if strings.TrimSpace(block.Text) != "" {
+			return true
+		}
+		for _, item := range block.Items {
+			if strings.TrimSpace(item) != "" {
+				return true
+			}
+		}
+		for _, span := range block.Spans {
+			if strings.TrimSpace(span.Text) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 func (s *Server) adminProduct(w http.ResponseWriter, r *http.Request) {
 	item, err := s.catalogAdmin.Product(r.Context(), chi.URLParam(r, "id"))
@@ -46,6 +82,38 @@ func (s *Server) adminUpdateProductDetails(w http.ResponseWriter, r *http.Reques
 	}
 	body.BrandID = cleanOptionalID(body.BrandID)
 	body.PrimaryCategoryID = cleanOptionalID(body.PrimaryCategoryID)
+	if body.State == "active" {
+		missing := make([]string, 0, 5)
+		if body.PrimaryCategoryID == nil {
+			missing = append(missing, "دسته اصلی")
+		}
+		if strings.TrimSpace(body.ShortDescription) == "" {
+			missing = append(missing, "معرفی کوتاه")
+		}
+		if !descriptionHasContent(body.Description) {
+			missing = append(missing, "توضیحات محصول")
+		}
+		var hasPrimaryImage, hasValidPrice bool
+		err := s.db.QueryRow(r.Context(), `
+			SELECT
+				EXISTS(SELECT 1 FROM product_media WHERE product_id=$1 AND kind='image' AND is_primary),
+				EXISTS(SELECT 1 FROM product_variants v JOIN variant_prices vp ON vp.variant_id=v.id WHERE v.product_id=$1 AND v.is_active AND vp.price_rial>0)
+		`, chi.URLParam(r, "id")).Scan(&hasPrimaryImage, &hasValidPrice)
+		if err != nil {
+			problem(w, http.StatusInternalServerError, "internal_error", "بررسی آمادگی انتشار محصول انجام نشد.")
+			return
+		}
+		if !hasPrimaryImage {
+			missing = append(missing, "تصویر اصلی")
+		}
+		if !hasValidPrice {
+			missing = append(missing, "قیمت معتبر")
+		}
+		if len(missing) > 0 {
+			problem(w, http.StatusUnprocessableEntity, "product_not_ready", "برای انتشار این موارد را کامل کنید: "+strings.Join(missing, "، ")+".")
+			return
+		}
+	}
 	if body.PrimaryCategoryID != nil && !contains(body.CategoryIDs, *body.PrimaryCategoryID) {
 		body.CategoryIDs = append(body.CategoryIDs, *body.PrimaryCategoryID)
 	}

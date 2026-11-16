@@ -7,7 +7,7 @@ import (
 
 func TestPaymentResultURLUsesConfiguredAppOrigin(t *testing.T) {
 	result := paymentResultURL("https://shop.example/", "order id", "success")
-	if result != "https://shop.example/نتیجه-پرداخت?order=order+id&status=success" {
+	if result != "https://shop.example/payment-result?order=order+id&status=success" {
 		t.Fatalf("unexpected result URL: %s", result)
 	}
 }

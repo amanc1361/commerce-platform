@@ -16,7 +16,7 @@ func TestValidContentSlug(t *testing.T) {
 }
 
 func TestValidLocalPath(t *testing.T) {
-	for _, value := range []string{"/old-page", "/محصول/قدیمی"} {
+	for _, value := range []string{"/old-page", "/product/legacy"} {
 		if !validLocalPath(value) {
 			t.Fatalf("expected valid path %q", value)
 		}

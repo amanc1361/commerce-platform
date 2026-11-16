@@ -321,7 +321,7 @@ func wantsJSON(r *http.Request) bool {
 
 func paymentResultURL(origin, orderID, status string) string {
 	query := url.Values{"order": {orderID}, "status": {status}}
-	return strings.TrimRight(origin, "/") + "/نتیجه-پرداخت?" + query.Encode()
+	return strings.TrimRight(origin, "/") + "/payment-result?" + query.Encode()
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {
