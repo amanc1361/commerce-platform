@@ -84,7 +84,14 @@ func validHeroSlide(item *heroSlide) bool {
 func saveHeroCategories(ctx context.Context,tx pgx.Tx,id string,categoryIDs []string) error {
 	if _,err:=tx.Exec(ctx,`DELETE FROM hero_slide_categories WHERE hero_slide_id=$1`,id);err!=nil{return err}
 	seen:=map[string]bool{}
-	for position,categoryID:=range categoryIDs {categoryID=strings.TrimSpace(categoryID);if categoryID==""||seen[categoryID]{continue};seen[categoryID]=true;if _,err:=tx.Exec(ctx,`INSERT INTO hero_slide_categories(hero_slide_id,category_id,position) SELECT $1,id,$3 FROM categories WHERE id=$2 AND is_active`,id,categoryID,position);err!=nil{return err}}
+	for position,categoryID:=range categoryIDs {
+		categoryID=strings.TrimSpace(categoryID)
+		if categoryID==""||seen[categoryID]{return pgx.ErrNoRows}
+		seen[categoryID]=true
+		tag,err:=tx.Exec(ctx,`INSERT INTO hero_slide_categories(hero_slide_id,category_id,position) SELECT $1,id,$3 FROM categories WHERE id=$2 AND is_active`,id,categoryID,position)
+		if err!=nil{return err}
+		if tag.RowsAffected()!=1{return pgx.ErrNoRows}
+	}
 	return nil
 }
 

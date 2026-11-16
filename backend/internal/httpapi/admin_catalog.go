@@ -306,7 +306,8 @@ func (s *Server) adminAddProductMedia(w http.ResponseWriter, r *http.Request) {
 	body.Kind = strings.TrimSpace(body.Kind)
 	body.URL = strings.TrimSpace(body.URL)
 	body.Alt = strings.TrimSpace(body.Alt)
-	if !contains([]string{"image", "video", "document"}, body.Kind) || body.URL == "" || body.Position < 0 {
+	body.VariantID = strings.TrimSpace(body.VariantID)
+	if !contains([]string{"image", "video", "document"}, body.Kind) || body.URL == "" || body.Position < 0 || (body.IsPrimary && (body.Kind != "image" || body.VariantID != "")) {
 		problem(w, http.StatusUnprocessableEntity, "invalid_media", "نوع، نشانی یا ترتیب رسانه معتبر نیست.")
 		return
 	}
@@ -320,6 +321,10 @@ func (s *Server) adminAddProductMedia(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminDeleteProductMedia(w http.ResponseWriter, r *http.Request) {
 	err := s.catalogAdmin.DeleteMedia(r.Context(), chi.URLParam(r, "id"))
+	if errors.Is(err, catalog.ErrPrimaryImageRequired) {
+		problem(w, http.StatusConflict, "primary_image_required", "محصول فعال باید تصویر اصلی داشته باشد؛ ابتدا تصویر دیگری اضافه کنید.")
+		return
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, http.StatusNotFound, "not_found", "رسانه پیدا نشد.")
 		return
@@ -380,6 +385,52 @@ func (s *Server) adminUpdateProductMedia(w http.ResponseWriter, r *http.Request)
 	}
 	if tag.RowsAffected() == 0 {
 		problem(w, http.StatusNotFound, "not_found", "رسانه پیدا نشد.")
+		return
+	}
+	write(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) adminReorderProductMedia(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		MediaIDs []string `json:"media_ids"`
+	}
+	if decodeJSON(w, r, &body) != nil {
+		return
+	}
+	if len(body.MediaIDs) > 100 {
+		problem(w, http.StatusUnprocessableEntity, "invalid_media_order", "تعداد رسانه‌های گالری معتبر نیست.")
+		return
+	}
+	seen := make(map[string]bool, len(body.MediaIDs))
+	for index := range body.MediaIDs {
+		body.MediaIDs[index] = strings.TrimSpace(body.MediaIDs[index])
+		if body.MediaIDs[index] == "" || seen[body.MediaIDs[index]] {
+			problem(w, http.StatusUnprocessableEntity, "invalid_media_order", "ترتیب رسانه‌ها شامل مقدار خالی یا تکراری است.")
+			return
+		}
+		seen[body.MediaIDs[index]] = true
+	}
+	tx, err := s.db.Begin(r.Context())
+	if err != nil {
+		problem(w, http.StatusInternalServerError, "internal_error", "ذخیره ترتیب گالری انجام نشد.")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	productID := chi.URLParam(r, "id")
+	var mediaCount int
+	if err = tx.QueryRow(r.Context(), `SELECT count(*) FROM product_media WHERE product_id=$1`, productID).Scan(&mediaCount); err != nil || mediaCount != len(body.MediaIDs) {
+		problem(w, http.StatusConflict, "media_order_changed", "فهرست رسانه‌ها تغییر کرده است؛ صفحه را دوباره بارگذاری کنید.")
+		return
+	}
+	for position, mediaID := range body.MediaIDs {
+		tag, updateErr := tx.Exec(r.Context(), `UPDATE product_media SET position=$3 WHERE id=$1 AND product_id=$2`, mediaID, productID, position)
+		if updateErr != nil || tag.RowsAffected() != 1 {
+			problem(w, http.StatusConflict, "media_order_changed", "ذخیره ترتیب گالری انجام نشد؛ فهرست رسانه‌ها را تازه کنید.")
+			return
+		}
+	}
+	if err = tx.Commit(r.Context()); err != nil {
+		problem(w, http.StatusInternalServerError, "internal_error", "ذخیره ترتیب گالری انجام نشد.")
 		return
 	}
 	write(w, http.StatusOK, map[string]bool{"ok": true})

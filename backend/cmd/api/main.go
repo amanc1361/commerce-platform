@@ -15,6 +15,7 @@ import (
 	"github.com/dysonkala/platform/backend/internal/config"
 	"github.com/dysonkala/platform/backend/internal/httpapi"
 	"github.com/dysonkala/platform/backend/internal/importer"
+	"github.com/dysonkala/platform/backend/internal/integrations"
 	"github.com/dysonkala/platform/backend/internal/jobs"
 	"github.com/dysonkala/platform/backend/internal/payment"
 	"github.com/dysonkala/platform/backend/internal/promotions"
@@ -52,17 +53,9 @@ func main() {
 	}
 	redisClient := redis.NewClient(opt)
 	defer redisClient.Close()
-	var sender auth.Sender = auth.ConsoleSender{}
-	if cfg.SMSProvider == "kavenegar" {
-		sender = auth.KavenegarSender{APIKey: cfg.KavenegarAPIKey, Template: cfg.KavenegarTemplate}
-	}
-	otp := auth.NewOTPService(db, redisClient, sender, cfg.SMSProvider, cfg.KavenegarTemplate, cfg.OTPExpiry, cfg.AccessSecret)
-	var paymentProvider payment.Provider = payment.Disabled{}
-	if cfg.PaymentProvider == "mock" {
-		paymentProvider = payment.Mock{BaseURL: cfg.PublicAPIURL}
-	} else if cfg.PaymentProvider == "zibal" {
-		paymentProvider = payment.Zibal{Merchant: cfg.ZibalMerchantID}
-	}
+	integrationService := integrations.New(db, cfg.SettingsEncryptionKey, integrations.Defaults{SMSProvider: cfg.SMSProvider, KavenegarAPIKey: cfg.KavenegarAPIKey, KavenegarTemplate: cfg.KavenegarTemplate, PaymentProvider: cfg.PaymentProvider, ZibalMerchant: cfg.ZibalMerchantID, PublicAPIURL: cfg.PublicAPIURL})
+	otp := auth.NewOTPService(db, redisClient, integrationService, cfg.SMSProvider, cfg.KavenegarTemplate, cfg.OTPExpiry, cfg.AccessSecret)
+	var paymentProvider payment.Provider = integrationService
 	promotionService := promotions.New(db)
 	commerceService := &commerce.Service{DB: db, Payment: paymentProvider, PaymentName: cfg.PaymentProvider, PublicAPIURL: cfg.PublicAPIURL, AppOrigin: cfg.AppOrigin, Promotions: promotionService}
 	media, err := mediastore.NewLocal(cfg.MediaRoot, cfg.MediaBaseURL, cfg.MediaMaxBytes)
@@ -102,7 +95,7 @@ func main() {
 		}
 	}()
 	development := cfg.Environment == "development"
-	server := httpapi.New(db, redisClient, catalog.NewRepository(db), otp, auth.NewTokenService(cfg.AccessSecret, cfg.RefreshSecret, cfg.AccessExpiry, cfg.RefreshExpiry), commerceService, media, importService, development, cfg.SMSProvider == "console" && development, cfg.PaymentProvider == "mock" && development)
+	server := httpapi.New(db, redisClient, catalog.NewRepository(db), otp, auth.NewTokenService(cfg.AccessSecret, cfg.RefreshSecret, cfg.AccessExpiry, cfg.RefreshExpiry), commerceService, media, importService, integrationService, development, cfg.SMSProvider == "console" && development, cfg.PaymentProvider == "mock" && development)
 	httpServer := &http.Server{Addr: cfg.Address, Handler: server.Router(cfg.AppOrigin), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		slog.Info("api listening", "address", cfg.Address)

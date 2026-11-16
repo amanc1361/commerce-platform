@@ -26,6 +26,9 @@ const maxOTPAttempts = 5
 type Sender interface {
 	SendOTP(context.Context, string, string) error
 }
+type senderMetadata interface {
+	SMSMetadata(context.Context) (string, string)
+}
 
 type ConsoleSender struct{}
 
@@ -51,6 +54,10 @@ func NewOTPService(db *pgxpool.Pool, client *redis.Client, sender Sender, provid
 }
 
 func (s *OTPService) Request(ctx context.Context, phone string) (string, error) {
+	provider, template := s.provider, s.template
+	if dynamic, ok := s.sender.(senderMetadata); ok {
+		provider, template = dynamic.SMSMetadata(ctx)
+	}
 	cooldown := "otp:cooldown:" + phone
 	ok, err := s.redis.SetNX(ctx, cooldown, "1", time.Minute).Result()
 	if err != nil {
@@ -90,7 +97,7 @@ func (s *OTPService) Request(ctx context.Context, phone string) (string, error) 
 			INSERT INTO sms_messages(phone,template_code,payload,provider,status,attempts)
 			VALUES($1,$2,$3,$4,'sending',1)
 			RETURNING id::text
-		`, phone, s.template, payload, s.provider).Scan(&messageID)
+		`, phone, template, payload, provider).Scan(&messageID)
 	}
 	if err != nil {
 		return "", err

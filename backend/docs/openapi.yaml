@@ -15,6 +15,37 @@ tags:
   - { name: Admin, description: عملیات محافظت‌شده مدیریت }
   - { name: Content, description: صفحات، مجموعه‌های فروشگاه و انتقال نشانی‌ها }
 paths:
+  /admin/settings/integrations:
+    get:
+      tags: [Admin]
+      operationId: adminIntegrationSettings
+      summary: تنظیمات عمومی و وضعیت ثبت کلید پیامک و پرداخت بدون افشای مقدار محرمانه
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      responses:
+        '200': { description: تنظیمات پیامک و درگاه پرداخت }
+  /admin/settings/integrations/{kind}:
+    put:
+      tags: [Admin]
+      operationId: adminSaveIntegrationSettings
+      summary: ذخیره امن تنظیمات پیامک یا پرداخت
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [sms, payment] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, enabled, config]
+              properties:
+                provider: { type: string }
+                enabled: { type: boolean }
+                config: { type: object, additionalProperties: { type: string } }
+                secret: { type: string, description: خالی برای حفظ کلید فعلی }
+      responses:
+        '200': { description: تنظیمات ذخیره‌شده بدون مقدار کلید }
+        '422': { $ref: '#/components/responses/ValidationError' }
   /collections:
     get:
       tags: [Content]

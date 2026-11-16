@@ -15,6 +15,7 @@ type AdminService struct{ db *pgxpool.Pool }
 
 var ErrInventoryBelowReserved = errors.New("inventory cannot be lower than reserved quantity")
 var ErrInvalidRelatedProduct = errors.New("invalid related product")
+var ErrPrimaryImageRequired = errors.New("active product requires a primary image")
 
 func NewAdminService(db *pgxpool.Pool) *AdminService { return &AdminService{db: db} }
 
@@ -428,11 +429,37 @@ func (s *AdminService) AddMedia(ctx context.Context, productID string, media Adm
 }
 
 func (s *AdminService) DeleteMedia(ctx context.Context, id string) error {
-	tag, err := s.db.Exec(ctx, `DELETE FROM product_media WHERE id=$1`, id)
-	if err == nil && tag.RowsAffected() != 1 {
-		return pgx.ErrNoRows
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
 	}
-	return err
+	defer tx.Rollback(ctx)
+	var productID string
+	var isPrimary, productIsActive bool
+	err = tx.QueryRow(ctx, `SELECT m.product_id::text,m.is_primary,p.state='active' FROM product_media m JOIN products p ON p.id=m.product_id WHERE m.id=$1 FOR UPDATE OF m,p`, id).Scan(&productID, &isPrimary, &productIsActive)
+	if err != nil {
+		return err
+	}
+	if isPrimary && productIsActive {
+		var replacementExists bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM product_media WHERE product_id=$1 AND id<>$2 AND kind='image' AND variant_id IS NULL)`, productID, id).Scan(&replacementExists)
+		if err != nil {
+			return err
+		}
+		if !replacementExists {
+			return ErrPrimaryImageRequired
+		}
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM product_media WHERE id=$1`, id); err != nil {
+		return err
+	}
+	if isPrimary {
+		_, err = tx.Exec(ctx, `UPDATE product_media SET is_primary=true WHERE id=(SELECT id FROM product_media WHERE product_id=$1 AND kind='image' AND variant_id IS NULL ORDER BY position,id LIMIT 1)`, productID)
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 func uniqueStrings(values []string) []string {

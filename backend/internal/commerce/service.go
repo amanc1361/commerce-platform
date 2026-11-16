@@ -428,12 +428,16 @@ func (s *Service) startPayment(ctx context.Context, o Order, key string) (string
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
+	providerName := s.PaymentName
+	if dynamic, ok := s.Payment.(interface{ PaymentProviderName(context.Context) string }); ok {
+		providerName = dynamic.PaymentProviderName(ctx)
+	}
 	result, err := s.Payment.Create(ctx, payment.Request{OrderID: o.ID, CallbackURL: strings.TrimRight(s.PublicAPIURL, "/") + "/api/v1/payments/callback", Description: fmt.Sprintf("سفارش %d", o.Number), IdempotencyKey: key, AmountRial: o.TotalRial})
 	if err != nil {
 		return "", err
 	}
 	var paymentID string
-	err = s.DB.QueryRow(ctx, `INSERT INTO payments(order_id,provider_id,authority,amount_rial,status,idempotency_key,provider_response)SELECT $1,id,$2,$3,'initiated',$4,jsonb_build_object('payment_url',$5::text) FROM payment_providers WHERE code=$6 AND is_active RETURNING id::text`, o.ID, result.Authority, o.TotalRial, key, result.PaymentURL, s.PaymentName).Scan(&paymentID)
+	err = s.DB.QueryRow(ctx, `INSERT INTO payments(order_id,provider_id,authority,amount_rial,status,idempotency_key,provider_response)SELECT $1,id,$2,$3,'initiated',$4,jsonb_build_object('payment_url',$5::text) FROM payment_providers WHERE code=$6 AND is_active RETURNING id::text`, o.ID, result.Authority, o.TotalRial, key, result.PaymentURL, providerName).Scan(&paymentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrConflict
 	}
@@ -491,9 +495,9 @@ func (s *Service) cancelOrder(ctx context.Context, orderID, reason string) {
 	_ = tx.Commit(ctx)
 }
 func (s *Service) CompletePayment(ctx context.Context, authority string, success bool) (Order, error) {
-	var paymentID, status, userID string
+	var paymentID, status, userID, providerName string
 	var o Order
-	err := s.DB.QueryRow(ctx, `SELECT pay.id::text,pay.status,o.user_id::text,o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,COALESCE(sm.code,''),o.created_at FROM payments pay JOIN orders o ON o.id=pay.order_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id WHERE pay.authority=$1`, authority).Scan(&paymentID, &status, &userID, &o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.ShippingMethod, &o.CreatedAt)
+	err := s.DB.QueryRow(ctx, `SELECT pay.id::text,pay.status,o.user_id::text,pp.code,o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,COALESCE(sm.code,''),o.created_at FROM payments pay JOIN payment_providers pp ON pp.id=pay.provider_id JOIN orders o ON o.id=pay.order_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id WHERE pay.authority=$1`, authority).Scan(&paymentID, &status, &userID, &providerName, &o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.ShippingMethod, &o.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return o, ErrNotFound
 	}
@@ -511,7 +515,14 @@ func (s *Service) CompletePayment(ctx context.Context, authority string, success
 		o.Status = "cancelled"
 		return o, nil
 	}
-	if err = s.Payment.Verify(ctx, authority, o.TotalRial); err != nil {
+	if verifier, ok := s.Payment.(interface {
+		VerifyForProvider(context.Context, string, string, int64) error
+	}); ok {
+		err = verifier.VerifyForProvider(ctx, providerName, authority, o.TotalRial)
+	} else {
+		err = s.Payment.Verify(ctx, authority, o.TotalRial)
+	}
+	if err != nil {
 		s.cancelOrder(ctx, o.ID, "verification_failed")
 		return o, err
 	}

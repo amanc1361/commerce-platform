@@ -282,6 +282,23 @@ func (s *Server) adminUpdateCategory(w http.ResponseWriter, r *http.Request) {
 			problem(w, 422, "invalid_parent", "دسته‌بندی نمی‌تواند والد خودش باشد.")
 			return
 		}
+		var createsCycle bool
+		err := s.db.QueryRow(r.Context(), `
+			WITH RECURSIVE descendants AS (
+				SELECT id FROM categories WHERE parent_id=$1
+				UNION
+				SELECT c.id FROM categories c JOIN descendants d ON c.parent_id=d.id
+			)
+			SELECT EXISTS(SELECT 1 FROM descendants WHERE id=$2)
+		`, id, parent).Scan(&createsCycle)
+		if err != nil {
+			problem(w, 500, "internal_error", "بررسی ساختار دسته‌بندی انجام نشد.")
+			return
+		}
+		if createsCycle {
+			problem(w, 422, "invalid_parent", "یکی از زیردسته‌ها نمی‌تواند به‌عنوان والد این دسته انتخاب شود.")
+			return
+		}
 	}
 	tag, err := s.db.Exec(r.Context(), `UPDATE categories SET name=$2,description=NULLIF($3,''),image_url=NULLIF($4,''),is_featured=$5,position=$6,parent_id=$7 WHERE id=$1`, id, name, strings.TrimSpace(body.Description), strings.TrimSpace(body.ImageURL), body.IsFeatured, body.Position, parent)
 	if err != nil || tag.RowsAffected() != 1 {

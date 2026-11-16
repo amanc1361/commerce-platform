@@ -15,6 +15,7 @@ import (
 	"github.com/dysonkala/platform/backend/internal/catalog"
 	"github.com/dysonkala/platform/backend/internal/commerce"
 	"github.com/dysonkala/platform/backend/internal/importer"
+	"github.com/dysonkala/platform/backend/internal/integrations"
 	"github.com/dysonkala/platform/backend/internal/operations"
 	"github.com/dysonkala/platform/backend/internal/promotions"
 	"github.com/dysonkala/platform/backend/internal/reviews"
@@ -40,6 +41,7 @@ type Server struct {
 	catalogAdmin *catalog.AdminService
 	media        *storage.Local
 	imports      *importer.Service
+	integrations *integrations.Service
 	operations   *operations.Service
 	analytics    *analytics.Service
 	promotions   *promotions.Service
@@ -50,8 +52,8 @@ type Server struct {
 	mockPayment  bool
 }
 
-func New(db *pgxpool.Pool, redisClient *redis.Client, repo *catalog.Repository, otp *auth.OTPService, tokens *auth.TokenService, commerceService *commerce.Service, media *storage.Local, imports *importer.Service, development, revealOTP, mockPayment bool) *Server {
-	return &Server{repo: repo, db: db, redis: redisClient, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), access: auth.NewAccessService(db), catalogAdmin: catalog.NewAdminService(db), media: media, imports: imports, operations: &operations.Service{DB: db}, analytics: &analytics.Service{DB: db}, promotions: promotions.New(db), afterSales: aftersales.New(db), reviews: reviews.New(db), development: development, revealOTP: revealOTP, mockPayment: mockPayment}
+func New(db *pgxpool.Pool, redisClient *redis.Client, repo *catalog.Repository, otp *auth.OTPService, tokens *auth.TokenService, commerceService *commerce.Service, media *storage.Local, imports *importer.Service, integrationService *integrations.Service, development, revealOTP, mockPayment bool) *Server {
+	return &Server{repo: repo, db: db, redis: redisClient, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), access: auth.NewAccessService(db), catalogAdmin: catalog.NewAdminService(db), media: media, imports: imports, integrations: integrationService, operations: &operations.Service{DB: db}, analytics: &analytics.Service{DB: db}, promotions: promotions.New(db), afterSales: aftersales.New(db), reviews: reviews.New(db), development: development, revealOTP: revealOTP, mockPayment: mockPayment}
 }
 func (s *Server) Router(origin string) http.Handler {
 	r := chi.NewRouter()
@@ -118,6 +120,7 @@ func (s *Server) Router(origin string) http.Handler {
 			r.With(s.requireAnyPermission("catalog.write")).Put("/products/{id}/attributes", s.adminSetProductAttributes)
 			r.With(s.requireAnyPermission("catalog.write")).Patch("/variants/{id}", s.adminUpdateVariant)
 			r.With(s.requireAnyPermission("catalog.write")).Post("/products/{id}/media", s.adminAddProductMedia)
+			r.With(s.requireAnyPermission("catalog.write")).Put("/products/{id}/media/order", s.adminReorderProductMedia)
 			r.With(s.requireAnyPermission("catalog.write")).Delete("/media/{id}", s.adminDeleteProductMedia)
 			r.With(s.requireAnyPermission("catalog.write")).Patch("/media/{id}", s.adminUpdateProductMedia)
 			r.With(s.requireAnyPermission("catalog.write")).Patch("/media/{id}/primary", s.adminSetPrimaryMedia)
@@ -173,6 +176,8 @@ func (s *Server) Router(origin string) http.Handler {
 			r.With(s.requireAnyPermission("content.read")).Get("/content/redirects", s.adminRedirects)
 			r.With(s.requireAnyPermission("content.write")).Put("/content/redirects", s.adminUpsertRedirect)
 			r.With(s.requireAnyPermission("content.write")).Delete("/content/redirects", s.adminDeleteRedirect)
+			r.With(s.requireAnyPermission("settings.read")).Get("/settings/integrations", s.adminIntegrationSettings)
+			r.With(s.requireAnyPermission("settings.write")).Put("/settings/integrations/{kind}", s.adminSaveIntegrationSettings)
 		})
 	})
 	return cors(origin, r)

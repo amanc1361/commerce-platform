@@ -13,6 +13,7 @@ type Config struct {
 	Environment                                    string
 	Address, DatabaseURL, RedisURL, AppOrigin      string
 	AccessSecret, RefreshSecret, SMSProvider       string
+	SettingsEncryptionKey                          string
 	KavenegarAPIKey, KavenegarTemplate             string
 	PaymentProvider, ZibalMerchantID, PublicAPIURL string
 	MediaRoot, ImportRoot, MediaBaseURL            string
@@ -21,7 +22,10 @@ type Config struct {
 }
 
 func Load() (Config, error) {
-	c := Config{Environment: strings.ToLower(env("APP_ENV", "development")), Address: env("HTTP_ADDRESS", ":8080"), DatabaseURL: os.Getenv("DATABASE_URL"), RedisURL: os.Getenv("REDIS_URL"), AppOrigin: env("APP_ORIGIN", "http://localhost:3000"), AccessSecret: os.Getenv("JWT_ACCESS_SECRET"), RefreshSecret: os.Getenv("JWT_REFRESH_SECRET"), SMSProvider: strings.ToLower(env("SMS_PROVIDER", "console")), KavenegarAPIKey: os.Getenv("KAVENEGAR_API_KEY"), KavenegarTemplate: env("KAVENEGAR_TEMPLATE", "dysonkala-login"), PaymentProvider: strings.ToLower(env("PAYMENT_PROVIDER", "disabled")), ZibalMerchantID: os.Getenv("ZIBAL_MERCHANT_ID"), PublicAPIURL: env("PUBLIC_API_URL", "http://localhost:8080"), MediaRoot: env("MEDIA_ROOT", "/data/media"), ImportRoot: env("IMPORT_ROOT", "/data/imports"), MediaBaseURL: env("MEDIA_BASE_URL", "http://localhost:8080/media"), MediaMaxBytes: 25 << 20, ImportMaxBytes: 50 << 20, OTPExpiry: 2 * time.Minute, AccessExpiry: 15 * time.Minute, RefreshExpiry: 30 * 24 * time.Hour}
+	c := Config{Environment: strings.ToLower(env("APP_ENV", "development")), Address: env("HTTP_ADDRESS", ":8080"), DatabaseURL: os.Getenv("DATABASE_URL"), RedisURL: os.Getenv("REDIS_URL"), AppOrigin: env("APP_ORIGIN", "http://localhost:3000"), AccessSecret: os.Getenv("JWT_ACCESS_SECRET"), RefreshSecret: os.Getenv("JWT_REFRESH_SECRET"), SettingsEncryptionKey: os.Getenv("SETTINGS_ENCRYPTION_KEY"), SMSProvider: strings.ToLower(env("SMS_PROVIDER", "console")), KavenegarAPIKey: os.Getenv("KAVENEGAR_API_KEY"), KavenegarTemplate: env("KAVENEGAR_TEMPLATE", "dysonkala-login"), PaymentProvider: strings.ToLower(env("PAYMENT_PROVIDER", "disabled")), ZibalMerchantID: os.Getenv("ZIBAL_MERCHANT_ID"), PublicAPIURL: env("PUBLIC_API_URL", "http://localhost:8080"), MediaRoot: env("MEDIA_ROOT", "/data/media"), ImportRoot: env("IMPORT_ROOT", "/data/imports"), MediaBaseURL: env("MEDIA_BASE_URL", "http://localhost:8080/media"), MediaMaxBytes: 25 << 20, ImportMaxBytes: 50 << 20, OTPExpiry: 2 * time.Minute, AccessExpiry: 15 * time.Minute, RefreshExpiry: 30 * 24 * time.Hour}
+	if c.SettingsEncryptionKey == "" {
+		c.SettingsEncryptionKey = c.AccessSecret
+	}
 	if raw := os.Getenv("MEDIA_MAX_BYTES"); raw != "" {
 		value, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || value <= 0 {
@@ -48,8 +52,8 @@ func Load() (Config, error) {
 	if c.AccessSecret == c.RefreshSecret {
 		return c, fmt.Errorf("JWT access and refresh secrets must be different")
 	}
-	if c.SMSProvider != "console" && c.SMSProvider != "kavenegar" {
-		return c, fmt.Errorf("SMS_PROVIDER must be console or kavenegar")
+	if c.SMSProvider != "console" && c.SMSProvider != "kavenegar" && c.SMSProvider != "smsir" {
+		return c, fmt.Errorf("SMS_PROVIDER must be console, kavenegar, or smsir")
 	}
 	if c.PaymentProvider != "disabled" && c.PaymentProvider != "mock" && c.PaymentProvider != "zibal" {
 		return c, fmt.Errorf("PAYMENT_PROVIDER must be disabled, mock, or zibal")
@@ -61,11 +65,8 @@ func Load() (Config, error) {
 		return c, fmt.Errorf("ZIBAL_MERCHANT_ID is required for zibal")
 	}
 	if c.Environment == "production" {
-		if c.SMSProvider != "kavenegar" {
-			return c, fmt.Errorf("production requires SMS_PROVIDER=kavenegar")
-		}
-		if c.PaymentProvider != "zibal" {
-			return c, fmt.Errorf("production requires PAYMENT_PROVIDER=zibal")
+		if os.Getenv("SETTINGS_ENCRYPTION_KEY") == "" || len(c.SettingsEncryptionKey) < 32 {
+			return c, fmt.Errorf("SETTINGS_ENCRYPTION_KEY must be at least 32 bytes in production")
 		}
 		for key, value := range map[string]string{"APP_ORIGIN": c.AppOrigin, "PUBLIC_API_URL": c.PublicAPIURL, "MEDIA_BASE_URL": c.MediaBaseURL} {
 			parsed, err := url.Parse(value)
