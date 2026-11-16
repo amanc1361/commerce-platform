@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { GripVertical, LoaderCircle, Star, UploadCloud } from "lucide-react";
+import { ArrowDown, ArrowUp, FileText, GripVertical, ImageIcon, LoaderCircle, Pencil, Star, Trash2, UploadCloud } from "lucide-react";
 import { useDropzone } from "react-dropzone";
 import { api } from "@/lib/api";
 import { uploadProductImage } from "@/lib/admin-media";
@@ -80,9 +80,7 @@ export function AdminMediaManager({ productId, items, variants, refresh }: { pro
     [moved[index], moved[target]] = [moved[target], moved[index]];
     setBusy(true);
     try {
-      for (const [position, item] of moved.entries()) {
-        if (item.position !== position) await api(`/admin/media/${item.id}`, { method: "PATCH", body: JSON.stringify({ alt: item.alt, position }) });
-      }
+      await api(`/admin/products/${productId}/media/order`, { method: "PUT", body: JSON.stringify({ media_ids: moved.map(item => item.id) }) });
       await refresh(); setMessage("ترتیب گالری ذخیره شد.");
     } catch (error) { await refresh(); setMessage(error instanceof Error ? error.message : "تغییر ترتیب گالری انجام نشد."); }
     finally { setBusy(false); }
@@ -98,9 +96,7 @@ export function AdminMediaManager({ productId, items, variants, refresh }: { pro
     moved.splice(targetIndex, 0, source);
     setBusy(true); setMessage("در حال ذخیره ترتیب جدید گالری…");
     try {
-      for (const [position, item] of moved.entries()) {
-        if (item.position !== position) await api(`/admin/media/${item.id}`, { method: "PATCH", body: JSON.stringify({ alt: item.alt, position }) });
-      }
+      await api(`/admin/products/${productId}/media/order`, { method: "PUT", body: JSON.stringify({ media_ids: moved.map(item => item.id) }) });
       await refresh(); setMessage("ترتیب جدید گالری ذخیره شد.");
     } catch (error) { await refresh(); setMessage(error instanceof Error ? error.message : "ذخیره ترتیب جدید انجام نشد."); }
     finally { setBusy(false); }
@@ -124,15 +120,16 @@ export function AdminMediaManager({ productId, items, variants, refresh }: { pro
 
   return <section id="admin-product-media" className="admin-subsection admin-gallery-editor" aria-busy={busy}>
     <div className="admin-section-title"><div><p>تصاویر محصول</p><h3>گالری محصول</h3></div><span>{images.length.toLocaleString("fa-IR")} تصویر</span></div>
-    <p>چند عکس را یک‌جا انتخاب کنید. اولین عکس، تصویر اصلی محصول می‌شود.</p>
+    <p>چند عکس را یک‌جا انتخاب کنید. اگر محصول هنوز تصویر اصلی ندارد، اولین عکس به‌عنوان تصویر اصلی انتخاب می‌شود.</p>
     <div {...dropzone.getRootProps()} className="admin-gallery-drop" data-dragging={dropzone.isDragActive} data-disabled={busy}><input {...dropzone.getInputProps()} aria-label="انتخاب تصاویر محصول"/>{busy ? <LoaderCircle className="admin-spin"/> : <UploadCloud/>}<strong>{dropzone.isDragActive ? "تصاویر را همین‌جا رها کنید" : "تصاویر را بکشید و اینجا رها کنید"}</strong><span>یا برای انتخاب چند فایل کلیک کنید · JPG، PNG، WebP و GIF</span></div>
     {pending.length > 0 && <div className="admin-upload-queue">{pending.map(item => <article key={`${item.file.name}-${item.file.lastModified}`}><img src={item.preview} alt="پیش‌نمایش فایل انتخابی"/><div><b>{item.file.name}</b><small>{(item.file.size / 1024 / 1024).toLocaleString("fa-IR", { maximumFractionDigits: 1 })} مگابایت</small></div><LoaderCircle className="admin-spin"/></article>)}</div>}
     <p role="status" aria-live="polite">{message}</p>
-    {ordered.length > 0 && <><div className="admin-gallery-order-hint"><GripVertical/><span>برای تغییر ترتیب، کارت‌ها را بکشید و در جایگاه دلخواه رها کنید.</span></div><div className="admin-media-list">{ordered.map((item, index) => <article key={item.id} draggable={!busy} data-dragging={draggedId === item.id} data-drag-over={dragOverId === item.id} onDragStart={event => { setDraggedId(item.id); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", item.id); }} onDragEnter={() => draggedId && draggedId !== item.id && setDragOverId(item.id)} onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDrop={event => { event.preventDefault(); void dropMedia(item.id); }} onDragEnd={() => { setDraggedId(""); setDragOverId(""); }}>
-      <div className="admin-media-grip" title="برای جابه‌جایی بکشید"><GripVertical/><span>{(index + 1).toLocaleString("fa-IR")}</span></div>
-      <div className="admin-media-preview">{item.kind === "image" ? <img src={item.url} alt={item.alt || "تصویر محصول"} draggable={false}/> : <div className="media-file">{item.kind === "video" ? "ویدئو" : "سند"}</div>}{item.is_primary && <strong><Star/> عکس اصلی</strong>}</div>
-      <form className="admin-media-details" onSubmit={event => { event.preventDefault(); void updateMedia(item, String(new FormData(event.currentTarget).get("alt") || "")); }}><label>توضیح تصویر<input name="alt" defaultValue={item.alt} placeholder="مثلاً نمای روبه‌روی محصول" /></label><small>{item.is_primary ? "تصویر اصلی · " : ""}{item.variant_id ? "وابسته به تنوع · " : ""}جایگاه {(index + 1).toLocaleString("fa-IR")}</small><button type="submit" className="secondary" disabled={busy}>ذخیره توضیح</button></form>
-      <div className="admin-media-actions"><button type="button" className="secondary" disabled={busy || index === 0} onClick={() => void moveMedia(index, -1)} aria-label="انتقال به جایگاه قبل">↑</button><button type="button" className="secondary" disabled={busy || index === ordered.length - 1} onClick={() => void moveMedia(index, 1)} aria-label="انتقال به جایگاه بعد">↓</button>{item.kind === "image" && !item.variant_id && !item.is_primary && <button type="button" className="secondary" disabled={busy} onClick={() => void setPrimary(item.id)}>تصویر اصلی</button>}<button type="button" className="secondary" disabled={busy} onClick={() => void remove(item.id)}>حذف</button></div>
+    {ordered.length > 0 && <><div className="admin-gallery-order-hint"><GripVertical/><span>تصویر اول بیشترین اهمیت را دارد. کارت‌ها را برای تغییر ترتیب بکشید.</span></div><div className="admin-media-list">{ordered.map((item, index) => <article key={item.id} className={item.is_primary?"is-primary":""} draggable={!busy} data-dragging={draggedId === item.id} data-drag-over={dragOverId === item.id} onDragStart={event => { setDraggedId(item.id); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", item.id); }} onDragEnter={() => draggedId && draggedId !== item.id && setDragOverId(item.id)} onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDrop={event => { event.preventDefault(); void dropMedia(item.id); }} onDragEnd={() => { setDraggedId(""); setDragOverId(""); }}>
+      <div className="admin-media-card-top"><span className="admin-media-position"><GripVertical/>{(index + 1).toLocaleString("fa-IR")}</span>{item.is_primary?<strong><Star/> تصویر اصلی</strong>:<small>{item.variant_id?"تصویر تنوع":"تصویر گالری"}</small>}</div>
+      <div className="admin-media-preview">{item.kind === "image" ? <img src={item.url} alt={item.alt || "تصویر محصول"} draggable={false}/> : <div className="media-file">{item.kind === "video" ? <ImageIcon/> : <FileText/>}<span>{item.kind === "video" ? "ویدئو" : "سند"}</span></div>}</div>
+      <div className="admin-media-caption"><b>{item.alt||"بدون توضیح تصویر"}</b><small>{item.mime_type||item.kind}</small></div>
+      <div className="admin-media-quick-actions"><button type="button" disabled={busy || index === 0} onClick={() => void moveMedia(index, -1)} aria-label="انتقال به جایگاه قبل"><ArrowUp/></button><button type="button" disabled={busy || index === ordered.length - 1} onClick={() => void moveMedia(index, 1)} aria-label="انتقال به جایگاه بعد"><ArrowDown/></button>{item.kind === "image" && !item.variant_id && !item.is_primary && <button type="button" className="make-primary" disabled={busy} onClick={() => void setPrimary(item.id)}><Star/><span>انتخاب اصلی</span></button>}<button type="button" className="danger" disabled={busy} onClick={() => void remove(item.id)} aria-label="حذف تصویر"><Trash2/></button></div>
+      <details className="admin-media-edit"><summary><Pencil/> ویرایش توضیح</summary><form onSubmit={event => { event.preventDefault(); void updateMedia(item, String(new FormData(event.currentTarget).get("alt") || "")); }}><label>متن جایگزین تصویر<input name="alt" defaultValue={item.alt} placeholder="مثلاً نمای روبه‌روی محصول" /></label><small>این متن برای دسترس‌پذیری و سئوی تصویر استفاده می‌شود.</small><button type="submit" disabled={busy}>ذخیره توضیح</button></form></details>
     </article>)}</div></>}
     <details className="admin-gallery-more"><summary>افزودن ویدئو یا سند با نشانی فایل</summary>
       <form className="admin-media-form" onSubmit={addByURL}>

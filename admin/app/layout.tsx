@@ -14,6 +14,7 @@ import "./hero-management.css";
 import "./category-admin.css";
 import "./campaign-hero.css";
 import "./wishlist.css";
+import "./admin-integrations.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),

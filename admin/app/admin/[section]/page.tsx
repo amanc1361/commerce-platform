@@ -8,6 +8,7 @@ import { AdminReviews } from "@/components/admin-reviews";
 import { AdminContent } from "@/components/admin-content";
 import { AdminAccess } from "@/components/admin-access";
 import { AdminImports } from "@/components/admin-imports";
+import { AdminIntegrations } from "@/components/admin-integrations";
 
 const sections = {
   orders: { title: "سفارش‌ها", component: AdminOrders },
@@ -19,6 +20,7 @@ const sections = {
   content: { title: "مدیریت محتوا", component: AdminContent },
   access: { title: "کاربران و دسترسی", component: AdminAccess },
   imports: { title: "ایمپورت داده", component: AdminImports },
+  settings: { title: "تنظیمات سرویس‌ها", component: AdminIntegrations },
 } as const;
 
 export function generateStaticParams() {

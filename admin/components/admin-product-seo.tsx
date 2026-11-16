@@ -1,15 +1,19 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 import { api } from "@/lib/api";
+import {Check,Lightbulb,Search,Share2} from "lucide-react";
 
 export type AdminSEO = { title: string; description: string; canonical_url: string; robots: string; og_image_url: string };
 
-export function AdminProductSEO({ productId, productName, slug, seo, refresh }: { productId: string; productName: string; slug: string; seo: AdminSEO; refresh: () => Promise<void> }) {
+export function AdminProductSEO({ productId, productName, shortDescription, slug, seo, refresh }: { productId: string; productName: string; shortDescription:string; slug: string; seo: AdminSEO; refresh: () => Promise<void> }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [title, setTitle] = useState(seo.title);
   const [description, setDescription] = useState(seo.description);
+  const score=useMemo(()=>[title.length>=30&&title.length<=65,description.length>=80&&description.length<=170,Boolean(slug),Boolean(seo.og_image_url)].filter(Boolean).length,[title,description,slug,seo.og_image_url]);
+  const titleTone=title.length===0?"empty":title.length<30?"short":title.length<=65?"good":"long";
+  const descriptionTone=description.length===0?"empty":description.length<80?"short":description.length<=170?"good":"long";
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -26,18 +30,16 @@ export function AdminProductSEO({ productId, productName, slug, seo, refresh }: 
   }
 
   return <section id="admin-product-seo" className="admin-subsection admin-seo-editor">
-    <div className="admin-section-title"><div><p>نمایش در جستجو</p><h3>عنوان و توضیح سئو</h3></div></div>
-    <p>اگر این بخش خالی بماند، نام و معرفی خود محصول استفاده می‌شود.</p>
+    <div className="admin-section-title"><div><p>نمایش در گوگل و شبکه‌های اجتماعی</p><h3>بهینه‌سازی برای جستجو</h3><small>فقط دو فیلد اصلی را کامل کنید؛ تنظیمات فنی اختیاری‌اند.</small></div><span className="admin-seo-score" data-score={score}>{score.toLocaleString("fa-IR")} از ۴</span></div>
+    <div className="admin-seo-guide"><Lightbulb/><div><b>از کجا شروع کنم؟</b><p>عنوان را روشن و طبیعی بنویسید؛ توضیح باید مزیت اصلی محصول را در یک یا دو جمله بیان کند.</p></div><button type="button" onClick={()=>{setTitle(productName.slice(0,65));setDescription(shortDescription.slice(0,170))}}>استفاده از اطلاعات محصول</button></div>
     <form onSubmit={save}>
-      <label>عنوان صفحه<input name="title" maxLength={180} value={title} onChange={event => setTitle(event.target.value)} placeholder={productName} /></label>
-      <label>توضیح نتیجهٔ جستجو<textarea name="description" rows={3} maxLength={400} value={description} onChange={event => setDescription(event.target.value)} placeholder="خلاصه‌ای روشن از محصول و مزیت آن" /></label>
-      <div className="admin-seo-preview" aria-label="پیش‌نمایش نتیجه جستجو"><small dir="ltr">/product/{slug}</small><strong>{title || productName}</strong><p>{description || "توضیح محصول در نتیجهٔ جستجو اینجا دیده می‌شود."}</p></div>
-      <details><summary>تنظیمات پیشرفته</summary><div className="admin-seo-advanced">
-        <label>نشانی canonical<input name="canonical_url" dir="ltr" defaultValue={seo.canonical_url} placeholder="اختیاری" /></label>
+      <div className="admin-seo-workspace"><div className="admin-seo-fields"><label><span>عنوان نتیجه جستجو <b data-tone={titleTone}>{title.length.toLocaleString("fa-IR")} / ۶۵</b></span><small>نام محصول، مدل و مهم‌ترین تمایز را طبیعی بنویسید.</small><input name="title" maxLength={180} value={title} onChange={event => setTitle(event.target.value)} placeholder={productName} /></label><label><span>توضیح نتیجه جستجو <b data-tone={descriptionTone}>{description.length.toLocaleString("fa-IR")} / ۱۷۰</b></span><small>به کاربر بگویید این محصول چیست و چرا ارزش بررسی دارد.</small><textarea name="description" rows={4} maxLength={400} value={description} onChange={event => setDescription(event.target.value)} placeholder="مزیت اصلی، کاربرد و ویژگی متمایز محصول…" /></label><div className="admin-seo-checklist"><span data-ready={titleTone==="good"}><Check/> عنوان بین ۳۰ تا ۶۵ نویسه</span><span data-ready={descriptionTone==="good"}><Check/> توضیح بین ۸۰ تا ۱۷۰ نویسه</span><span data-ready={Boolean(slug)}><Check/> نشانی محصول معتبر</span></div></div><div className="admin-seo-preview-wrap"><div><Search/><span>پیش‌نمایش در جستجو</span></div><div className="admin-seo-preview" aria-label="پیش‌نمایش نتیجه جستجو"><small dir="ltr">/product/{slug}</small><strong>{title || productName}</strong><p>{description || shortDescription || "توضیح محصول در نتیجهٔ جستجو اینجا دیده می‌شود."}</p></div><small>ظاهر نهایی ممکن است توسط موتور جستجو کمی تغییر کند.</small></div></div>
+      <details className="admin-seo-technical"><summary><Share2/> اشتراک‌گذاری و تنظیمات فنی <small>اختیاری</small></summary><div className="admin-seo-advanced">
+        <label>نشانی canonical<small>فقط وقتی همین محتوا در نشانی دیگری هم وجود دارد.</small><input name="canonical_url" dir="ltr" defaultValue={seo.canonical_url} placeholder="خالی بگذارید تا خودکار تنظیم شود" /></label>
         <input type="hidden" name="robots" value={seo.robots || ""} />
-        <label>نشانی تصویر اشتراک‌گذاری<input name="og_image_url" dir="ltr" defaultValue={seo.og_image_url} placeholder="https://..." /></label>
+        <label>تصویر اشتراک‌گذاری<small>تصویری که هنگام ارسال لینک در پیام‌رسان دیده می‌شود.</small><input name="og_image_url" dir="ltr" defaultValue={seo.og_image_url} placeholder="در صورت خالی بودن، تصویر اصلی محصول" /></label>
       </div></details>
-      <button disabled={busy}>{busy ? "در حال ذخیره…" : "ذخیره اطلاعات سئو"}</button>
+      <div className="admin-seo-submit"><span>{score===4?"سئوی این محصول آماده است.":"موارد پیشنهادی را کامل کنید؛ ذخیره در هر مرحله ممکن است."}</span><button disabled={busy}>{busy ? "در حال ذخیره…" : "ذخیره تنظیمات سئو"}</button></div>
     </form>
     <p role="status" aria-live="polite">{message}</p>
   </section>;

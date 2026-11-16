@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, Boxes, PackageSearch, ShoppingCart, Tags, Upload, RotateCcw, MessageSquareText, FileText, UsersRound, Menu, X, ArrowUpLeft } from "lucide-react";
+import { BarChart3, Boxes, PackageSearch, ShoppingCart, Tags, Upload, RotateCcw, MessageSquareText, FileText, UsersRound, Menu, X, ArrowUpLeft, Settings2 } from "lucide-react";
 
 const navigation = [
   { href: "/admin", label: "داشبورد", description: "نمای کلی فروشگاه", icon: BarChart3 },
@@ -16,6 +16,7 @@ const navigation = [
   { href: "/admin/content", label: "مدیریت محتوا", description: "صفحات و مجموعه‌ها", icon: FileText },
   { href: "/admin/access", label: "کاربران و دسترسی", description: "حساب‌ها و نقش‌ها", icon: UsersRound },
   { href: "/admin/imports", label: "ایمپورت داده", description: "ورود گروهی داده", icon: Upload },
+  { href: "/admin/settings", label: "تنظیمات سرویس‌ها", description: "پرداخت و پیامک", icon: Settings2 },
 ];
 
 export function AdminShell({ children }: { children: ReactNode }) {

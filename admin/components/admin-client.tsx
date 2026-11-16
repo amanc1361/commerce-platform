@@ -184,7 +184,6 @@ function ProductRow({
           onChange={(event) => setPrice(event.target.value)}
         />
       </td>
-      <td><span className="admin-product-state" data-state={product.state}>{product.state === "active" ? "فعال" : product.state === "archived" ? "بایگانی" : "پیش‌نویس"}</span></td>
       <td>
         <input
           type="number"
@@ -193,6 +192,7 @@ function ProductRow({
           onChange={(event) => setOnHand(Number(event.target.value))}
         />
       </td>
+      <td><span className="admin-product-state" data-state={product.state}>{product.state === "active" ? "فعال" : product.state === "archived" ? "بایگانی" : "پیش‌نویس"}</span></td>
       <td>
         <div className="admin-row-actions">
           <button
