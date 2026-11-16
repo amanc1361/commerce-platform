@@ -11,6 +11,58 @@ export type StructuredDescription={
   paragraphs:string[];
 };
 
+export type DescriptionBlock =
+  | { id: string; type: "heading"; text: string; spans?: DescriptionSpan[] }
+  | { id: string; type: "paragraph"; text: string; spans?: DescriptionSpan[] }
+  | { id: string; type: "bullets"; items: string[]; ordered?: boolean };
+
+export type DescriptionSpan = { text: string; bold?: boolean; italic?: boolean };
+
+const blocksPrefix = "dysonkala:blocks:v1\n";
+
+export function createDescriptionBlock(type: DescriptionBlock["type"] = "paragraph"): DescriptionBlock {
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  return type === "bullets" ? { id, type, items: [""] } : { id, type, text: "" };
+}
+
+export function encodeDescriptionBlocks(blocks: DescriptionBlock[]) {
+  return `${blocksPrefix}${JSON.stringify(blocks)}`;
+}
+
+export function decodeDescriptionBlocks(value: string): DescriptionBlock[] | null {
+  if (!value.startsWith(blocksPrefix)) return null;
+  try {
+    const parsed: unknown = JSON.parse(value.slice(blocksPrefix.length));
+    if (!Array.isArray(parsed)) return null;
+    const blocks = parsed.flatMap((entry): DescriptionBlock[] => {
+      if (!entry || typeof entry !== "object") return [];
+      const item = entry as Record<string, unknown>;
+      const id = typeof item.id === "string" ? item.id : createDescriptionBlock().id;
+      if ((item.type === "heading" || item.type === "paragraph") && typeof item.text === "string") {
+        const spans = Array.isArray(item.spans) ? item.spans.flatMap((span): DescriptionSpan[] => span && typeof span === "object" && typeof (span as DescriptionSpan).text === "string" ? [{ text: (span as DescriptionSpan).text, bold: (span as DescriptionSpan).bold === true || undefined, italic: (span as DescriptionSpan).italic === true || undefined }] : []) : undefined;
+        return [{ id, type: item.type, text: item.text, spans }];
+      }
+      if (item.type === "bullets" && Array.isArray(item.items)) return [{ id, type: "bullets", items: item.items.filter((part): part is string => typeof part === "string"), ordered: item.ordered === true || undefined }];
+      return [];
+    });
+    return blocks.length ? blocks : [createDescriptionBlock()];
+  } catch { return null; }
+}
+
+export function descriptionBlocksFromLegacy(value: string): DescriptionBlock[] {
+  const structured = structureProductDescription(value);
+  const blocks: DescriptionBlock[] = [];
+  const paragraph = (text: string): DescriptionBlock => ({ id: createDescriptionBlock().id, type: "paragraph", text });
+  const heading = (text: string): DescriptionBlock => ({ id: createDescriptionBlock().id, type: "heading", text });
+  structured.introduction.forEach(text => blocks.push(paragraph(text)));
+  structured.sections.forEach(section => {
+    blocks.push(heading(section.title));
+    section.paragraphs.forEach(text => blocks.push(paragraph(text)));
+  });
+  structured.paragraphs.forEach(text => blocks.push(paragraph(text)));
+  return blocks.length ? blocks : [createDescriptionBlock()];
+}
+
 const persianDigits="۰۱۲۳۴۵۶۷۸۹";
 
 function numericValue(value:string){

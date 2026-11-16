@@ -42,7 +42,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         <header className="admin-topbar">
           <button className="admin-menu-button" aria-label="باز کردن فهرست مدیریت" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}><Menu size={21} /></button>
           <div className="admin-topbar-title"><span>مدیریت فروشگاه <b>/</b> {current.label}</span><small>دایسون‌کالا</small></div>
-          <Link href="/حساب">حساب کاربری</Link>
+          <Link href="/account">حساب کاربری</Link>
         </header>
         <main id="main" className="admin-main">
           <div className="admin-page-heading"><div><p>مدیریت فروشگاه / {current.label}</p><h1>{current.label}</h1><span>{current.description}</span></div></div>

@@ -10,6 +10,9 @@ import "./reviews.css";
 import "./catalog-experience.css";
 import "./storefront-refinement.css";
 import "./content-management.css";
+import "./hero-management.css";
+import "./category-admin.css";
+import "./campaign-hero.css";
 import "./wishlist.css";
 
 export const metadata: Metadata = {

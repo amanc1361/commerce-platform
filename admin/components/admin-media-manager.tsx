@@ -1,6 +1,8 @@
 "use client";
 
-import { FormEvent, useRef, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
+import { GripVertical, LoaderCircle, Star, UploadCloud } from "lucide-react";
+import { useDropzone } from "react-dropzone";
 import { api } from "@/lib/api";
 import { uploadProductImage } from "@/lib/admin-media";
 
@@ -10,8 +12,9 @@ type Variant = { id: string; title: string; sku: string };
 export function AdminMediaManager({ productId, items, variants, refresh }: { productId: string; items: Media[]; variants: Variant[]; refresh: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [dragging, setDragging] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState<Array<{ file: File; preview: string }>>([]);
+  const [draggedId, setDraggedId] = useState("");
+  const [dragOverId, setDragOverId] = useState("");
   const ordered = [...items].sort((a, b) => a.position - b.position);
   const images = ordered.filter(item => item.kind === "image");
 
@@ -34,10 +37,17 @@ export function AdminMediaManager({ productId, items, variants, refresh }: { pro
       setMessage(`${completed.toLocaleString("fa-IR")} تصویر ذخیره شد. ${error instanceof Error ? error.message : "بارگذاری تصویر بعدی انجام نشد."}`);
     } finally {
       setBusy(false);
-      if (input.current) input.current.value = "";
+      setPending(current => { current.forEach(item => URL.revokeObjectURL(item.preview)); return []; });
       await refresh();
     }
   }
+  const dropzone = useDropzone({
+    accept: { "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"], "image/webp": [".webp"], "image/gif": [".gif"] },
+    disabled: busy,
+    onDropAccepted: files => { setPending(files.map(file => ({ file, preview: URL.createObjectURL(file) }))); void upload(files); },
+    onDropRejected: () => setMessage("فقط تصویر JPG، PNG، WebP یا GIF قابل بارگذاری است."),
+  });
+  useEffect(() => () => pending.forEach(item => URL.revokeObjectURL(item.preview)), [pending]);
 
   async function remove(id: string) {
     if (!window.confirm("این تصویر از گالری محصول حذف شود؟")) return;
@@ -78,6 +88,24 @@ export function AdminMediaManager({ productId, items, variants, refresh }: { pro
     finally { setBusy(false); }
   }
 
+  async function dropMedia(targetId: string) {
+    const sourceIndex = ordered.findIndex(item => item.id === draggedId);
+    const targetIndex = ordered.findIndex(item => item.id === targetId);
+    setDraggedId(""); setDragOverId("");
+    if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return;
+    const moved = [...ordered];
+    const [source] = moved.splice(sourceIndex, 1);
+    moved.splice(targetIndex, 0, source);
+    setBusy(true); setMessage("در حال ذخیره ترتیب جدید گالری…");
+    try {
+      for (const [position, item] of moved.entries()) {
+        if (item.position !== position) await api(`/admin/media/${item.id}`, { method: "PATCH", body: JSON.stringify({ alt: item.alt, position }) });
+      }
+      await refresh(); setMessage("ترتیب جدید گالری ذخیره شد.");
+    } catch (error) { await refresh(); setMessage(error instanceof Error ? error.message : "ذخیره ترتیب جدید انجام نشد."); }
+    finally { setBusy(false); }
+  }
+
   async function addByURL(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -87,7 +115,7 @@ export function AdminMediaManager({ productId, items, variants, refresh }: { pro
       await api(`/admin/products/${productId}/media`, { method: "POST", body: JSON.stringify({
         kind: data.get("kind"), url: data.get("url"), alt: data.get("alt"), mime_type: "",
         variant_id: data.get("variant_id") || "", position: Math.max(-1, ...items.map(item => item.position)) + 1,
-        is_primary: images.length === 0 && data.get("kind") === "image",
+        is_primary: false,
       }) });
       form.reset(); await refresh(); setMessage("رسانه به محصول اضافه شد.");
     } catch (error) { setMessage(error instanceof Error ? error.message : "افزودن رسانه انجام نشد."); }
@@ -97,19 +125,18 @@ export function AdminMediaManager({ productId, items, variants, refresh }: { pro
   return <section id="admin-product-media" className="admin-subsection admin-gallery-editor" aria-busy={busy}>
     <div className="admin-section-title"><div><p>تصاویر محصول</p><h3>گالری محصول</h3></div><span>{images.length.toLocaleString("fa-IR")} تصویر</span></div>
     <p>چند عکس را یک‌جا انتخاب کنید. اولین عکس، تصویر اصلی محصول می‌شود.</p>
-    <div className="admin-gallery-drop" data-dragging={dragging} onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); void upload(event.dataTransfer.files); }}>
-      <strong>عکس‌ها را اینجا رها کنید</strong><span>یا از دستگاه انتخاب کنید</span>
-      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple disabled={busy} onChange={event => { if (event.target.files) void upload(event.target.files); }} aria-label="انتخاب تصاویر محصول" />
-    </div>
+    <div {...dropzone.getRootProps()} className="admin-gallery-drop" data-dragging={dropzone.isDragActive} data-disabled={busy}><input {...dropzone.getInputProps()} aria-label="انتخاب تصاویر محصول"/>{busy ? <LoaderCircle className="admin-spin"/> : <UploadCloud/>}<strong>{dropzone.isDragActive ? "تصاویر را همین‌جا رها کنید" : "تصاویر را بکشید و اینجا رها کنید"}</strong><span>یا برای انتخاب چند فایل کلیک کنید · JPG، PNG، WebP و GIF</span></div>
+    {pending.length > 0 && <div className="admin-upload-queue">{pending.map(item => <article key={`${item.file.name}-${item.file.lastModified}`}><img src={item.preview} alt="پیش‌نمایش فایل انتخابی"/><div><b>{item.file.name}</b><small>{(item.file.size / 1024 / 1024).toLocaleString("fa-IR", { maximumFractionDigits: 1 })} مگابایت</small></div><LoaderCircle className="admin-spin"/></article>)}</div>}
     <p role="status" aria-live="polite">{message}</p>
-    {ordered.length > 0 && <div className="admin-media-list">{ordered.map((item, index) => <article key={item.id}>
-      {item.kind === "image" ? <img src={item.url} alt={item.alt || "تصویر محصول"} /> : <div className="media-file">{item.kind === "video" ? "ویدئو" : "سند"}</div>}
+    {ordered.length > 0 && <><div className="admin-gallery-order-hint"><GripVertical/><span>برای تغییر ترتیب، کارت‌ها را بکشید و در جایگاه دلخواه رها کنید.</span></div><div className="admin-media-list">{ordered.map((item, index) => <article key={item.id} draggable={!busy} data-dragging={draggedId === item.id} data-drag-over={dragOverId === item.id} onDragStart={event => { setDraggedId(item.id); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", item.id); }} onDragEnter={() => draggedId && draggedId !== item.id && setDragOverId(item.id)} onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDrop={event => { event.preventDefault(); void dropMedia(item.id); }} onDragEnd={() => { setDraggedId(""); setDragOverId(""); }}>
+      <div className="admin-media-grip" title="برای جابه‌جایی بکشید"><GripVertical/><span>{(index + 1).toLocaleString("fa-IR")}</span></div>
+      <div className="admin-media-preview">{item.kind === "image" ? <img src={item.url} alt={item.alt || "تصویر محصول"} draggable={false}/> : <div className="media-file">{item.kind === "video" ? "ویدئو" : "سند"}</div>}{item.is_primary && <strong><Star/> عکس اصلی</strong>}</div>
       <form className="admin-media-details" onSubmit={event => { event.preventDefault(); void updateMedia(item, String(new FormData(event.currentTarget).get("alt") || "")); }}><label>توضیح تصویر<input name="alt" defaultValue={item.alt} placeholder="مثلاً نمای روبه‌روی محصول" /></label><small>{item.is_primary ? "تصویر اصلی · " : ""}{item.variant_id ? "وابسته به تنوع · " : ""}جایگاه {(index + 1).toLocaleString("fa-IR")}</small><button type="submit" className="secondary" disabled={busy}>ذخیره توضیح</button></form>
       <div className="admin-media-actions"><button type="button" className="secondary" disabled={busy || index === 0} onClick={() => void moveMedia(index, -1)} aria-label="انتقال به جایگاه قبل">↑</button><button type="button" className="secondary" disabled={busy || index === ordered.length - 1} onClick={() => void moveMedia(index, 1)} aria-label="انتقال به جایگاه بعد">↓</button>{item.kind === "image" && !item.variant_id && !item.is_primary && <button type="button" className="secondary" disabled={busy} onClick={() => void setPrimary(item.id)}>تصویر اصلی</button>}<button type="button" className="secondary" disabled={busy} onClick={() => void remove(item.id)}>حذف</button></div>
-    </article>)}</div>}
-    <details className="admin-gallery-more"><summary>افزودن ویدئو، سند یا نشانی تصویر</summary>
+    </article>)}</div></>}
+    <details className="admin-gallery-more"><summary>افزودن ویدئو یا سند با نشانی فایل</summary>
       <form className="admin-media-form" onSubmit={addByURL}>
-        <label>نوع رسانه<select name="kind" defaultValue="video"><option value="image">تصویر</option><option value="video">ویدئو</option><option value="document">سند</option></select></label>
+        <label>نوع رسانه<select name="kind" defaultValue="video"><option value="video">ویدئو</option><option value="document">سند</option></select></label>
         <label>نشانی فایل<input name="url" dir="ltr" type="url" placeholder="https://..." required /></label>
         <label>توضیح رسانه<input name="alt" placeholder="توضیح کوتاه" /></label>
         <label>وابسته به تنوع<select name="variant_id" defaultValue=""><option value="">کل محصول</option>{variants.map(item => <option value={item.id} key={item.id}>{item.title} — {item.sku}</option>)}</select></label>

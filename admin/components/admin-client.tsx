@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Archive, Boxes, CirclePlus, PackageCheck, Search, SlidersHorizontal } from "lucide-react";
 import { api, APIError } from "@/lib/api";
 import { AdminBrands } from "./admin-brands";
 import { AdminCatalogCreate } from "./admin-catalog-create";
@@ -27,6 +28,8 @@ export function AdminClient() {
   const [page, setPage] = useState(1);
   const [message, setMessage] = useState("");
   const [selectedProduct, setSelectedProduct] = useState<string>();
+  const [query, setQuery] = useState("");
+  const [stateFilter, setStateFilter] = useState("all");
   const handleError = (error: unknown) =>
     setMessage(
       error instanceof APIError &&
@@ -86,8 +89,13 @@ export function AdminClient() {
     }
   }
   const pages = page + (hasMore ? 1 : 0);
+  const visibleProducts = products.filter(product => (stateFilter === "all" || product.state === stateFilter) && (!query.trim() || `${product.name} ${product.sku}`.toLocaleLowerCase("fa").includes(query.trim().toLocaleLowerCase("fa"))));
+  const uniqueProducts = new Set(products.map(product => product.product_id)).size;
+  const activeProducts = new Set(products.filter(product => product.state === "active").map(product => product.product_id)).size;
+  const outOfStock = products.filter(product => product.on_hand - product.reserved <= 0).length;
   return (
     <>
+      <div className="admin-product-command"><div><span>مدیریت کاتالوگ</span><h2>محصولات فروشگاه</h2><p>ثبت، تکمیل و انتشار محصولات از یک فضای کاری یکپارچه.</p></div><button className="admin-primary" type="button" onClick={() => setTab("create")}><CirclePlus size={18}/> محصول جدید</button></div>
       <div className="admin-product-tabs" role="group" aria-label="بخش‌های محصولات">
         {([ ["list", "فهرست و قیمت"], ["create", "افزودن"], ["brands", "برندها"], ["categories", "دسته‌بندی‌ها"] ] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={tab === value} onClick={() => setTab(value)}>{label}</button>)}
       </div>
@@ -95,14 +103,10 @@ export function AdminClient() {
         {message}
       </p>
       {tab === "create" && <AdminCatalogCreate onProductCreated={(id, notice) => { setMessage(notice); setSelectedProduct(id); setTab("list"); void loadProducts(); }} />}
-      {tab === "list" && !selectedProduct && <section id="products">
-        <h2>تنوع‌ها و قیمت</h2>
-        <p>
-          {products.length
-            ? `صفحه ${page.toLocaleString("fa-IR")} از ${pages.toLocaleString("fa-IR")}`
-            : "هنوز محصولی در ساختار جدید ثبت نشده است."}
-        </p>
-        {products.length ? <div className="table-wrap">
+      {tab === "list" && !selectedProduct && <section id="products" className="admin-products-workspace">
+        <div className="admin-catalog-kpis"><article><span><Boxes/></span><div><small>محصولات این صفحه</small><b>{uniqueProducts.toLocaleString("fa-IR")}</b></div></article><article><span><PackageCheck/></span><div><small>فعال و منتشرشده</small><b>{activeProducts.toLocaleString("fa-IR")}</b></div></article><article data-tone={outOfStock ? "warning" : "neutral"}><span><Archive/></span><div><small>تنوع ناموجود</small><b>{outOfStock.toLocaleString("fa-IR")}</b></div></article></div>
+        <div className="admin-catalog-toolbar"><label><Search size={18}/><input value={query} onChange={event => setQuery(event.target.value)} placeholder="جست‌وجوی نام یا SKU…"/></label><label><SlidersHorizontal size={17}/><select value={stateFilter} onChange={event => setStateFilter(event.target.value)}><option value="all">همه وضعیت‌ها</option><option value="active">فعال</option><option value="draft">پیش‌نویس</option><option value="archived">بایگانی</option></select></label><span>صفحه {page.toLocaleString("fa-IR")} از {pages.toLocaleString("fa-IR")}</span></div>
+        {visibleProducts.length ? <div className="table-wrap admin-product-table">
           <table>
             <thead>
               <tr>
@@ -110,11 +114,12 @@ export function AdminClient() {
                 <th>SKU</th>
                 <th>قیمت (ریال)</th>
                 <th>موجودی</th>
+                <th>وضعیت</th>
                 <th />
               </tr>
             </thead>
             <tbody>
-              {products.map((product) => (
+              {visibleProducts.map((product) => (
                 <ProductRow
                   key={product.id}
                   product={product}
@@ -124,7 +129,7 @@ export function AdminClient() {
               ))}
             </tbody>
           </table>
-        </div> : <div className="admin-empty compact"><h3>هنوز محصولی ثبت نشده است</h3><p>برای شروع، از تب «افزودن» محصول و تنوع اولیه آن را بسازید.</p><button type="button" className="admin-primary" onClick={() => setTab("create")}>افزودن محصول</button></div>}
+        </div> : <div className="admin-empty compact"><h3>{products.length ? "محصولی با این فیلتر پیدا نشد" : "هنوز محصولی ثبت نشده است"}</h3><p>{products.length ? "عبارت جست‌وجو یا وضعیت انتخابی را تغییر دهید." : "اولین محصول را بسازید و تصاویر و محتوای آن را تکمیل کنید."}</p>{!products.length && <button type="button" className="admin-primary" onClick={() => setTab("create")}>افزودن محصول</button>}</div>}
         <div className="admin-pager">
           <button
             disabled={page <= 1}
@@ -179,6 +184,7 @@ function ProductRow({
           onChange={(event) => setPrice(event.target.value)}
         />
       </td>
+      <td><span className="admin-product-state" data-state={product.state}>{product.state === "active" ? "فعال" : product.state === "archived" ? "بایگانی" : "پیش‌نویس"}</span></td>
       <td>
         <input
           type="number"
