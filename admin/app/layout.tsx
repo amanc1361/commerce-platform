@@ -12,6 +12,7 @@ import "./storefront-refinement.css";
 import "./content-management.css";
 import "./hero-management.css";
 import "./category-admin.css";
+import "./admin-brands.css";
 import "./campaign-hero.css";
 import "./wishlist.css";
 import "./admin-integrations.css";
