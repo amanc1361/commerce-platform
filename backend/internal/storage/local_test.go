@@ -48,7 +48,6 @@ func TestLocalRejectsUnsafeAndOversizedInput(t *testing.T) {
 		t.Fatalf("expected ErrInvalidKey, got %v", err)
 	}
 }
-
 func TestURLForKeyRequiresManagedFile(t *testing.T) {
 	root := t.TempDir()
 	store, err := NewLocal(root, "http://localhost:8080/media", 1024)
