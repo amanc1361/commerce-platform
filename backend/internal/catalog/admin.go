@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/dysonkala/platform/backend/internal/domain"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -20,20 +21,21 @@ var ErrPrimaryImageRequired = errors.New("active product requires a primary imag
 func NewAdminService(db *pgxpool.Pool) *AdminService { return &AdminService{db: db} }
 
 type AdminProduct struct {
-	ID                string                  `json:"id"`
-	Slug              string                  `json:"slug"`
-	Name              string                  `json:"name"`
-	Model             string                  `json:"model"`
-	BrandID           string                  `json:"brand_id"`
-	PrimaryCategoryID string                  `json:"primary_category_id"`
-	ShortDescription  string                  `json:"short_description"`
-	Description       string                  `json:"description"`
-	State             string                  `json:"state"`
-	CategoryIDs       []string                `json:"category_ids"`
-	Variants          []AdminVariant          `json:"variants"`
-	Media             []AdminMedia            `json:"media"`
-	Attributes        []ProductAttributeValue `json:"attributes"`
-	SEO               AdminProductSEO         `json:"seo"`
+	ServiceInfo       domain.ProductServiceInfo `json:"service_info"`
+	ID                string                    `json:"id"`
+	Slug              string                    `json:"slug"`
+	Name              string                    `json:"name"`
+	Model             string                    `json:"model"`
+	BrandID           string                    `json:"brand_id"`
+	PrimaryCategoryID string                    `json:"primary_category_id"`
+	ShortDescription  string                    `json:"short_description"`
+	Description       string                    `json:"description"`
+	State             string                    `json:"state"`
+	CategoryIDs       []string                  `json:"category_ids"`
+	Variants          []AdminVariant            `json:"variants"`
+	Media             []AdminMedia              `json:"media"`
+	Attributes        []ProductAttributeValue   `json:"attributes"`
+	SEO               AdminProductSEO           `json:"seo"`
 }
 
 type AdminProductSEO struct {
@@ -103,8 +105,8 @@ type VariantInput struct {
 
 func (s *AdminService) Product(ctx context.Context, id string) (AdminProduct, error) {
 	var p AdminProduct
-	err := s.db.QueryRow(ctx, `SELECT id::text,slug,name,COALESCE(model,''),COALESCE(brand_id::text,''),COALESCE(primary_category_id::text,''),COALESCE(short_description,''),COALESCE(description,''),state::text FROM products WHERE id=$1`, id).
-		Scan(&p.ID, &p.Slug, &p.Name, &p.Model, &p.BrandID, &p.PrimaryCategoryID, &p.ShortDescription, &p.Description, &p.State)
+	err := s.db.QueryRow(ctx, `SELECT id::text,slug,name,COALESCE(model,''),COALESCE(brand_id::text,''),COALESCE(primary_category_id::text,''),COALESCE(short_description,''),COALESCE(description,''),state::text,service_info FROM products WHERE id=$1`, id).
+		Scan(&p.ID, &p.Slug, &p.Name, &p.Model, &p.BrandID, &p.PrimaryCategoryID, &p.ShortDescription, &p.Description, &p.State, &p.ServiceInfo)
 	if err != nil {
 		return p, err
 	}
@@ -218,7 +220,16 @@ func (s *AdminService) CreateVariant(ctx context.Context, productID string, in V
 	}
 	defer tx.Rollback(ctx)
 	var id string
-	err = tx.QueryRow(ctx, `INSERT INTO product_variants(product_id,sku,title,barcode,is_active,weight_grams) VALUES($1,$2,$3,NULLIF($4,''),$5,$6) RETURNING id::text`, productID, in.SKU, in.Title, in.Barcode, in.IsActive, in.WeightGrams).Scan(&id)
+	id, err = insertVariant(ctx, tx, productID, in)
+	if err != nil {
+		return "", err
+	}
+	return id, tx.Commit(ctx)
+}
+
+func insertVariant(ctx context.Context, tx pgx.Tx, productID string, in VariantInput) (string, error) {
+	var id string
+	err := tx.QueryRow(ctx, `INSERT INTO product_variants(product_id,sku,title,barcode,is_active,weight_grams) VALUES($1,$2,$3,NULLIF($4,''),$5,$6) RETURNING id::text`, productID, in.SKU, in.Title, in.Barcode, in.IsActive, in.WeightGrams).Scan(&id)
 	if err == nil {
 		_, err = tx.Exec(ctx, `INSERT INTO variant_prices(variant_id,price_rial,compare_at_rial) VALUES($1,$2,$3)`, id, in.PriceRial, in.CompareAtRial)
 	}
@@ -237,7 +248,7 @@ func (s *AdminService) CreateVariant(ctx context.Context, productID string, in V
 	if err != nil {
 		return "", err
 	}
-	return id, tx.Commit(ctx)
+	return id, nil
 }
 
 func (s *AdminService) UpdateVariant(ctx context.Context, id string, in VariantInput) error {

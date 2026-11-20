@@ -6,11 +6,14 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dysonkala/platform/backend/internal/auth"
 	"github.com/dysonkala/platform/backend/internal/commerce"
 	"github.com/dysonkala/platform/backend/internal/promotions"
+	torobintegration "github.com/dysonkala/platform/backend/internal/torob"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 )
@@ -51,8 +54,11 @@ func (s *Server) categoryBrands(w http.ResponseWriter, r *http.Request) {
 	write(w, 200, map[string]any{"data": items})
 }
 func (s *Server) shippingMethods(w http.ResponseWriter, r *http.Request) {
-	subtotal := int64(intParam(r, "subtotal", 0, 0, 2_000_000_000))
-	items, err := s.commerce.ShippingMethods(r.Context(), subtotal)
+	subtotal, err := strconv.ParseInt(r.URL.Query().Get("subtotal"), 10, 64)
+	if err != nil || subtotal < 0 {
+		subtotal = 0
+	}
+	items, err := s.commerce.ShippingMethods(r.Context(), subtotal, r.URL.Query().Get("province"))
 	if err != nil {
 		problem(w, 500, "internal_error", "دریافت روش‌های ارسال انجام نشد.")
 		return
@@ -224,7 +230,17 @@ func (s *Server) createOrder(w http.ResponseWriter, r *http.Request) {
 	if decodeJSON(w, r, &body) != nil {
 		return
 	}
-	order, err := s.commerce.CreateOrder(r.Context(), claims.UserID, body.AddressID, body.ShippingMethod, strings.TrimSpace(body.PromotionCode), strings.TrimSpace(body.Note), r.Header.Get("Idempotency-Key"))
+	torobClickID := ""
+	if clickCookie, cookieErr := r.Cookie("torob_clid"); cookieErr == nil {
+		if capturedCookie, capturedErr := r.Cookie("torob_clid_at"); capturedErr == nil {
+			capturedAt, parseErr := strconv.ParseInt(capturedCookie.Value, 10, 64)
+			age := time.Since(time.Unix(capturedAt, 0))
+			if parseErr == nil && age >= 0 && age <= 168*time.Hour {
+				torobClickID, _ = torobintegration.ValidateClickID(clickCookie.Value)
+			}
+		}
+	}
+	order, err := s.commerce.CreateOrderWithAttribution(r.Context(), claims.UserID, body.AddressID, body.ShippingMethod, strings.TrimSpace(body.PromotionCode), strings.TrimSpace(body.Note), r.Header.Get("Idempotency-Key"), torobClickID)
 	if handleCommerceError(w, err) {
 		return
 	}
@@ -236,11 +252,12 @@ func (s *Server) promotionQuote(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Code           string `json:"code"`
 		ShippingMethod string `json:"shipping_method"`
+		AddressID      string `json:"address_id"`
 	}
 	if decodeJSON(w, r, &body) != nil {
 		return
 	}
-	quote, err := s.commerce.PromotionQuote(r.Context(), claims.UserID, body.Code, body.ShippingMethod)
+	quote, err := s.commerce.PromotionQuote(r.Context(), claims.UserID, body.Code, body.ShippingMethod, body.AddressID)
 	if handleCommerceError(w, err) {
 		return
 	}

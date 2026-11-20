@@ -3,8 +3,10 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"github.com/dysonkala/platform/backend/internal/domain"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/dysonkala/platform/backend/internal/catalog"
 	"github.com/go-chi/chi/v5"
@@ -196,6 +198,28 @@ func (s *Server) adminCreateVariant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write(w, http.StatusCreated, map[string]any{"data": map[string]string{"id": id}})
+}
+
+func (s *Server) adminVariantMatrix(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Rows []catalog.MatrixRow `json:"rows"`
+	}
+	if decodeJSON(w, r, &body) != nil {
+		return
+	}
+	if len(body.Rows) < 1 || len(body.Rows) > 200 {
+		problem(w, 422, "invalid_matrix", "بین یک تا ۲۰۰ ردیف انتخاب کنید.")
+		return
+	}
+	if err := s.catalogAdmin.SaveMatrix(r.Context(), chi.URLParam(r, "id"), body.Rows); err != nil {
+		message := "ذخیره انجام نشد. یکتایی SKU، ترکیب گزینه‌ها و قیمت مقایسه‌ای را بررسی کنید."
+		if errors.Is(err, catalog.ErrMatrixConflict) {
+			message = err.Error()
+		}
+		problem(w, 409, "matrix_conflict", message)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) adminUpdateVariant(w http.ResponseWriter, r *http.Request) {
@@ -458,4 +482,28 @@ func contains(values []string, wanted string) bool {
 		}
 	}
 	return false
+}
+
+func (s *Server) saveProductServiceInfo(w http.ResponseWriter, r *http.Request) {
+	var value domain.ProductServiceInfo
+	if decodeJSON(w, r, &value) != nil {
+		return
+	}
+	value.WarrantyProvider = strings.TrimSpace(value.WarrantyProvider)
+	value.Installation = strings.TrimSpace(value.Installation)
+	value.BoxContents = strings.TrimSpace(value.BoxContents)
+	if (value.WarrantyMonths != nil && (*value.WarrantyMonths < 0 || *value.WarrantyMonths > 600)) || utf8.RuneCountInString(value.WarrantyProvider) > 160 || utf8.RuneCountInString(value.Installation) > 2000 || utf8.RuneCountInString(value.BoxContents) > 2000 {
+		problem(w, 422, "invalid_service_info", "مدت گارانتی و طول توضیحات را بررسی کنید.")
+		return
+	}
+	tag, err := s.db.Exec(r.Context(), `UPDATE products SET service_info=$2,updated_at=now() WHERE id=$1`, chi.URLParam(r, "id"), value)
+	if err != nil {
+		problem(w, 500, "save_failed", "ذخیره انجام نشد.")
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		problem(w, 404, "missing_product", "محصول پیدا نشد.")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

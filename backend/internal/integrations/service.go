@@ -6,6 +6,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -71,11 +72,59 @@ func (s *Service) Save(ctx context.Context, kind, userID string, input Update) (
 	if err != nil {
 		return View{}, err
 	}
-	if input.Enabled && input.Secret == "" && (!current.SecretConfigured || current.Provider != input.Provider) {
+	if (kind == "torob" || kind == "basalam") && input.Enabled {
+		secrets := map[string]string{}
+		if currentSecret, secretErr := s.secret(ctx, kind); secretErr == nil && currentSecret != "" {
+			_ = json.Unmarshal([]byte(currentSecret), &secrets)
+		}
+		if input.Secret != "" {
+			incoming := map[string]string{}
+			if json.Unmarshal([]byte(input.Secret), &incoming) != nil {
+				return View{}, errors.New("کلیدهای محرمانه اتصال معتبر نیستند")
+			}
+			for key, value := range incoming {
+				if strings.TrimSpace(value) != "" {
+					secrets[key] = strings.TrimSpace(value)
+				}
+			}
+		}
+		if kind == "torob" && input.Config["webhook_enabled"] == "true" && strings.TrimSpace(secrets["webhook_token"]) == "" {
+			return View{}, errors.New("توکن Webhook ترب برای فعال‌سازی ارسال سریع محصولات الزامی است")
+		}
+		if kind == "torob" && input.Config["shop_api_enabled"] == "true" && strings.TrimSpace(secrets["shop_api_token"]) == "" {
+			return View{}, errors.New("توکن Shop API ترب برای اتصال پنل الزامی است")
+		}
+		if kind == "basalam" && strings.TrimSpace(secrets["client_secret"]) == "" {
+			return View{}, errors.New("Client Secret باسلام برای فعال‌سازی الزامی است")
+		}
+	}
+	requiresSecret := kind != "torob" || input.Config["webhook_enabled"] == "true" || input.Config["shop_api_enabled"] == "true"
+	if input.Enabled && requiresSecret && input.Secret == "" && (!current.SecretConfigured || current.Provider != input.Provider) {
 		return View{}, errors.New("برای فعال‌سازی یا تغییر سرویس، کلید جدید را وارد کنید")
 	}
 	var encrypted []byte
 	if input.Secret != "" {
+		if kind == "torob" || kind == "basalam" {
+			currentSecret, _ := s.secret(ctx, kind)
+			var currentValues, newValues map[string]string
+			_ = json.Unmarshal([]byte(currentSecret), &currentValues)
+			if currentValues == nil {
+				currentValues = map[string]string{}
+			}
+			if err := json.Unmarshal([]byte(input.Secret), &newValues); err != nil {
+				return View{}, errors.New("کلیدهای محرمانه اتصال معتبر نیستند")
+			}
+			for key, value := range newValues {
+				if strings.TrimSpace(value) != "" {
+					currentValues[key] = strings.TrimSpace(value)
+				}
+			}
+			merged, err := json.Marshal(currentValues)
+			if err != nil {
+				return View{}, err
+			}
+			input.Secret = string(merged)
+		}
 		var err error
 		encrypted, err = s.encrypt([]byte(input.Secret))
 		if err != nil {
@@ -99,6 +148,12 @@ func validate(kind string, input Update) error {
 		if input.Enabled && input.Provider == "kavenegar" && strings.TrimSpace(input.Config["template"]) == "" {
 			return errors.New("نام الگوی کاوه‌نگار الزامی است")
 		}
+		if template := input.Config["stock_template_smsir"]; input.Provider == "smsir" && template != "" {
+			id, err := strconv.ParseInt(template, 10, 64)
+			if err != nil || id <= 0 {
+				return errors.New("شناسه قالب اطلاع از موجودی معتبر نیست")
+			}
+		}
 		if input.Enabled && input.Provider == "smsir" {
 			if _, err := strconv.ParseInt(input.Config["template_id"], 10, 64); err != nil {
 				return errors.New("شناسه عددی قالب SMS.ir الزامی است")
@@ -108,14 +163,72 @@ func validate(kind string, input Update) error {
 		if input.Provider != "zibal" && input.Provider != "disabled" && input.Provider != "mock" {
 			return errors.New("درگاه پرداخت انتخاب‌شده پشتیبانی نمی‌شود")
 		}
+	case "torob":
+		if input.Provider != "torob" {
+			return errors.New("ارائه‌دهنده اتصال ترب معتبر نیست")
+		}
+		storeURL := strings.TrimRight(strings.TrimSpace(input.Config["store_url"]), "/")
+		if input.Enabled && (storeURL == "" || (!strings.HasPrefix(storeURL, "https://") && !strings.HasPrefix(storeURL, "http://"))) {
+			return errors.New("نشانی کامل فروشگاه برای اتصال ترب الزامی است")
+		}
+		if input.Secret != "" {
+			var secrets map[string]string
+			if json.Unmarshal([]byte(input.Secret), &secrets) != nil {
+				return errors.New("کلیدهای اتصال ترب معتبر نیستند")
+			}
+		}
+	case "basalam":
+		if input.Provider != "basalam" {
+			return errors.New("ارائه‌دهنده اتصال باسلام معتبر نیست")
+		}
+		if input.Enabled && strings.TrimSpace(input.Config["client_id"]) == "" {
+			return errors.New("Client ID باسلام الزامی است")
+		}
+		redirectURI := strings.TrimSpace(input.Config["redirect_uri"])
+		if input.Enabled && (!strings.HasPrefix(redirectURI, "https://") && !strings.HasPrefix(redirectURI, "http://localhost")) {
+			return errors.New("نشانی Callback باسلام باید HTTPS باشد")
+		}
+		webhookURL := strings.TrimSpace(input.Config["webhook_url"])
+		if input.Enabled && input.Config["webhook_enabled"] == "true" && !strings.HasPrefix(webhookURL, "https://") {
+			return errors.New("نشانی Webhook باسلام باید HTTPS باشد")
+		}
+		mediaOrigin := strings.TrimRight(strings.TrimSpace(input.Config["media_origin"]), "/")
+		if input.Enabled && (mediaOrigin == "" || (!strings.HasPrefix(mediaOrigin, "https://") && !strings.HasPrefix(mediaOrigin, "http://localhost"))) {
+			return errors.New("مبدأ عمومی تصاویر باسلام باید HTTPS باشد")
+		}
+		for key, title := range map[string]string{"price_divisor": "تقسیم‌کننده قیمت", "package_weight_grams": "وزن بسته"} {
+			value, err := strconv.ParseInt(strings.TrimSpace(input.Config[key]), 10, 64)
+			if err != nil || value <= 0 {
+				return fmt.Errorf("%s باسلام باید عددی بزرگ‌تر از صفر باشد", title)
+			}
+		}
+		preparation, err := strconv.ParseInt(strings.TrimSpace(input.Config["preparation_days"]), 10, 64)
+		if err != nil || preparation < 0 || preparation > 90 {
+			return errors.New("زمان آماده‌سازی باسلام باید بین صفر تا ۹۰ روز باشد")
+		}
+		if input.Secret != "" {
+			var secrets map[string]string
+			if json.Unmarshal([]byte(input.Secret), &secrets) != nil {
+				return errors.New("کلیدهای اتصال باسلام معتبر نیستند")
+			}
+		}
 	default:
 		return errors.New("نوع تنظیمات معتبر نیست")
 	}
 	return nil
 }
 func (s *Service) defaultView(kind string) View {
+	if kind == "torob" {
+		return View{Kind: kind, Provider: "torob", Enabled: false, Config: map[string]string{"product_api_enabled": "false", "webhook_enabled": "false", "shop_api_enabled": "false", "order_tracking_enabled": "false"}}
+	}
+	if kind == "basalam" {
+		return View{Kind: kind, Provider: "basalam", Enabled: false, Config: map[string]string{
+			"product_sync_enabled": "true", "order_sync_enabled": "true", "webhook_enabled": "true",
+			"price_divisor": "1", "preparation_days": "2", "package_weight_grams": "500",
+		}}
+	}
 	if kind == "sms" {
-		return View{Kind: kind, Provider: s.defaults.SMSProvider, Enabled: s.defaults.SMSProvider != "console", Config: map[string]string{"template": s.defaults.KavenegarTemplate}, SecretConfigured: s.defaults.KavenegarAPIKey != ""}
+		return View{Kind: kind, Provider: s.defaults.SMSProvider, Enabled: true, Config: map[string]string{"template": s.defaults.KavenegarTemplate}, SecretConfigured: s.defaults.KavenegarAPIKey != ""}
 	}
 	return View{Kind: kind, Provider: s.defaults.PaymentProvider, Enabled: s.defaults.PaymentProvider != "disabled", Config: map[string]string{}, SecretConfigured: s.defaults.ZibalMerchant != ""}
 }
@@ -126,13 +239,56 @@ func (s *Service) secret(ctx context.Context, kind string) (string, error) {
 		if kind == "sms" {
 			return s.defaults.KavenegarAPIKey, nil
 		}
-		return s.defaults.ZibalMerchant, nil
+		if kind == "payment" {
+			return s.defaults.ZibalMerchant, nil
+		}
+		return "", nil
 	}
 	if err != nil {
 		return "", err
 	}
 	plain, err := s.decrypt(raw)
 	return string(plain), err
+}
+
+// Secret returns the decrypted server-side credential for an integration.
+// It must never be exposed by an HTTP response.
+func (s *Service) Secret(ctx context.Context, kind string) (string, error) {
+	return s.secret(ctx, kind)
+}
+
+// MergeSecret updates selected encrypted credential fields without exposing or
+// replacing the remaining values. It is used by server-side OAuth callbacks.
+func (s *Service) MergeSecret(ctx context.Context, kind string, values map[string]string) error {
+	current := map[string]string{}
+	raw, err := s.secret(ctx, kind)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if raw != "" && json.Unmarshal([]byte(raw), &current) != nil {
+		return errors.New("stored integration credentials are invalid")
+	}
+	for key, value := range values {
+		if strings.TrimSpace(value) != "" {
+			current[key] = strings.TrimSpace(value)
+		}
+	}
+	encoded, err := json.Marshal(current)
+	if err != nil {
+		return err
+	}
+	encrypted, err := s.encrypt(encoded)
+	if err != nil {
+		return err
+	}
+	command, err := s.DB.Exec(ctx, `UPDATE integration_settings SET secret_config=$2,updated_at=now() WHERE kind=$1`, kind, encrypted)
+	if err != nil {
+		return err
+	}
+	if command.RowsAffected() != 1 {
+		return errors.New("integration settings do not exist")
+	}
+	return nil
 }
 func (s *Service) encrypt(plain []byte) ([]byte, error) {
 	block, err := aes.NewCipher(s.key[:])
@@ -183,6 +339,9 @@ func (s *Service) SendOTP(ctx context.Context, phone, code string) error {
 	if !v.Enabled {
 		return errors.New("sms service is disabled")
 	}
+	if v.Provider == "console" {
+		return auth.ConsoleSender{}.SendOTP(ctx, phone, code)
+	}
 	secret, err := s.secret(ctx, "sms")
 	if err != nil || secret == "" {
 		return errors.New("sms credentials are not configured")
@@ -196,8 +355,6 @@ func (s *Service) SendOTP(ctx context.Context, phone, code string) error {
 			return err
 		}
 		return auth.SMSIRSender{APIKey: secret, TemplateID: id, Parameter: v.Config["parameter"]}.SendOTP(ctx, phone, code)
-	case "console":
-		return auth.ConsoleSender{}.SendOTP(ctx, phone, code)
 	}
 	return errors.New("unsupported sms provider")
 }

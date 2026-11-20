@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dysonkala/platform/backend/internal/auth"
+	basalamintegration "github.com/dysonkala/platform/backend/internal/basalam"
 	"github.com/dysonkala/platform/backend/internal/catalog"
 	"github.com/dysonkala/platform/backend/internal/commerce"
 	"github.com/dysonkala/platform/backend/internal/config"
@@ -20,6 +22,7 @@ import (
 	"github.com/dysonkala/platform/backend/internal/payment"
 	"github.com/dysonkala/platform/backend/internal/promotions"
 	mediastore "github.com/dysonkala/platform/backend/internal/storage"
+	torobintegration "github.com/dysonkala/platform/backend/internal/torob"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 )
@@ -54,6 +57,12 @@ func main() {
 	redisClient := redis.NewClient(opt)
 	defer redisClient.Close()
 	integrationService := integrations.New(db, cfg.SettingsEncryptionKey, integrations.Defaults{SMSProvider: cfg.SMSProvider, KavenegarAPIKey: cfg.KavenegarAPIKey, KavenegarTemplate: cfg.KavenegarTemplate, PaymentProvider: cfg.PaymentProvider, ZibalMerchant: cfg.ZibalMerchantID, PublicAPIURL: cfg.PublicAPIURL})
+	torobService, err := torobintegration.New(db, integrationService)
+	if err != nil {
+		slog.Error("torob integration initialization failed", "error", err)
+		os.Exit(1)
+	}
+	basalamService := basalamintegration.New(db, integrationService)
 	otp := auth.NewOTPService(db, redisClient, integrationService, cfg.SMSProvider, cfg.KavenegarTemplate, cfg.OTPExpiry, cfg.AccessSecret)
 	var paymentProvider payment.Provider = integrationService
 	promotionService := promotions.New(db)
@@ -76,10 +85,95 @@ func main() {
 		if event.AggregateID == nil {
 			return nil
 		}
-		_, err := db.Exec(ctx, `SELECT refresh_catalog_listing($1)`, *event.AggregateID)
-		return err
+		if _, err := db.Exec(ctx, `SELECT refresh_catalog_listing($1)`, *event.AggregateID); err != nil {
+			return err
+		}
+		if err := torobService.QueueProduct(ctx, *event.AggregateID); err != nil {
+			return err
+		}
+		return basalamService.QueueProduct(ctx, *event.AggregateID)
 	})
 	go outbox.Run(workerContext)
+	go func() {
+		ticker := time.NewTicker(torobintegration.WebhookInterval)
+		defer ticker.Stop()
+		for {
+			if _, err := torobService.DispatchWebhook(workerContext); err != nil && workerContext.Err() == nil {
+				slog.Error("torob webhook dispatch failed", "error", err)
+			}
+			select {
+			case <-workerContext.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	go func() {
+		ticker := time.NewTicker(2 * time.Second)
+		defer ticker.Stop()
+		for {
+			for {
+				processed, processErr := basalamService.DispatchOne(workerContext)
+				if processErr != nil && workerContext.Err() == nil {
+					slog.Error("basalam catalog sync failed", "error", processErr)
+				}
+				if !processed || processErr != nil {
+					break
+				}
+			}
+			select {
+			case <-workerContext.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	go func() {
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for {
+			if _, syncErr := basalamService.SyncParcels(workerContext); syncErr != nil && !errors.Is(syncErr, basalamintegration.ErrDisabled) && workerContext.Err() == nil {
+				slog.Error("basalam order sync failed", "error", syncErr)
+			}
+			select {
+			case <-workerContext.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	go func() {
+		ticker := time.NewTicker(3 * time.Second)
+		defer ticker.Stop()
+		for {
+			processed, processErr := basalamService.ProcessWebhookOne(workerContext)
+			if processErr != nil && workerContext.Err() == nil {
+				slog.Error("basalam webhook processing failed", "error", processErr)
+			}
+			if processed && processErr == nil {
+				continue
+			}
+			select {
+			case <-workerContext.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	go func() {
+		timer := time.NewTicker(time.Minute)
+		defer timer.Stop()
+		for {
+			select {
+			case <-workerContext.Done():
+				return
+			case <-timer.C:
+				if err := integrationService.NotifyAvailableStock(workerContext); err != nil && workerContext.Err() == nil {
+					slog.Error("stock notification failed", "error", err)
+				}
+			}
+		}
+	}()
 	go func() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
@@ -95,7 +189,7 @@ func main() {
 		}
 	}()
 	development := cfg.Environment == "development"
-	server := httpapi.New(db, redisClient, catalog.NewRepository(db), otp, auth.NewTokenService(cfg.AccessSecret, cfg.RefreshSecret, cfg.AccessExpiry, cfg.RefreshExpiry), commerceService, media, importService, integrationService, development, cfg.SMSProvider == "console" && development, cfg.PaymentProvider == "mock" && development)
+	server := httpapi.New(db, redisClient, catalog.NewRepository(db), otp, auth.NewTokenService(cfg.AccessSecret, cfg.RefreshSecret, cfg.AccessExpiry, cfg.RefreshExpiry), commerceService, media, importService, integrationService, torobService, basalamService, development, cfg.SMSProvider == "console" && development, cfg.PaymentProvider == "mock" && development)
 	httpServer := &http.Server{Addr: cfg.Address, Handler: server.Router(cfg.AppOrigin), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		slog.Info("api listening", "address", cfg.Address)

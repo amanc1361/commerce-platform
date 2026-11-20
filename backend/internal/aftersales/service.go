@@ -321,6 +321,21 @@ func (s *Service) Refund(ctx context.Context, returnID string, amount int64, sta
 	if err != nil {
 		return Return{}, err
 	}
+	var sameRequest bool
+	err = tx.QueryRow(ctx, `SELECT return_id=$2 AND amount_rial=$3 AND status=$4 AND COALESCE(provider_reference,'')=$5
+      FROM refunds WHERE idempotency_key=$1`, idempotency, returnID, amount, status, reference).Scan(&sameRequest)
+	if err == nil {
+		if !sameRequest {
+			return Return{}, ErrConflict
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return Return{}, err
+		}
+		return s.returnDetail(ctx, returnID, "")
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return Return{}, err
+	}
 	if returnStatus != "received" || amount > itemMaximum-returnCommitted || amount > orderTotal-committed {
 		return Return{}, ErrConflict
 	}

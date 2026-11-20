@@ -214,7 +214,7 @@ func (s *Server) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) adminProducts(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(r.Context(), `SELECT v.id::text,p.id::text,p.name,v.sku,p.state,v.is_active,vp.price_rial,COALESCE(i.on_hand,0),COALESCE(i.reserved,0),p.updated_at FROM product_variants v JOIN products p ON p.id=v.product_id LEFT JOIN variant_prices vp ON vp.variant_id=v.id LEFT JOIN inventory i ON i.variant_id=v.id ORDER BY p.updated_at DESC,v.created_at LIMIT $1 OFFSET $2`, intParam(r, "limit", 50, 1, 100), intParam(r, "offset", 0, 0, 10000))
+	rows, err := s.db.Query(r.Context(), `SELECT v.id::text,p.id::text,p.name,v.sku,p.state,v.is_active,vp.price_rial,COALESCE(i.on_hand,0),COALESCE(i.reserved,0),p.updated_at FROM product_variants v JOIN products p ON p.id=v.product_id LEFT JOIN variant_prices vp ON vp.variant_id=v.id LEFT JOIN inventory i ON i.variant_id=v.id WHERE ($3 = '' OR strpos(lower(p.name),lower($3))>0 OR strpos(lower(v.sku),lower($3))>0) AND ($4 = '' OR p.state::text=$4) ORDER BY p.updated_at DESC,v.created_at,v.id LIMIT $1 OFFSET $2`, intParam(r, "limit", 50, 1, 100), intParam(r, "offset", 0, 0, 100000000), strings.TrimSpace(r.URL.Query().Get("q")), r.URL.Query().Get("state"))
 	if err != nil {
 		problem(w, 500, "internal_error", "دریافت محصولات انجام نشد.")
 		return
@@ -337,7 +337,7 @@ func (s *Server) adminOrders(w http.ResponseWriter, r *http.Request) {
 	write(w, http.StatusOK, map[string]any{"data": page})
 }
 func (s *Server) adminCustomers(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(r.Context(), `SELECT u.id::text,u.phone,COALESCE(u.first_name,''),COALESCE(u.last_name,''),COALESCE(string_agg(DISTINCT r.code,','),'customer'),u.is_active,count(DISTINCT o.id),u.created_at FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id LEFT JOIN orders o ON o.user_id=u.id GROUP BY u.id ORDER BY u.created_at DESC LIMIT $1`, intParam(r, "limit", 50, 1, 100))
+	rows, err := s.db.Query(r.Context(), `SELECT u.id::text,u.phone,COALESCE(u.first_name,''),COALESCE(u.last_name,''),COALESCE(string_agg(DISTINCT r.code,','),'customer'),u.is_active,count(DISTINCT o.id),u.created_at FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id LEFT JOIN orders o ON o.user_id=u.id WHERE $2 = '' OR strpos(lower(concat_ws(' ',u.first_name,u.last_name,u.phone)),lower($2))>0 GROUP BY u.id ORDER BY u.created_at DESC,u.id LIMIT $1 OFFSET $3`, intParam(r, "limit", 50, 1, 100), strings.TrimSpace(r.URL.Query().Get("q")), intParam(r, "offset", 0, 0, 100000000))
 	if err != nil {
 		problem(w, 500, "internal_error", "دریافت مشتریان انجام نشد.")
 		return

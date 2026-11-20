@@ -248,6 +248,15 @@ func (s *Server) adminUpdateContentPage(w http.ResponseWriter, r *http.Request) 
 	write(w, 200, map[string]bool{"ok": true})
 }
 
+func (s *Server) adminDeleteContentPage(w http.ResponseWriter, r *http.Request) {
+	tag, err := s.db.Exec(r.Context(), `DELETE FROM content_pages WHERE id=$1`, chi.URLParam(r, "id"))
+	if err != nil || tag.RowsAffected() != 1 {
+		problem(w, http.StatusNotFound, "not_found", "صفحه پیدا نشد.")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func upsertPageSEO(r *http.Request, tx pgx.Tx, pageID string, seo contentSEO) error {
 	var structured any
 	if len(seo.StructuredData) > 0 && string(seo.StructuredData) != "null" {
@@ -328,6 +337,14 @@ func (s *Server) adminCreateCollection(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) adminUpdateCollection(w http.ResponseWriter, r *http.Request) {
 	s.saveCollection(w, r, false)
+}
+func (s *Server) adminDeleteCollection(w http.ResponseWriter, r *http.Request) {
+	tag, err := s.db.Exec(r.Context(), `DELETE FROM collections WHERE id=$1`, chi.URLParam(r, "id"))
+	if err != nil || tag.RowsAffected() != 1 {
+		problem(w, http.StatusNotFound, "not_found", "ردیف منتخب پیدا نشد.")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) adminRedirects(w http.ResponseWriter, r *http.Request) {

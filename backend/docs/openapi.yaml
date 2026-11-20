@@ -15,6 +15,155 @@ tags:
   - { name: Admin, description: عملیات محافظت‌شده مدیریت }
   - { name: Content, description: صفحات، مجموعه‌های فروشگاه و انتقال نشانی‌ها }
 paths:
+  /store-profile:
+    get:
+      tags: [Content]
+      operationId: getStoreProfile
+      responses:
+        '200':
+          description: موفق
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/StoreProfile' }
+        '500': { description: سرویس موقتاً در دسترس نیست }
+  /admin/store-profile:
+    put:
+      tags: [Admin]
+      operationId: updateStoreProfile
+      description: نیازمند دسترسی `settings.write` است.
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StoreProfile' }
+      responses:
+        '200':
+          description: موفق
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/StoreProfile' }
+        '401': { description: ورود لازم است }
+        '403': { description: دسترسی کافی نیست }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { description: سرویس موقتاً در دسترس نیست }
+  /storefront-palette:
+    get:
+      tags: [Content]
+      operationId: getStorefrontPalette
+      responses:
+        '200':
+          description: موفق
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/NullableStorefrontPalette' }
+        '500': { description: سرویس موقتاً در دسترس نیست }
+  /admin/storefront-palette:
+    put:
+      tags: [Admin]
+      operationId: saveStorefrontPalette
+      description: نیازمند دسترسی `settings.write` است.
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaletteUpdate' }
+      responses:
+        '200':
+          description: موفق
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/StorefrontPalette' }
+        '401': { description: ورود لازم است }
+        '403': { description: دسترسی کافی نیست }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { description: سرویس موقتاً در دسترس نیست }
+  /admin/shipping-methods:
+    get:
+      tags: [Admin]
+      operationId: listManagedShipping
+      description: نیازمند دسترسی `settings.read` است.
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      responses:
+        '200':
+          description: موفق
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/ManagedShippingList' }
+        '401': { description: ورود لازم است }
+        '403': { description: دسترسی کافی نیست }
+        '500': { description: سرویس موقتاً در دسترس نیست }
+    post:
+      tags: [Admin]
+      operationId: createManagedShipping
+      description: نیازمند دسترسی `settings.write` است.
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ManagedShippingMethod' }
+      responses:
+        '200':
+          description: موفق
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/ManagedShippingMethod' }
+        '401': { description: ورود لازم است }
+        '403': { description: دسترسی کافی نیست }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '409': { description: شناسه تکراری است }
+        '500': { description: سرویس موقتاً در دسترس نیست }
+    put:
+      tags: [Admin]
+      operationId: updateManagedShipping
+      description: نیازمند دسترسی `settings.write` است.
+      security: [{ accessCookie: [] }, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ManagedShippingMethod' }
+      responses:
+        '200':
+          description: موفق
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/ManagedShippingMethod' }
+        '401': { description: ورود لازم است }
+        '403': { description: دسترسی کافی نیست }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '404': { description: روش ارسال پیدا نشد }
+        '500': { description: سرویس موقتاً در دسترس نیست }
   /admin/settings/integrations:
     get:
       tags: [Admin]
@@ -338,11 +487,22 @@ paths:
     get:
       tags: [Commerce]
       operationId: listShippingMethods
-      summary: روش‌های ارسال فعال
+      summary: روش‌های ارسال فعال برای استان مقصد
       parameters:
         - { name: subtotal, in: query, schema: { type: integer, format: int64, minimum: 0 } }
+        - { name: province, in: query, schema: { type: string }, description: در صورت حذف، فقط روش‌های سراسری برمی‌گردند. }
       responses:
-        '200': { description: روش‌ها و هزینه‌ها به ریال }
+        '200':
+          description: روش‌ها و هزینه‌ها به ریال
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ShippingQuote' }
   /addresses:
     get:
       tags: [Commerce]
@@ -428,6 +588,7 @@ paths:
               properties:
                 code: { type: string, pattern: '^[A-Za-z0-9_-]{3,32}$' }
                 shipping_method: { type: string }
+                address_id: { type: string, format: uuid, description: شناسه نشانی مشتری برای روش ارسال استانی. }
       responses:
         '200':
           description: پیش‌نمایش مبلغ تخفیف و جمع قابل پرداخت
@@ -1162,6 +1323,80 @@ components:
       description: خطای داخلی
       content: { application/json: { schema: { $ref: '#/components/schemas/ProblemEnvelope' } } }
   schemas:
+    StoreProfile:
+      type: object
+      required: [name, logo_url, favicon_url, phone, email, address, social_url, seo_title, seo_description]
+      properties:
+        name: { type: string, maxLength: 500 }
+        logo_url: { type: string, maxLength: 500 }
+        favicon_url: { type: string, maxLength: 500 }
+        phone: { type: string, maxLength: 500 }
+        email: { type: string, maxLength: 500 }
+        address: { type: string, maxLength: 500 }
+        social_url: { type: string, maxLength: 500 }
+        seo_title: { type: string, maxLength: 500 }
+        seo_description: { type: string, maxLength: 500 }
+        menu_links: { $ref: '#/components/schemas/StoreLinks' }
+        footer_links: { $ref: '#/components/schemas/StoreLinks' }
+    StoreLinks:
+      type: [array, 'null']
+      description: ترتیب آرایه ترتیب نمایش است. مقدار null پیش‌فرض قالب را فعال می‌کند.
+      maxItems: 15
+      items:
+        type: object
+        required: [label, href]
+        properties:
+          label: { type: string, minLength: 1, maxLength: 80 }
+          href: { type: string, minLength: 1, maxLength: 500, description: مسیر داخلی یا نشانی HTTPS }
+    StorefrontPalette:
+      type: array
+      description: |
+        هفت رنگ به ترتیب برای پس‌زمینه روشن، بخش‌های تیره، دکمه اصلی، تأکید،
+        سطح کارت، متن تیره و رنگ حاشیه پایه هستند. پالت دوازده‌رنگ پنج نقش
+        دیگر به همین ترتیب دارد: نوار بالا، منو، حاشیه انتخاب، کنترل‌ها و پنل پشت کارت‌ها.
+      oneOf:
+        - { minItems: 7, maxItems: 7 }
+        - { minItems: 12, maxItems: 12 }
+      items: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+    NullableStorefrontPalette:
+      oneOf:
+        - { $ref: '#/components/schemas/StorefrontPalette' }
+        - { type: 'null' }
+    PaletteUpdate:
+      type: object
+      required: [colors]
+      properties:
+        colors: { $ref: '#/components/schemas/StorefrontPalette' }
+    ManagedShippingList:
+      type: array
+      items: { $ref: '#/components/schemas/ManagedShippingMethod' }
+    ManagedShippingMethod:
+      type: object
+      required: [code, name, base_price_rial, is_active]
+      properties:
+        code: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,39}$' }
+        name: { type: string, maxLength: 120 }
+        base_price_rial: { type: integer, format: int64, minimum: 0, maximum: 9007199254740991 }
+        is_active: { type: boolean }
+        free_from_subtotal_rial:
+          type: [integer, 'null']
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+          description: حداقل جمع قبل از تخفیف. مقدار null یعنی آستانه رایگان تعریف نشده است.
+        provinces:
+          type: array
+          maxItems: 31
+          description: فهرست خالی یعنی پوشش همه استان‌ها.
+          items: { type: string, minLength: 1, maxLength: 80 }
+    ShippingQuote:
+      type: object
+      required: [code, title, description, price_rial]
+      properties:
+        code: { type: string }
+        title: { type: string }
+        description: { type: string }
+        price_rial: { type: integer, format: int64, minimum: 0 }
     RoleInput:
       type: object
       required: [title, permissions]

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -99,16 +100,17 @@ type Refund struct {
 }
 type OrderDetail struct {
 	OrderSummary
-	SubtotalRial int64           `json:"subtotal_rial"`
-	ShippingRial int64           `json:"shipping_rial"`
-	DiscountRial int64           `json:"discount_rial"`
-	CustomerNote string          `json:"customer_note"`
-	Address      Address         `json:"address"`
-	Items        []OrderItem     `json:"items"`
-	Payments     []Payment       `json:"payments"`
-	Shipments    []Shipment      `json:"shipments"`
-	History      []StatusHistory `json:"history"`
-	Refunds      []Refund        `json:"refunds"`
+	AllowedShipmentStatuses []string        `json:"allowed_shipment_statuses"`
+	SubtotalRial            int64           `json:"subtotal_rial"`
+	ShippingRial            int64           `json:"shipping_rial"`
+	DiscountRial            int64           `json:"discount_rial"`
+	CustomerNote            string          `json:"customer_note"`
+	Address                 Address         `json:"address"`
+	Items                   []OrderItem     `json:"items"`
+	Payments                []Payment       `json:"payments"`
+	Shipments               []Shipment      `json:"shipments"`
+	History                 []StatusHistory `json:"history"`
+	Refunds                 []Refund        `json:"refunds"`
 }
 type InventoryFilter struct {
 	Query         string
@@ -252,6 +254,7 @@ func (s *Service) Order(ctx context.Context, id string) (OrderDetail, error) {
 		out.Refunds = append(out.Refunds, item)
 	}
 	rows.Close()
+	out.AllowedShipmentStatuses = append([]string{}, shipmentOptions[out.Status]...)
 	return out, nil
 }
 
@@ -323,6 +326,13 @@ func (s *Service) UpdateOrderStatus(ctx context.Context, id, actor, target, reas
 	return tx.Commit(ctx)
 }
 
+var shipmentOptions = map[string][]string{
+	"paid":       {"pending", "ready", "cancelled"},
+	"processing": {"pending", "ready", "shipped", "cancelled"},
+	"shipped":    {"shipped", "delivered", "cancelled"},
+	"delivered":  {"delivered", "returned"},
+}
+
 func (s *Service) UpdateShipment(ctx context.Context, orderID, actor, carrier, tracking, status string) error {
 	valid := map[string]bool{"pending": true, "ready": true, "shipped": true, "delivered": true, "returned": true, "cancelled": true}
 	if !valid[status] {
@@ -343,15 +353,7 @@ func (s *Service) UpdateShipment(ctx context.Context, orderID, actor, carrier, t
 	if err != nil {
 		return err
 	}
-	shipmentAllowed := map[string]map[string]bool{
-		"pending":   {"paid": true, "processing": true},
-		"ready":     {"paid": true, "processing": true},
-		"shipped":   {"processing": true, "shipped": true},
-		"delivered": {"shipped": true, "delivered": true},
-		"returned":  {"delivered": true},
-		"cancelled": {"paid": true, "processing": true, "shipped": true},
-	}
-	if !shipmentAllowed[status][orderStatus] {
+	if !slices.Contains(shipmentOptions[orderStatus], status) {
 		return ErrInvalidTransition
 	}
 	var shipmentID string

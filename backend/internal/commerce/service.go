@@ -148,6 +148,9 @@ func (s *Service) Cart(ctx context.Context, userID string) (Cart, error) {
 	if err != nil {
 		return Cart{}, err
 	}
+	return s.cartByID(ctx, id)
+}
+func (s *Service) cartByID(ctx context.Context, id string) (Cart, error) {
 	rows, err := s.DB.Query(ctx, `SELECT v.id::text,p.id::text,p.slug,p.name,COALESCE(p.model,''),v.title,COALESCE(media.url,''),ci.quantity,GREATEST(COALESCE(i.on_hand-i.reserved,0),0),vp.price_rial FROM cart_items ci JOIN product_variants v ON v.id=ci.variant_id JOIN products p ON p.id=v.product_id JOIN variant_prices vp ON vp.variant_id=v.id LEFT JOIN inventory i ON i.variant_id=v.id LEFT JOIN LATERAL(SELECT url FROM product_media WHERE product_id=p.id AND kind='image' AND (variant_id=v.id OR variant_id IS NULL)ORDER BY (variant_id=v.id)DESC,is_primary DESC,position LIMIT 1)media ON true WHERE ci.cart_id=$1 AND p.state='active' AND v.is_active ORDER BY p.name`, id)
 	if err != nil {
 		return Cart{}, err
@@ -251,8 +254,24 @@ func (s *Service) SetWishlist(ctx context.Context, userID, productID string, add
 	_, err := s.DB.Exec(ctx, `DELETE FROM wishlists WHERE user_id=$1 AND product_id=$2`, userID, productID)
 	return err
 }
-func (s *Service) ShippingMethods(ctx context.Context, _ int64) ([]ShippingMethod, error) {
-	rows, err := s.DB.Query(ctx, `SELECT code,name,'',base_price_rial FROM shipping_methods WHERE is_active ORDER BY name`)
+func shippingPrice(base int64, freeFrom *int64, subtotal int64) int64 {
+	if freeFrom != nil && subtotal >= *freeFrom {
+		return 0
+	}
+	return base
+}
+
+func NormalizeShippingProvince(value string) string {
+	return strings.ToLower(strings.Join(strings.Fields(strings.NewReplacer("ي", "ی", "ك", "ک", "\u200c", " ").Replace(value)), " "))
+}
+
+func (s *Service) ShippingMethods(ctx context.Context, subtotal int64, destination ...string) ([]ShippingMethod, error) {
+	var province string
+	if len(destination) > 0 {
+		province = NormalizeShippingProvince(destination[0])
+	}
+	rows, err := s.DB.Query(ctx, `SELECT code,name,delivery_note,base_price_rial,free_from_subtotal_rial FROM shipping_methods
+		WHERE is_active AND (cardinality(provinces)=0 OR $1=ANY(provinces)) ORDER BY name`, province)
 	if err != nil {
 		return nil, err
 	}
@@ -260,15 +279,17 @@ func (s *Service) ShippingMethods(ctx context.Context, _ int64) ([]ShippingMetho
 	items := []ShippingMethod{}
 	for rows.Next() {
 		var m ShippingMethod
-		if err = rows.Scan(&m.Code, &m.Title, &m.Description, &m.PriceRial); err != nil {
+		var freeFrom *int64
+		if err = rows.Scan(&m.Code, &m.Title, &m.Description, &m.PriceRial, &freeFrom); err != nil {
 			return nil, err
 		}
+		m.PriceRial = shippingPrice(m.PriceRial, freeFrom, subtotal)
 		items = append(items, m)
 	}
 	return items, rows.Err()
 }
 
-func (s *Service) PromotionQuote(ctx context.Context, userID, code, shippingCode string) (promotions.Quote, error) {
+func (s *Service) PromotionQuote(ctx context.Context, userID, code, shippingCode string, addressIDs ...string) (promotions.Quote, error) {
 	if s.Promotions == nil {
 		return promotions.Quote{}, promotions.ErrInvalid
 	}
@@ -280,7 +301,19 @@ func (s *Service) PromotionQuote(ctx context.Context, userID, code, shippingCode
 		return promotions.Quote{}, ErrEmptyCart
 	}
 	var shipping int64
-	if err = s.DB.QueryRow(ctx, `SELECT base_price_rial FROM shipping_methods WHERE code=$1 AND is_active`, shippingCode).Scan(&shipping); errors.Is(err, pgx.ErrNoRows) {
+	var freeFrom *int64
+	var province string
+	if len(addressIDs) > 0 && addressIDs[0] != "" {
+		err = s.DB.QueryRow(ctx, `SELECT province FROM addresses WHERE id::text=$1 AND user_id=$2`, addressIDs[0], userID).Scan(&province)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return promotions.Quote{}, ErrNotFound
+		}
+		if err != nil {
+			return promotions.Quote{}, err
+		}
+	}
+	if err = s.DB.QueryRow(ctx, `SELECT base_price_rial,free_from_subtotal_rial FROM shipping_methods
+		WHERE code=$1 AND is_active AND (cardinality(provinces)=0 OR $2=ANY(provinces))`, shippingCode, NormalizeShippingProvince(province)).Scan(&shipping, &freeFrom); errors.Is(err, pgx.ErrNoRows) {
 		return promotions.Quote{}, ErrNotFound
 	}
 	if err != nil {
@@ -290,10 +323,14 @@ func (s *Service) PromotionQuote(ctx context.Context, userID, code, shippingCode
 	for _, item := range cart.Items {
 		lines = append(lines, promotions.Line{ProductID: item.ProductID, Subtotal: item.TotalRial})
 	}
-	return s.Promotions.Quote(ctx, userID, code, cart.SubtotalRial, shipping, lines)
+	return s.Promotions.Quote(ctx, userID, code, cart.SubtotalRial, shippingPrice(shipping, freeFrom, cart.SubtotalRial), lines)
 }
 
 func (s *Service) CreateOrder(ctx context.Context, userID, addressID, shippingCode, promotionCode, note, idempotency string) (Order, error) {
+	return s.CreateOrderWithAttribution(ctx, userID, addressID, shippingCode, promotionCode, note, idempotency, "")
+}
+
+func (s *Service) CreateOrderWithAttribution(ctx context.Context, userID, addressID, shippingCode, promotionCode, note, idempotency, torobClickID string) (Order, error) {
 	if idempotency == "" {
 		return Order{}, ErrConflict
 	}
@@ -340,7 +377,7 @@ func (s *Service) CreateOrder(ctx context.Context, userID, addressID, shippingCo
 			rows.Close()
 			return Order{}, err
 		}
-		if available < l.qty {
+		if l.price <= 0 || available < l.qty {
 			rows.Close()
 			return Order{}, ErrOutOfStock
 		}
@@ -353,12 +390,15 @@ func (s *Service) CreateOrder(ctx context.Context, userID, addressID, shippingCo
 	}
 	var shippingID string
 	var shipping int64
-	if err = tx.QueryRow(ctx, `SELECT id::text,base_price_rial FROM shipping_methods WHERE code=$1 AND is_active`, shippingCode).Scan(&shippingID, &shipping); errors.Is(err, pgx.ErrNoRows) {
+	var freeFrom *int64
+	if err = tx.QueryRow(ctx, `SELECT id::text,base_price_rial,free_from_subtotal_rial FROM shipping_methods
+		WHERE code=$1 AND is_active AND (cardinality(provinces)=0 OR $2=ANY(provinces))`, shippingCode, NormalizeShippingProvince(a.Province)).Scan(&shippingID, &shipping, &freeFrom); errors.Is(err, pgx.ErrNoRows) {
 		return Order{}, ErrNotFound
 	}
 	if err != nil {
 		return Order{}, err
 	}
+	shipping = shippingPrice(shipping, freeFrom, subtotal)
 	var promotionQuote promotions.Quote
 	if strings.TrimSpace(promotionCode) != "" {
 		if s.Promotions == nil {
@@ -374,7 +414,7 @@ func (s *Service) CreateOrder(ctx context.Context, userID, addressID, shippingCo
 		}
 	}
 	var o Order
-	if err = tx.QueryRow(ctx, `INSERT INTO orders(user_id,address_snapshot,shipping_method_id,subtotal_rial,shipping_rial,discount_rial,idempotency_key,customer_note)VALUES($1,$2,$3,$4,$5,$6,$7,NULLIF($8,''))RETURNING id::text,number,status,total_rial,created_at`, userID, snapshot, shippingID, subtotal, shipping, promotionQuote.AmountRial, idempotency, note).Scan(&o.ID, &o.Number, &o.Status, &o.TotalRial, &o.CreatedAt); err != nil {
+	if err = tx.QueryRow(ctx, `INSERT INTO orders(user_id,address_snapshot,shipping_method_id,subtotal_rial,shipping_rial,discount_rial,idempotency_key,customer_note,torob_clid,torob_attributed_at)VALUES($1,$2,$3,$4,$5,$6,$7,NULLIF($8,''),NULLIF($9,''),CASE WHEN NULLIF($9,'') IS NULL THEN NULL ELSE now() END)RETURNING id::text,number,status,total_rial,created_at`, userID, snapshot, shippingID, subtotal, shipping, promotionQuote.AmountRial, idempotency, note, torobClickID).Scan(&o.ID, &o.Number, &o.Status, &o.TotalRial, &o.CreatedAt); err != nil {
 		return Order{}, err
 	}
 	_, _ = tx.Exec(ctx, `INSERT INTO order_status_history(order_id,to_status,actor_id,reason)VALUES($1,'pending_payment',$2,'checkout')`, o.ID, userID)

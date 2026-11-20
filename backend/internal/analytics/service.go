@@ -44,12 +44,15 @@ type OperationsHealth struct {
 }
 
 type Snapshot struct {
-	PeriodDays    int              `json:"period_days"`
-	Summary       Summary          `json:"summary"`
-	Daily         []DailyPoint     `json:"daily"`
-	OrderStatuses []StatusCount    `json:"order_statuses"`
-	TopProducts   []TopProduct     `json:"top_products"`
-	Operations    OperationsHealth `json:"operations"`
+	ReceivedRial    int64            `json:"received_rial"`
+	RefundedRial    int64            `json:"refunded_rial"`
+	NetReceivedRial int64            `json:"net_received_rial"`
+	PeriodDays      int              `json:"period_days"`
+	Summary         Summary          `json:"summary"`
+	Daily           []DailyPoint     `json:"daily"`
+	OrderStatuses   []StatusCount    `json:"order_statuses"`
+	TopProducts     []TopProduct     `json:"top_products"`
+	Operations      OperationsHealth `json:"operations"`
 }
 
 type Service struct{ DB *pgxpool.Pool }
@@ -113,6 +116,16 @@ func (s *Service) Snapshot(ctx context.Context, days int) (Snapshot, error) {
 	if result.Summary.Orders > 0 {
 		result.Summary.AverageOrderRial = result.Summary.RevenueRial / result.Summary.Orders
 	}
+
+	err = s.DB.QueryRow(ctx, `WITH period AS (
+    SELECT (((now() AT TIME ZONE 'Asia/Tehran')::date - ($1::int - 1))::timestamp AT TIME ZONE 'Asia/Tehran') AS start_at
+  ) SELECT
+    (SELECT COALESCE(sum(amount_rial),0) FROM payments,period WHERE verified_at BETWEEN start_at AND now()),
+    (SELECT COALESCE(sum(amount_rial),0) FROM refunds,period WHERE status='succeeded' AND created_at BETWEEN start_at AND now())`, days).Scan(&result.ReceivedRial, &result.RefundedRial)
+	if err != nil {
+		return result, err
+	}
+	result.NetReceivedRial = result.ReceivedRial - result.RefundedRial
 
 	rows, err = s.DB.Query(ctx, `SELECT status::text,count(*) FROM orders GROUP BY status ORDER BY count(*) DESC,status`)
 	if err != nil {
