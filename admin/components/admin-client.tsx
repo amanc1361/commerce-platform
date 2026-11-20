@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Archive, Boxes, CirclePlus, PackageCheck, Search, SlidersHorizontal } from "lucide-react";
 import { api, APIError } from "@/lib/api";
+import { toLatinDigits } from "@/lib/format";
+import {CatalogIssues,CatalogAliases} from "./catalog-operations";
 import { AdminBrands } from "./admin-brands";
 import { AdminCatalogCreate } from "./admin-catalog-create";
 import { AdminCatalogManager } from "./admin-catalog-manager";
@@ -19,17 +21,26 @@ type Product = {
   on_hand: number;
   reserved: number;
 };
+import { useAdminPermissions } from "./admin-shell";
+
 const pageSize = 50;
 
 export function AdminClient() {
-  const [tab, setTab] = useState<"list" | "create" | "brands" | "categories">("list");
+  const [tab, setTab] = useState<"list" | "create" | "brands" | "categories" | "issues" | "aliases">("list");
   const [products, setProducts] = useState<Product[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [page, setPage] = useState(1);
   const [message, setMessage] = useState("");
+  const [focusSection,setFocusSection]=useState("");
   const [selectedProduct, setSelectedProduct] = useState<string>();
   const [query, setQuery] = useState("");
   const [stateFilter, setStateFilter] = useState("all");
+  const canWrite = useAdminPermissions().includes("catalog.write");
+  const request = useRef(0);
+  const [selected,setSelected] = useState<string[]>([]);
+  const [action,setAction] = useState("price");
+  const [bulkPrice,setBulkPrice] = useState("");
+  const [busy,setBusy] = useState(false);
   const handleError = (error: unknown) =>
     setMessage(
       error instanceof APIError &&
@@ -40,16 +51,20 @@ export function AdminClient() {
           : "دریافت داده‌ها انجام نشد",
     );
   const loadProducts = useCallback(async () => {
+    const version = ++request.current;
     try {
-      const result = await api<Product[]>(`/admin/products?limit=${pageSize + 1}&offset=${(page - 1) * pageSize}`);
+      const result = await api<Product[]>(`/admin/products?limit=${pageSize + 1}&offset=${(page - 1) * pageSize}&q=${encodeURIComponent(query.trim())}&state=${stateFilter === "all" ? "" : stateFilter}`);
+      if (version !== request.current) return;
+      setSelected([]);
       setHasMore(result.length > pageSize);
       setProducts(result.slice(0, pageSize));
     } catch (error) {
-      handleError(error);
+      if (version === request.current) {setProducts([]); setHasMore(false); handleError(error);}
     }
-  }, [page]);
+  }, [page,query,stateFilter]);
   useEffect(() => {
-    void loadProducts();
+    const timer=setTimeout(() => void loadProducts(),180);
+    return () => {clearTimeout(timer); request.current++;};
   }, [loadProducts]);
   async function updateProduct(
     product: Product,
@@ -88,40 +103,61 @@ export function AdminClient() {
       handleError(error);
     }
   }
-  const pages = page + (hasMore ? 1 : 0);
-  const visibleProducts = products.filter(product => (stateFilter === "all" || product.state === stateFilter) && (!query.trim() || `${product.name} ${product.sku}`.toLocaleLowerCase("fa").includes(query.trim().toLocaleLowerCase("fa"))));
+  const visibleProducts = products;
+  async function applyBulk() {
+    const ids = action === "price" ? selected : [...new Set(products.filter(p=>selected.includes(p.id)).map(p=>p.product_id))];
+    if (!ids.length || busy) return;
+    const price = Number(toLatinDigits(bulkPrice));
+    if (action === "price" && (!Number.isSafeInteger(price) || price <= 0)) {setMessage("قیمت مثبت به ریال وارد کنید.");return;}
+    const summary = action === "price" ? `قیمت هر یک از ${ids.length} تنوع به ${price.toLocaleString("fa-IR")} ریال تغییر کند؟` : `وضعیت انتشار ${ids.length} محصول با همه تنوع‌های آن تغییر کند؟`;
+    if (!window.confirm(summary)) return;
+    setBusy(true);
+    try {
+      await api("/admin/catalog/bulk",{method:"POST",body:JSON.stringify(action==="price"?{ids,price_rial:price}:{ids,state:action})});
+      setMessage("تغییرات گروهی ثبت شد.");await loadProducts();
+    } catch(error){handleError(error);} finally {setBusy(false);}
+  }
   const uniqueProducts = new Set(products.map(product => product.product_id)).size;
   const activeProducts = new Set(products.filter(product => product.state === "active").map(product => product.product_id)).size;
   const outOfStock = products.filter(product => product.on_hand - product.reserved <= 0).length;
   return (
     <>
-      <div className="admin-product-command"><div><span>مدیریت کاتالوگ</span><h2>محصولات فروشگاه</h2><p>ثبت، تکمیل و انتشار محصولات از یک فضای کاری یکپارچه.</p></div><button className="admin-primary" type="button" onClick={() => setTab("create")}><CirclePlus size={18}/> محصول جدید</button></div>
+      {tab !== "create" && <div className="admin-route-heading"><h1>محصولات</h1>{canWrite && <button className="admin-primary" type="button" onClick={() => setTab("create")}><CirclePlus size={18}/> محصول جدید</button>}</div>}
       <div className="admin-product-tabs" role="group" aria-label="بخش‌های محصولات">
-        {([ ["list", "فهرست و قیمت"], ["create", "افزودن"], ["brands", "برندها"], ["categories", "دسته‌بندی‌ها"] ] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={tab === value} onClick={() => setTab(value)}>{label}</button>)}
+        {([ ["list", "فهرست و قیمت"], ["create", "افزودن"], ["brands", "برندها"], ["categories", "دسته‌بندی‌ها"], ["issues","نیازمند رسیدگی"], ["aliases","مترادف‌های جست‌وجو"] ] as const).filter(([value]) => canWrite || value === "list").map(([value, label]) => <button key={value} type="button" aria-pressed={tab === value} onClick={() => setTab(value)}>{label}</button>)}
       </div>
       <p role="status" className="admin-message">
         {message}
       </p>
-      {tab === "create" && <AdminCatalogCreate onProductCreated={(id, notice) => { setMessage(notice); setSelectedProduct(id); setTab("list"); void loadProducts(); }} />}
+      {tab === "create" && <AdminCatalogCreate onBack={() => { setSelectedProduct(undefined); setTab("list"); }} onProductCreated={(id, notice) => { setMessage(notice); setSelectedProduct(id); setTab("list"); void loadProducts(); }} />}
       {tab === "list" && !selectedProduct && <section id="products" className="admin-products-workspace">
         <div className="admin-catalog-kpis"><article><span><Boxes/></span><div><small>محصولات این صفحه</small><b>{uniqueProducts.toLocaleString("fa-IR")}</b></div></article><article><span><PackageCheck/></span><div><small>فعال و منتشرشده</small><b>{activeProducts.toLocaleString("fa-IR")}</b></div></article><article data-tone={outOfStock ? "warning" : "neutral"}><span><Archive/></span><div><small>تنوع ناموجود</small><b>{outOfStock.toLocaleString("fa-IR")}</b></div></article></div>
-        <div className="admin-catalog-toolbar"><label><Search size={18}/><input value={query} onChange={event => setQuery(event.target.value)} placeholder="جست‌وجوی نام یا SKU…"/></label><label><SlidersHorizontal size={17}/><select value={stateFilter} onChange={event => setStateFilter(event.target.value)}><option value="all">همه وضعیت‌ها</option><option value="active">فعال</option><option value="draft">پیش‌نویس</option><option value="archived">بایگانی</option></select></label><span>صفحه {page.toLocaleString("fa-IR")} از {pages.toLocaleString("fa-IR")}</span></div>
+        <div className="admin-catalog-register">
+        <div className="admin-catalog-toolbar"><label><Search size={18}/><input aria-label="جست‌وجوی نام یا SKU" value={query} onChange={event => {setPage(1);setSelected([]);setQuery(event.target.value);}} placeholder="جست‌وجوی نام یا SKU…"/></label><label><SlidersHorizontal size={17}/><select aria-label="فیلتر وضعیت" value={stateFilter} onChange={event => {setPage(1);setSelected([]);setStateFilter(event.target.value);}}><option value="all">همه وضعیت‌ها</option><option value="active">فعال</option><option value="draft">پیش‌نویس</option><option value="archived">بایگانی</option></select></label></div>
+        {canWrite && selected.length > 0 && <div className="operator-bulk" aria-label="ویرایش گروهی">
+          <strong>{selected.length.toLocaleString("fa-IR")} تنوع انتخاب شده</strong>
+          <select aria-label="عملیات گروهی" value={action} onChange={e=>setAction(e.target.value)}><option value="price">قیمت یکسان برای تنوع‌ها</option><option value="draft">انتقال محصول به پیش‌نویس</option><option value="archived">بایگانی محصول</option></select>
+          {action==="price" && <input aria-label="قیمت گروهی به ریال" inputMode="numeric" placeholder="قیمت هر تنوع (ریال)" value={bulkPrice} onChange={e=>setBulkPrice(e.target.value)}/>}
+          <button type="button" className="admin-primary" disabled={busy} onClick={applyBulk}>{busy?"در حال ثبت…":"بررسی و اعمال"}</button>
+        </div>}
         {visibleProducts.length ? <div className="table-wrap admin-product-table">
           <table>
             <thead>
               <tr>
+                {canWrite && <th><input aria-label="انتخاب همه تنوع‌های این صفحه" type="checkbox" checked={selected.length === products.length} onChange={e=>setSelected(e.target.checked?products.map(p=>p.id):[])}/></th>}
                 <th>محصول</th>
                 <th>SKU</th>
                 <th>قیمت (ریال)</th>
                 <th>موجودی</th>
                 <th>وضعیت</th>
-                <th />
+                <th>عملیات</th>
               </tr>
             </thead>
             <tbody>
               {visibleProducts.map((product) => (
                 <ProductRow
-                  key={product.id}
+                  key={[product.id,product.price_rial,product.on_hand].join(":")}
+                  canWrite={canWrite} selected={selected.includes(product.id)} toggle={()=>setSelected(ids=>ids.includes(product.id)?ids.filter(id=>id!==product.id):[...ids,product.id])}
                   product={product}
                   save={updateProduct}
                   edit={() => setSelectedProduct(product.product_id)}
@@ -129,8 +165,9 @@ export function AdminClient() {
               ))}
             </tbody>
           </table>
-        </div> : <div className="admin-empty compact"><h3>{products.length ? "محصولی با این فیلتر پیدا نشد" : "هنوز محصولی ثبت نشده است"}</h3><p>{products.length ? "عبارت جست‌وجو یا وضعیت انتخابی را تغییر دهید." : "اولین محصول را بسازید و تصاویر و محتوای آن را تکمیل کنید."}</p>{!products.length && <button type="button" className="admin-primary" onClick={() => setTab("create")}>افزودن محصول</button>}</div>}
+        </div> : <div className="admin-empty compact"><h3>{query || stateFilter!=="all" ? "محصولی با این فیلتر پیدا نشد" : "هنوز محصولی ثبت نشده است"}</h3><p>{query || stateFilter!=="all" ? "عبارت جست‌وجو یا وضعیت انتخابی را تغییر دهید." : "اولین محصول را بسازید و تصاویر و محتوای آن را تکمیل کنید."}</p>{canWrite && !query && stateFilter==="all" && <button type="button" className="admin-primary" onClick={() => setTab("create")}>افزودن محصول</button>}</div>}
         <div className="admin-pager">
+          <span>صفحه {page.toLocaleString("fa-IR")}</span>
           <button
             disabled={page <= 1}
             onClick={() => setPage((value) => value - 1)}
@@ -144,14 +181,18 @@ export function AdminClient() {
             صفحه بعد
           </button>
         </div>
+        </div>
       </section>}
       {tab === "list" && selectedProduct && (
         <AdminCatalogManager
+          focusSection={focusSection}
           productId={selectedProduct}
           onChanged={loadProducts}
-          onClose={() => setSelectedProduct(undefined)}
+          onClose={() => {setFocusSection("");setSelectedProduct(undefined);}}
         />
       )}
+      {tab==="issues" && <CatalogIssues edit={(id,section)=>{setFocusSection(section);setSelectedProduct(id);setTab("list");}}/>}
+      {tab==="aliases" && <CatalogAliases/>}
       {tab === "brands" && <AdminBrands />}
       {tab === "categories" && <AdminCategories />}
     </>
@@ -159,11 +200,11 @@ export function AdminClient() {
 }
 
 function ProductRow({
-  product,
+  product,canWrite,selected,toggle,
   save,
   edit,
 }: {
-  product: Product;
+  product: Product; canWrite:boolean; selected:boolean; toggle:()=>void;
   save: (product: Product, price: number | null, onHand: number) => void;
   edit: () => void;
 }) {
@@ -171,30 +212,34 @@ function ProductRow({
   const [onHand, setOnHand] = useState(product.on_hand);
   return (
     <tr>
+      {canWrite && <td><input aria-label={`انتخاب ${product.sku}`} type="checkbox" checked={selected} onChange={toggle}/></td>}
       <td>{product.name}</td>
       <td>
         <bdi dir="ltr">{product.sku}</bdi>
       </td>
       <td>
         <input
-          type="number"
-          min="0"
-          value={price}
-          placeholder="نامشخص"
-          onChange={(event) => setPrice(event.target.value)}
+          readOnly={!canWrite} type="text"
+          inputMode="numeric"
+          dir="ltr"
+          aria-label={price === "" ? "قیمت ثبت نشده" : "قیمت به ریال"}
+          value={price === "" ? "" : price.replace(/\B(?=(\d{3})+(?!\d))/g, "٬").replace(/\d/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)])}
+          placeholder="—"
+          onChange={(event) => setPrice(toLatinDigits(event.target.value).replace(/[^0-9]/g, ""))}
         />
       </td>
       <td>
         <input
-          type="number"
+          readOnly={!canWrite} type="number"
           min="0"
+          aria-label="موجودی"
           value={onHand}
           onChange={(event) => setOnHand(Number(event.target.value))}
         />
       </td>
       <td><span className="admin-product-state" data-state={product.state}>{product.state === "active" ? "فعال" : product.state === "archived" ? "بایگانی" : "پیش‌نویس"}</span></td>
       <td>
-        <div className="admin-row-actions">
+        {canWrite ? <div className="admin-row-actions">
           <button
             onClick={() =>
               save(product, price === "" ? null : Number(price), onHand)
@@ -205,7 +250,7 @@ function ProductRow({
           <button className="secondary" onClick={edit}>
             ویرایش کامل
           </button>
-        </div>
+        </div> : "فقط مشاهده"}
       </td>
     </tr>
   );

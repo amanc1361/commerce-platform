@@ -1,5 +1,7 @@
 export type Money = { amount: number; currency: "IRR" };
+export type ProductServiceInfo = {warranty_provider?:string;warranty_months?:number;installation?:string;box_contents?:string};
 export type Product = {
+  service_info?:ProductServiceInfo;
   id: string;
   slug: string;
   name: string;
@@ -16,13 +18,13 @@ export type Product = {
   purchasable: boolean;
   shortDescription?: string;
   description?: string;
-  specifications?: { name: string; value: string }[];
+  specifications?: { code?:string; name: string; value: string }[];
   availableUnits?: number;
   images?: { url:string; alt:string; position:number; kind?:"image"|"video"|"document"; primary?:boolean }[];
   categories?: { id:string; slug:string; name:string; parentSlug?:string }[];
   attributes?: { slug:string; name:string; values:string[]; forVariation:boolean }[];
   variants?: { id:string; sku:string; title:string; attributes:Record<string,string>; weightGrams?:number; availableUnits:number; purchasable:boolean; stockStatus:string; price:Money|null; regularPrice?:Money|null; image?:string }[];
-  seo?: { title?:string; description?:string; canonicalUrl?:string; ogImage?:string };
+  seo?: { title?:string; description?:string; canonicalUrl?:string; robots?:string; ogImage?:string };
   quality?: { score:number; status:string; missingFields:string[] };
 };
 

@@ -1,13 +1,14 @@
+import { createStorefrontAuth } from "./storefront-client";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "/api/v1";
+export const storefrontAuth = createStorefrontAuth(API_URL);
 export class APIError extends Error { constructor(message:string,public status:number){super(message)} }
-type TokenResponse={access_token:string};
 let refreshPromise:Promise<string|null>|null=null;
 async function refreshAccessToken(){
   if(refreshPromise)return refreshPromise;
   refreshPromise=(async()=>{
-    const response=await fetch(`${API_URL}/auth/refresh`,{method:"POST",credentials:"include"});
-    if(!response.ok)return null;
-    const body=await response.json() as TokenResponse;
+    const body=await storefrontAuth.refresh().catch(()=>null);
+    if(!body)return null;
     if(body.access_token&&typeof window!=="undefined")sessionStorage.setItem("dysonkala_access",body.access_token);
     return body.access_token||null;
   })().finally(()=>{refreshPromise=null});

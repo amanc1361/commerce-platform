@@ -1,13 +1,16 @@
 "use client";
 
-import {FormEvent,useCallback,useEffect,useState} from "react";
+import {FormEvent,useCallback,useEffect,useRef,useState} from "react";
 import {api} from "@/lib/api";
-import {formatPrice} from "@/lib/format";
+import {useAdminPermissions} from "./admin-shell";
+import {toLatinDigits, faMoney} from "@/lib/format";
+import {ArrowUpLeft, Search} from "lucide-react";
 
 type OrderSummary={id:string;number:number;status:string;payment_status:string;total_rial:number;shipping_method:string;tracking_code:string;customer_phone:string;customer_name:string;created_at:string};
 type Page<T>={items:T[];total:number;limit:number;offset:number};
-type OrderDetail=OrderSummary&{subtotal_rial:number;shipping_rial:number;discount_rial:number;customer_note:string;address:{recipient_name:string;phone:string;province:string;city:string;address:string;postal_code:string};items:Array<{id:string;product_name:string;variant_title:string;sku:string;unit_price_rial:number;quantity:number;line_total_rial:number}>;payments:Array<{id:string;provider:string;authority:string;reference_number:string;status:string;amount_rial:number;verified_at?:string;created_at:string;events:Array<{type:string;created_at:string}>}>;shipments:Array<{id:string;carrier:string;tracking_code:string;status:string;shipped_at?:string;delivered_at?:string;created_at:string}>;history:Array<{from_status:string;to_status:string;reason:string;actor:string;created_at:string}>;refunds:Array<{id:string;status:string;amount_rial:number;provider_reference:string;created_at:string}>};
+type OrderDetail=OrderSummary&{allowed_shipment_statuses?:string[];subtotal_rial:number;shipping_rial:number;discount_rial:number;customer_note:string;address:{recipient_name:string;phone:string;province:string;city:string;address:string;postal_code:string};items:Array<{id:string;product_name:string;variant_title:string;sku:string;unit_price_rial:number;quantity:number;line_total_rial:number}>;payments:Array<{id:string;provider:string;authority:string;reference_number:string;status:string;amount_rial:number;verified_at?:string;created_at:string;events:Array<{type:string;created_at:string}>}>;shipments:Array<{id:string;carrier:string;tracking_code:string;status:string;shipped_at?:string;delivered_at?:string;created_at:string}>;history:Array<{from_status:string;to_status:string;reason:string;actor:string;created_at:string}>;refunds:Array<{id:string;status:string;amount_rial:number;provider_reference:string;created_at:string}>};
 
+const formatPrice = (rial: number) => `${faMoney.format(rial)} ریال`;
 const orderLabels:Record<string,string>={pending_payment:"در انتظار پرداخت",paid:"پرداخت‌شده",processing:"در حال آماده‌سازی",shipped:"ارسال‌شده",delivered:"تحویل‌شده",cancelled:"لغوشده",refunded:"بازپرداخت‌شده",partially_refunded:"بازپرداخت جزئی"};
 const paymentLabels:Record<string,string>={initiated:"آغازشده",pending:"در انتظار",succeeded:"موفق",failed:"ناموفق",cancelled:"لغوشده",refunded:"بازپرداخت‌شده",partially_refunded:"بازپرداخت جزئی"};
 const shipmentLabels:Record<string,string>={pending:"ثبت اولیه",ready:"آماده ارسال",shipped:"ارسال‌شده",delivered:"تحویل‌شده",returned:"مرجوع‌شده",cancelled:"لغوشده"};
@@ -19,19 +22,77 @@ export function AdminOrders(){
   const [page,setPage]=useState<Page<OrderSummary>>({items:[],total:0,limit:pageSize,offset:0});
   const [offset,setOffset]=useState(0);const [query,setQuery]=useState("");const [status,setStatus]=useState("");const [payment,setPayment]=useState("");
   const [selected,setSelected]=useState<OrderDetail>();const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");
-  const load=useCallback(async()=>{try{const params=new URLSearchParams({limit:String(pageSize),offset:String(offset)});if(query.trim())params.set("q",query.trim());if(status)params.set("status",status);if(payment)params.set("payment_status",payment);setPage(await api<Page<OrderSummary>>(`/admin/orders?${params}`))}catch(error){setMessage(error instanceof Error?error.message:"دریافت سفارش‌ها انجام نشد.")}},[offset,query,status,payment]);
-  useEffect(()=>{void load()},[load]);
-  async function open(id:string){try{setSelected(await api<OrderDetail>(`/admin/orders/${id}`));setMessage("")}catch(error){setMessage(error instanceof Error?error.message:"دریافت جزئیات سفارش انجام نشد.")}}
-  async function changeStatus(target:string){if(!selected)return;setBusy(true);try{const reason=target==="cancelled"?"لغو توسط اپراتور":"تغییر مرحله توسط اپراتور";const item=await api<OrderDetail>(`/admin/orders/${selected.id}`,{method:"PATCH",body:JSON.stringify({status:target,reason})});setSelected(item);setMessage("وضعیت سفارش به‌روزرسانی شد.");await load()}catch(error){setMessage(error instanceof Error?error.message:"تغییر وضعیت انجام نشد.")}finally{setBusy(false)}}
-  async function saveShipment(event:FormEvent<HTMLFormElement>){event.preventDefault();if(!selected)return;const form=new FormData(event.currentTarget);setBusy(true);try{const item=await api<OrderDetail>(`/admin/orders/${selected.id}/shipment`,{method:"PUT",body:JSON.stringify({carrier:form.get("carrier"),tracking_code:form.get("tracking_code"),status:form.get("status")})});setSelected(item);setMessage("اطلاعات ارسال ذخیره شد.");await load()}catch(error){setMessage(error instanceof Error?error.message:"ثبت ارسال انجام نشد.")}finally{setBusy(false)}}
+  const canManage = useAdminPermissions().includes("orders.write");
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [listError,setListError] = useState("");
+  const listRequest = useRef(0);
+  const detailRequest = useRef(0);
+  const drawer=useRef<HTMLDialogElement>(null);
+  const selectedId=selected?.id;
+  useEffect(()=>{if(selectedId&&!drawer.current?.open)drawer.current?.showModal()},[selectedId]);
+  const load = useCallback(async () => {
+    const request = ++listRequest.current;
+    setLoading(true);
+    setListError("");
+    const params = new URLSearchParams({limit:String(pageSize),offset:String(offset)});
+    if (search) params.set("q",search);
+    if (status) params.set("status",status);
+    if (payment) params.set("payment_status",payment);
+    try {
+      const result = await api<Page<OrderSummary>>(`/admin/orders?${params}`);
+      if (request === listRequest.current) setPage(result);
+    } catch (error) {
+      if (request === listRequest.current) setListError(error instanceof Error ? error.message : "دریافت سفارش‌ها انجام نشد.");
+    } finally {
+      if (request === listRequest.current) setLoading(false);
+    }
+  }, [offset,search,status,payment]);
+  useEffect(() => { void load(); return () => { listRequest.current++; detailRequest.current++; }; }, [load]);
+  async function open(id:string) {
+    const request = ++detailRequest.current;
+    try {
+      const order = await api<OrderDetail>(`/admin/orders/${id}`);
+      if (request === detailRequest.current) { setSelected(order); setMessage(""); }
+    } catch (error) {
+      if (request === detailRequest.current) setMessage(error instanceof Error ? error.message : "دریافت جزئیات سفارش انجام نشد.");
+    }
+  }
+  async function changeStatus(target:string){if(!selected || !canManage || busy)return;setBusy(true);try{const reason=target==="cancelled"?"لغو توسط اپراتور":"تغییر مرحله توسط اپراتور";const item=await api<OrderDetail>(`/admin/orders/${selected.id}`,{method:"PATCH",body:JSON.stringify({status:target,reason})});setSelected(item);setMessage("وضعیت سفارش به‌روزرسانی شد.");await load()}catch(error){setMessage(error instanceof Error?error.message:"تغییر وضعیت انجام نشد.")}finally{setBusy(false)}}
+  async function saveShipment(event:FormEvent<HTMLFormElement>){event.preventDefault();if(!selected || !canManage || busy)return;const form=new FormData(event.currentTarget);setBusy(true);try{const item=await api<OrderDetail>(`/admin/orders/${selected.id}/shipment`,{method:"PUT",body:JSON.stringify({carrier:form.get("carrier"),tracking_code:form.get("tracking_code"),status:form.get("status")})});setSelected(item);setMessage("اطلاعات ارسال ذخیره شد.");await load()}catch(error){setMessage(error instanceof Error?error.message:"ثبت ارسال انجام نشد.")}finally{setBusy(false)}}
   const currentShipment=selected?.shipments[0];const target=selected?nextStatus[selected.status]:undefined;
-  return <section id="orders" className="admin-operations"><div className="admin-section-title"><div><p>فروش و ارسال</p><h2>مدیریت سفارش‌ها</h2></div><span>{page.total.toLocaleString("fa-IR")} سفارش</span></div>
-    <form className="admin-filterbar" onSubmit={event=>{event.preventDefault();setOffset(0);void load()}}><input value={query} onChange={event=>setQuery(event.target.value)} placeholder="شماره سفارش، نام یا موبایل"/><select value={status} onChange={event=>{setStatus(event.target.value);setOffset(0)}}><option value="">همه وضعیت‌ها</option>{Object.entries(orderLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select><select value={payment} onChange={event=>{setPayment(event.target.value);setOffset(0)}}><option value="">همه پرداخت‌ها</option>{Object.entries(paymentLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select><button>جست‌وجو</button></form>
-    <p role="status" className="admin-message">{message}</p>
-    {page.items.length?<div className="admin-order-list">{page.items.map(order=><button type="button" key={order.id} onClick={()=>void open(order.id)} className={selected?.id===order.id?"selected":""}><span><b>سفارش {order.number.toLocaleString("fa-IR")}</b><small>{order.customer_name||order.customer_phone}</small></span><span><em data-status={order.status}>{orderLabels[order.status]||order.status}</em><small>{paymentLabels[order.payment_status]||order.payment_status}</small></span><strong>{formatPrice(order.total_rial)}</strong><time>{new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"medium"}).format(new Date(order.created_at))}</time></button>)}</div>:<div className="admin-empty compact"><h3>سفارشی مطابق فیلتر پیدا نشد</h3><p>بعد از ثبت اولین سفارش، اطلاعات عملیاتی در این بخش نمایش داده می‌شود.</p></div>}
-    <div className="admin-pager"><button disabled={offset===0} onClick={()=>setOffset(value=>Math.max(0,value-pageSize))}>صفحه قبل</button><span>{(Math.floor(offset/pageSize)+1).toLocaleString("fa-IR")}</span><button disabled={offset+pageSize>=page.total} onClick={()=>setOffset(value=>value+pageSize)}>صفحه بعد</button></div>
-    {selected&&<div className="admin-order-detail"><header><div><p>پرونده سفارش</p><h3>سفارش {selected.number.toLocaleString("fa-IR")}</h3></div><button onClick={()=>setSelected(undefined)}>بستن</button></header><div className="admin-order-facts"><span>مشتری<b>{selected.customer_name||"بدون نام"}</b><bdi dir="ltr">{selected.customer_phone}</bdi></span><span>وضعیت<b>{orderLabels[selected.status]||selected.status}</b></span><span>پرداخت<b>{paymentLabels[selected.payment_status]||selected.payment_status}</b></span><span>جمع کل<b>{formatPrice(selected.total_rial)}</b></span></div>
+  const shipmentStates = selected?.allowed_shipment_statuses ?? Object.keys(shipmentLabels);
+  return <section id="orders" className="orders-workspace">
+    <div className="inventory-register">
+      <div className="inventory-register-head"><h2>فهرست سفارش‌ها</h2><span>{page.total.toLocaleString("fa-IR")} سفارش</span></div>
+      <form className="inventory-filters order-filters" onSubmit={event=>{event.preventDefault();const term=toLatinDigits(query.trim());const next=/^09\d{9}$/.test(term)?"+98"+term.slice(1):term;setMessage("");if(offset===0 && next===search)void load();setSearch(next);setOffset(0)}}>
+        <label className="inventory-search"><Search size={17} aria-hidden="true"/><input aria-label="جست‌وجوی سفارش" value={query} onChange={event=>setQuery(event.target.value)} placeholder="شماره سفارش، نام یا موبایل"/></label>
+        <select aria-label="وضعیت سفارش" value={status} onChange={event=>{setStatus(event.target.value);setOffset(0)}}><option value="">همه وضعیت‌ها</option>{Object.entries(orderLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>
+        <select aria-label="وضعیت پرداخت" value={payment} onChange={event=>{setPayment(event.target.value);setOffset(0)}}><option value="">همه پرداخت‌ها</option>{Object.entries(paymentLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>
+        <button className="inventory-primary">جست‌وجو</button>
+      </form>
+      {message&&<p role="status" className="inventory-feedback">{message}</p>}
+      {loading ? <p className="inventory-empty" role="status">در حال دریافت سفارش‌ها…</p> : listError ? <p className="inventory-feedback" role="alert">{listError} <button type="button" onClick={()=>void load()}>تلاش دوباره</button></p> : page.items.length ? <div className="inventory-table-scroll"><table>
+        <thead><tr><th scope="col">سفارش و مشتری</th><th scope="col">وضعیت سفارش</th><th scope="col">پرداخت</th><th scope="col">مبلغ</th><th scope="col">تاریخ ثبت</th><th scope="col">عملیات</th></tr></thead>
+        <tbody>{page.items.map(order=><tr key={order.id} data-selected={selected?.id===order.id}>
+          <td><strong>{order.number.toLocaleString("fa-IR")}</strong><small>{order.customer_name||order.customer_phone}</small></td>
+          <td><span className="order-status-chip" data-status={order.status}>{orderLabels[order.status]||order.status}</span></td>
+          <td>{paymentLabels[order.payment_status]||order.payment_status}</td>
+          <td>{formatPrice(order.total_rial)}</td>
+          <td><time>{new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"medium"}).format(new Date(order.created_at))}</time></td>
+          <td><button type="button" className="inventory-row-action" disabled={busy} onClick={()=>void open(order.id)}>پرونده <ArrowUpLeft size={15} aria-hidden="true"/></button></td>
+        </tr>)}</tbody>
+      </table></div> : <p className="inventory-empty">سفارشی مطابق فیلترها پیدا نشد.</p>}
+      {!loading&&!listError&&page.total>pageSize&&<div className="inventory-pagination">
+        <span>صفحه {(Math.floor(offset/pageSize)+1).toLocaleString("fa-IR")} از {Math.ceil(page.total/pageSize).toLocaleString("fa-IR")}</span>
+        <div><button type="button" disabled={offset===0} onClick={()=>setOffset(value=>Math.max(0,value-pageSize))}>قبلی</button><button type="button" disabled={offset+pageSize>=page.total} onClick={()=>setOffset(value=>value+pageSize)}>بعدی</button></div>
+      </div>}
+    </div>
+    {selected&&<dialog className="admin-order-drawer" ref={drawer} aria-label="پرونده سفارش" onCancel={event=>{event.preventDefault();if(!busy)setSelected(undefined)}}><div className="admin-order-detail"><header><div><p>پرونده سفارش</p><h3>سفارش {selected.number.toLocaleString("fa-IR")}</h3></div><button type="button" disabled={busy} onClick={()=>setSelected(undefined)}>بستن</button></header>{message&&<p className="inventory-feedback" role="status">{message}</p>}<div className="admin-order-facts"><span>مشتری<b>{selected.customer_name||"بدون نام"}</b><bdi dir="ltr">{selected.customer_phone}</bdi></span><span>وضعیت<b>{orderLabels[selected.status]||selected.status}</b></span><span>پرداخت<b>{paymentLabels[selected.payment_status]||selected.payment_status}</b></span><span>جمع کل<b>{formatPrice(selected.total_rial)}</b></span></div>
       <div className="admin-order-columns"><section><h4>اقلام سفارش</h4>{selected.items.map(item=><article className="admin-order-item" key={item.id}><span><b>{item.product_name}</b><small>{item.variant_title} · <bdi dir="ltr">{item.sku}</bdi></small></span><span>{item.quantity.toLocaleString("fa-IR")} × {formatPrice(item.unit_price_rial)}</span></article>)}<div className="admin-totals"><span>کالاها <b>{formatPrice(selected.subtotal_rial)}</b></span><span>ارسال <b>{formatPrice(selected.shipping_rial)}</b></span><span>تخفیف <b>{formatPrice(selected.discount_rial)}</b></span></div><h4>نشانی تحویل</h4><address>{selected.address.recipient_name}<br/>{selected.address.province}، {selected.address.city}، {selected.address.address}<br/><bdi dir="ltr">{selected.address.phone} · {selected.address.postal_code}</bdi></address>{selected.customer_note&&<p className="admin-note">یادداشت مشتری: {selected.customer_note}</p>}</section>
-        <section><h4>عملیات سفارش</h4>{target&&<button className="admin-primary" disabled={busy} onClick={()=>void changeStatus(target)}>{nextLabel[target]}</button>}<form className="admin-shipment-form" onSubmit={saveShipment}><label>شرکت حمل<input name="carrier" defaultValue={currentShipment?.carrier||""} placeholder="پست، تیپاکس…"/></label><label>کد رهگیری<input name="tracking_code" dir="ltr" defaultValue={currentShipment?.tracking_code||""}/></label><label>وضعیت<select name="status" defaultValue={currentShipment?.status||"pending"}>{Object.entries(shipmentLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><button disabled={busy}>ذخیره اطلاعات ارسال</button></form><h4>تلاش‌های پرداخت</h4>{selected.payments.length?selected.payments.map(item=><article className="admin-payment" key={item.id}><span><b>{item.provider}</b><em data-status={item.status}>{paymentLabels[item.status]||item.status}</em></span><span>{formatPrice(item.amount_rial)}</span><small dir="ltr">{item.reference_number||item.authority}</small></article>):<p>تلاشی برای پرداخت ثبت نشده است.</p>}<h4>تاریخچه وضعیت</h4><ol className="admin-timeline">{selected.history.map((item,index)=><li key={`${item.created_at}-${index}`}><b>{orderLabels[item.to_status]||item.to_status}</b><small>{item.reason||item.actor||"ثبت سیستمی"}</small><time>{new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"short",timeStyle:"short"}).format(new Date(item.created_at))}</time></li>)}</ol></section></div></div>}
+        <section><h4>ارسال و پیگیری</h4>
+          {currentShipment && <dl className="ops-shipping-summary"><div><dt>شرکت حمل</dt><dd>{currentShipment.carrier || "ثبت نشده"}</dd></div><div><dt>رهگیری</dt><dd><bdi dir="ltr">{currentShipment.tracking_code || "—"}</bdi></dd></div><div><dt>وضعیت مرسوله</dt><dd>{shipmentLabels[currentShipment.status] || currentShipment.status}</dd></div></dl>}
+          {!currentShipment && <p>هنوز مرسوله‌ای ثبت نشده است.</p>}
+          {canManage && target&&<button className="admin-primary" disabled={busy} onClick={()=>void changeStatus(target)}>{nextLabel[target]}</button>}{canManage && shipmentStates.length > 0 && <form key={selected.id + selected.status} className="admin-shipment-form" onSubmit={saveShipment}><label>شرکت حمل<input name="carrier" defaultValue={currentShipment?.carrier||""} placeholder="پست، تیپاکس…"/></label><label>کد رهگیری<input name="tracking_code" dir="ltr" defaultValue={currentShipment?.tracking_code||""}/></label><label>وضعیت<select name="status" defaultValue={shipmentStates.includes(currentShipment?.status ?? "") ? currentShipment?.status : shipmentStates[0]}>{shipmentStates.map(value=><option key={value} value={value}>{shipmentLabels[value] ?? value}</option>)}</select></label><button disabled={busy}>ذخیره اطلاعات ارسال</button></form>}<h4>تلاش‌های پرداخت</h4>{selected.payments.length?selected.payments.map(item=><article className="admin-payment" key={item.id}><span><b>{item.provider}</b><em data-status={item.status}>{paymentLabels[item.status]||item.status}</em></span><span>{formatPrice(item.amount_rial)}</span><small dir="ltr">{item.reference_number||item.authority}</small></article>):<p>تلاشی برای پرداخت ثبت نشده است.</p>}<h4>تاریخچه وضعیت</h4><ol className="admin-timeline">{selected.history.map((item,index)=><li key={`${item.created_at}-${index}`}><b>{orderLabels[item.to_status]||item.to_status}</b><small>{item.reason||item.actor||"ثبت سیستمی"}</small><time>{new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"short",timeStyle:"short"}).format(new Date(item.created_at))}</time></li>)}</ol></section></div></div></dialog>}
   </section>;
 }

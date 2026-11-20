@@ -1,0 +1,54 @@
+html[data-palette-roles] .announcement,
+html[data-palette-roles] .announcement a {
+  background: var(--palette-announcement);
+  color: var(--palette-announcement-text);
+}
+
+html[data-palette-roles] .site-header {
+  background: var(--palette-navigation);
+  color: var(--palette-navigation-text);
+}
+
+html[data-palette-roles] .site-header :is(.brand,.desktop-nav,.header-actions,.desktop-nav a:hover,.mobile-menu) {
+  color: var(--palette-navigation-text);
+}
+
+html[data-palette-roles] .site-header .brand-mark { border-color: currentColor; }
+html[data-palette-roles] .site-header .brand-mark i { background: currentColor; }
+html[data-palette-roles] .site-header .header-cart {
+  background: var(--palette-olive-strong);
+  color: var(--palette-cream-light);
+}
+
+html[data-palette-roles] :is(.hero .intro h1,.campaign-heading h1) {
+  color: var(--palette-brown-dark);
+}
+
+html[data-palette-roles] :is(.hero .intro h1 em,.campaign-heading h1 em) {
+  color: var(--palette-olive-medium);
+}
+
+html[data-palette-roles] :is(.site-header .header-search,.hero .gallery-actions button,.campaign-arrows button) {
+  background: var(--palette-controls);
+  color: var(--palette-brown-dark);
+}
+
+html[data-palette-roles] :is(.hero .gallery,.campaign-showcase,.campaign-stage,.campaign-footer,.hero .gallery-bar) {
+  background: var(--palette-showcase-panel);
+  color: var(--palette-brown-dark);
+}
+
+html[data-palette-roles] :is(.hero .gallery-caption .mono,.hero .gallery-caption span,.campaign-current small,.campaign-current span) {
+  color: var(--palette-brown-dark);
+}
+
+html[data-palette-roles] :is(.hero .exhibit[data-centered="true"],.campaign-category[data-offset="0"]) {
+  border-color: var(--palette-selected-border);
+}
+
+html[data-palette-roles] .product-card { background: var(--palette-cream-warm); }
+
+.palette-preview > header {
+  background: var(--palette-navigation, var(--palette-olive-dark));
+  color: var(--palette-navigation-text, var(--palette-cream-light));
+}

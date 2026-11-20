@@ -24,10 +24,11 @@ function hasDescription(value: string) {
   return blocks.some(block => block.type === "bullets" ? block.items.some(item => item.trim()) : Boolean(block.text.trim() || block.spans?.some(span => span.text.trim())));
 }
 
-export function AdminCatalogCreate({ onProductCreated }: { onProductCreated: (id: string, notice: string) => void }) {
+export function AdminCatalogCreate({ onBack, onProductCreated }: { onBack: () => void; onProductCreated: (id: string, notice: string) => void }) {
   const [brands, setBrands] = useState<Brand[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [message, setMessage] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -102,12 +103,17 @@ export function AdminCatalogCreate({ onProductCreated }: { onProductCreated: (id
     const categoryId = String(data.get("category_id") || "");
     const shortDescription = String(data.get("short_description") || "").trim();
     const description = String(data.get("description") || "");
-    if (price <= 0) { setMessage("قیمت فروش باید بیشتر از صفر باشد."); return; }
-    if (compareAt > 0 && compareAt <= price) { setMessage("قیمت قبل از تخفیف باید از قیمت فروش بیشتر باشد."); return; }
+    const errors: Record<string, string> = {};
+    if (price <= 0) errors.price = "قیمت فروش باید بیشتر از صفر باشد.";
+    if (compareAt > 0 && compareAt <= price) errors.compare = "قیمت قبل از تخفیف باید از قیمت فروش بیشتر باشد.";
     if (requestedState === "active") {
-      const missing = [!categoryId && "دسته اصلی", !shortDescription && "معرفی کوتاه", !hasDescription(description) && "توضیحات محصول", images.length === 0 && "حداقل یک تصویر"].filter(Boolean);
-      if (missing.length) { setMessage(`برای انتشار، این موارد را کامل کنید: ${missing.join("، ")}.`); return; }
+      if (!categoryId) errors.category = "دسته اصلی را برای انتشار انتخاب کنید.";
+      if (!shortDescription) errors.summary = "معرفی کوتاه را برای انتشار بنویسید.";
+      if (!hasDescription(description)) errors.description = "توضیحات را برای انتشار بنویسید.";
+      if (!images.length) errors.images = "برای انتشار حداقل یک تصویر انتخاب کنید.";
     }
+    setFieldErrors(errors);
+    if (Object.keys(errors).length) { setMessage("فیلدهای مشخص‌شده را بررسی کنید."); return; }
     setBusy(true); setMessage("در حال ساخت محصول…");
     try {
       const created = await api<{ id: string }>("/admin/products", { method: "POST", body: JSON.stringify({
@@ -152,24 +158,24 @@ export function AdminCatalogCreate({ onProductCreated }: { onProductCreated: (id
   }
 
   return <section id="catalog-create" aria-busy={busy}>
-    <header className="admin-create-header"><span>ثبت دستی محصول</span><h2>محصول جدید</h2><p>اطلاعات اصلی را ثبت کنید؛ سپس تصاویر، ویژگی‌ها و تنوع‌ها را در صفحهٔ ویرایش کامل کنید.</p></header>
+    <div className="admin-route-heading"><h1>محصول جدید</h1><button type="button" className="admin-back-action" onClick={onBack} disabled={busy}>بازگشت به فهرست</button></div>
     <p role="status" aria-live="polite" className="admin-message">{message}</p>
     <form className="admin-create-product" onSubmit={createProduct}>
-      <section className="admin-create-step"><div className="admin-create-step-title"><span>۱</span><div><h3>هویت محصول</h3><p>اطلاعاتی که مشتری برای شناخت محصول می‌بیند.</p></div></div>
+      <section className="admin-create-step"><div className="admin-create-step-title"><div><h3>هویت محصول</h3></div></div>
         <div className="admin-create-fields">
           <label className="wide"><span className="admin-field-label">نام محصول <em>ضروری</em></span><input name="name" value={name} onChange={event => { const next = event.target.value; setName(next); if (!slugEdited) setSlug(slugify(next)); }} placeholder="مثلاً جاروبرقی دایسون مدل V15" required autoFocus /></label>
-          <label><span className="admin-field-label">شناسهٔ نشانی صفحه <em>ضروری</em></span><div className="admin-assisted-input"><input name="slug" value={slug} onChange={event => { setSlug(sanitizeSlugInput(event.target.value)); setSlugEdited(true); }} onBlur={() => setSlug(current => current.replace(/-+$/, ""))} dir="ltr" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="dyson-v15" required /><button type="button" onClick={suggestSlug} title="ساخت شناسه از نام محصول"><Sparkles/>پیشنهاد</button></div><small>نشانی محصول: /product/{slug || "dyson-v15"}</small></label>
+          <label><span className="admin-field-label">شناسهٔ نشانی صفحه <em>ضروری</em></span><div className="admin-assisted-input"><input name="slug" value={slug} onChange={event => { setSlug(sanitizeSlugInput(event.target.value)); setSlugEdited(true); }} onBlur={() => setSlug(current => current.replace(/-+$/, ""))} dir="ltr" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="dyson-v15" required /><button type="button" onClick={suggestSlug} title="ساخت شناسه از نام محصول"><Sparkles/>پیشنهاد</button></div><small>نشانی محصول: <bdi dir="ltr">/product/{slug || "dyson-v15"}</bdi></small></label>
           <label>مدل<input name="model" value={model} onChange={event => setModel(event.target.value)} dir="ltr" placeholder="V15" /></label>
           <label>برند<select name="brand_id" value={brandId} onChange={event => setBrandId(event.target.value)}><option value="">انتخاب برند</option>{brands.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
-          <label>دستهٔ اصلی<select name="category_id" defaultValue=""><option value="">انتخاب دسته</option>{categories.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
+          <label>دستهٔ اصلی<select name="category_id" defaultValue=""><option value="">انتخاب دسته</option>{categories.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select>{fieldErrors.category && <small className="admin-field-error" role="alert">{fieldErrors.category}</small>}</label>
         </div>
       </section>
       <section className="admin-create-step"><div className="admin-create-step-title"><span>۲</span><div><h3>فروش و موجودی</h3><p>برای محصول ساده یک تنوع اولیه ساخته می‌شود.</p></div></div>
         <div className="admin-create-fields">
-          <label><span className="admin-field-label">شناسهٔ کالا (SKU) <em>ضروری</em></span><div className="admin-assisted-input"><input name="sku" value={sku} onChange={event => setSku(event.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} dir="ltr" pattern="[A-Z0-9]+(?:[-_][A-Z0-9]+)*" placeholder="DY-V15-001" required /><button type="button" onClick={suggestSKU} title="ساخت SKU از برند و مدل"><Sparkles/>پیشنهاد</button></div><small>فقط حروف انگلیسی بزرگ، عدد، خط تیره یا زیرخط</small></label>
+          <label><span className="admin-field-label">شناسهٔ کالا (SKU) <em>ضروری</em></span><div className="admin-assisted-input"><input name="sku" value={sku} onChange={event => setSku(event.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} dir="ltr" pattern="[A-Z0-9]+(?:(?:-|_)[A-Z0-9]+)*" placeholder="DY-V15-001" required /><button type="button" onClick={suggestSKU} title="ساخت SKU از برند و مدل"><Sparkles/>پیشنهاد</button></div><small>فقط حروف انگلیسی بزرگ، عدد، خط تیره یا زیرخط</small></label>
           <label>عنوان تنوع<input name="variant_title" placeholder="پیش‌فرض، یا رنگ و مدل" /></label>
-          <label><span className="admin-field-label">قیمت فروش <em>ضروری</em></span><AdminMoneyInput name="price_rial" required /></label>
-          <label>قیمت قبل از تخفیف<AdminMoneyInput name="compare_at_rial" placeholder="اختیاری" /></label>
+          <label><span className="admin-field-label">قیمت فروش <em>ضروری</em></span><AdminMoneyInput name="price_rial" required />{fieldErrors.price && <small className="admin-field-error" role="alert">{fieldErrors.price}</small>}</label>
+          <label>قیمت قبل از تخفیف<AdminMoneyInput name="compare_at_rial" placeholder="اختیاری" />{fieldErrors.compare && <small className="admin-field-error" role="alert">{fieldErrors.compare}</small>}</label>
           <label><span className="admin-field-label">تعداد موجود <em>ضروری</em></span><input name="on_hand" type="number" min="0" defaultValue="0" required /></label>
           <label>وضعیت انتشار<select name="state" defaultValue="draft"><option value="draft">ذخیره به‌صورت پیش‌نویس</option><option value="active">انتشار پس از تکمیل و بارگذاری تصاویر</option></select><small>برای انتشار، دسته، معرفی، توضیحات، قیمت و تصویر اصلی بررسی می‌شوند.</small></label>
         </div>
@@ -184,6 +190,7 @@ export function AdminCatalogCreate({ onProductCreated }: { onProductCreated: (id
               <strong>{imageDropzone.isDragActive ? "تصاویر را همین‌جا رها کنید" : images.length ? "تصاویر بیشتری اضافه کنید" : "تصاویر را بکشید و اینجا رها کنید"}</strong>
               <span>یا برای انتخاب چند فایل کلیک کنید</span>
             </div>
+            {fieldErrors.images && <small className="admin-field-error" role="alert">{fieldErrors.images}</small>}
             {images.length > 0 && <div className="admin-create-image-list">{images.map((item, index) => <article key={`${item.file.name}-${item.file.lastModified}`}>
               <img src={item.preview} alt={`پیش‌نمایش ${item.file.name}`}/>
               {index === 0 && <span className="admin-create-primary"><Star/> تصویر اصلی</span>}
@@ -197,8 +204,8 @@ export function AdminCatalogCreate({ onProductCreated }: { onProductCreated: (id
             </article>)}</div>}
             {images.length > 1 && <small className="admin-create-image-hint"><Star/> برای تغییر عکس اصلی، دکمه ستاره روی تصویر دلخواه را انتخاب کنید.</small>}
           </div>
-          <label className="wide">معرفی کوتاه<input name="short_description" placeholder="مزیت اصلی محصول در یک یا دو جمله" /></label>
-          <AdminDescriptionEditor />
+          <label className="wide">معرفی کوتاه<input name="short_description" placeholder="مزیت اصلی محصول در یک یا دو جمله" />{fieldErrors.summary && <small className="admin-field-error" role="alert">{fieldErrors.summary}</small>}</label>
+          <AdminDescriptionEditor />{fieldErrors.description && <p className="admin-field-error wide" role="alert">{fieldErrors.description}</p>}
         </div>
       </section>
       <div className="admin-create-submit"><p>محصول را می‌توانید به‌صورت پیش‌نویس ذخیره و بعداً کامل کنید.</p><button disabled={busy}>{busy ? "در حال ذخیره…" : "ثبت محصول و ادامهٔ تکمیل"}</button></div>
