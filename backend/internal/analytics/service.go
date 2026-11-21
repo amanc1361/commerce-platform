@@ -120,7 +120,7 @@ func (s *Service) Snapshot(ctx context.Context, days int) (Snapshot, error) {
 	err = s.DB.QueryRow(ctx, `WITH period AS (
     SELECT (((now() AT TIME ZONE 'Asia/Tehran')::date - ($1::int - 1))::timestamp AT TIME ZONE 'Asia/Tehran') AS start_at
   ) SELECT
-    (SELECT COALESCE(sum(amount_rial),0) FROM payments,period WHERE verified_at BETWEEN start_at AND now()),
+    (SELECT COALESCE(sum(p.amount_rial+CASE WHEN pp.code='wallet' THEN 0 ELSE o.wallet_rial END),0) FROM payments p JOIN orders o ON o.id=p.order_id JOIN payment_providers pp ON pp.id=p.provider_id,period WHERE verified_at BETWEEN start_at AND now()),
     (SELECT COALESCE(sum(amount_rial),0) FROM refunds,period WHERE status='succeeded' AND created_at BETWEEN start_at AND now())`, days).Scan(&result.ReceivedRial, &result.RefundedRial)
 	if err != nil {
 		return result, err

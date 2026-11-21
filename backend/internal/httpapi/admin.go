@@ -337,7 +337,7 @@ func (s *Server) adminOrders(w http.ResponseWriter, r *http.Request) {
 	write(w, http.StatusOK, map[string]any{"data": page})
 }
 func (s *Server) adminCustomers(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(r.Context(), `SELECT u.id::text,u.phone,COALESCE(u.first_name,''),COALESCE(u.last_name,''),COALESCE(string_agg(DISTINCT r.code,','),'customer'),u.is_active,count(DISTINCT o.id),u.created_at FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id LEFT JOIN orders o ON o.user_id=u.id WHERE $2 = '' OR strpos(lower(concat_ws(' ',u.first_name,u.last_name,u.phone)),lower($2))>0 GROUP BY u.id ORDER BY u.created_at DESC,u.id LIMIT $1 OFFSET $3`, intParam(r, "limit", 50, 1, 100), strings.TrimSpace(r.URL.Query().Get("q")), intParam(r, "offset", 0, 0, 100000000))
+	rows, err := s.db.Query(r.Context(), `SELECT u.id::text,u.phone,COALESCE(u.first_name,''),COALESCE(u.last_name,''),COALESCE(string_agg(DISTINCT r.code,','),'customer'),u.is_active,count(DISTINCT o.id),u.created_at FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id LEFT JOIN orders o ON o.user_id=u.id WHERE $2 = '' OR strpos(lower(concat_ws(' ',u.first_name,u.last_name,u.phone)),lower($2))>0 GROUP BY u.id HAVING (NOT $4 OR count(DISTINCT o.id) FILTER (WHERE o.status IN ('paid','processing','shipped','delivered','partially_refunded','refunded'))>0) ORDER BY u.created_at DESC,u.id LIMIT $1 OFFSET $3`, intParam(r, "limit", 50, 1, 100), strings.TrimSpace(r.URL.Query().Get("q")), intParam(r, "offset", 0, 0, 100000000), r.URL.Query().Get("buyers") == "true")
 	if err != nil {
 		problem(w, 500, "internal_error", "دریافت مشتریان انجام نشد.")
 		return

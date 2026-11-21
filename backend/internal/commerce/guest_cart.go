@@ -30,11 +30,11 @@ func (s *Service) GuestCart(ctx context.Context, hash string, method string, pro
 	}
 	switch method {
 	case "POST", "PATCH":
-		if quantity < 1 || quantity > 20 {
+		if quantity < 1 || quantity > 1000000 {
 			return Cart{}, ErrConflict
 		}
-		var stock int
-		err = tx.QueryRow(ctx, `SELECT v.id::text,i.on_hand-i.reserved FROM product_variants v JOIN products p ON p.id=v.product_id JOIN variant_prices vp ON vp.variant_id=v.id JOIN inventory i ON i.variant_id=v.id WHERE ($1='' OR p.id::text=$1) AND ($2='' OR v.id::text=$2) AND p.state='active' AND v.is_active AND vp.price_rial>0 ORDER BY v.created_at,v.id LIMIT 1`, productID, variantID).Scan(&variantID, &stock)
+		var stock, cap int
+		err = tx.QueryRow(ctx, `SELECT v.id::text,cart_bulk_capacity($3,v.id,i.on_hand-i.reserved),CASE WHEN v.sale_step_grams IS NULL THEN 20 ELSE 1000000 END FROM product_variants v JOIN products p ON p.id=v.product_id JOIN variant_prices vp ON vp.variant_id=v.id JOIN inventory i ON i.variant_id=v.id WHERE ($1='' OR p.id::text=$1) AND ($2='' OR v.id::text=$2) AND p.state='active' AND v.is_active AND vp.price_rial>0 ORDER BY v.created_at,v.id LIMIT 1`, productID, variantID, id).Scan(&variantID, &stock, &cap)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Cart{}, ErrNotFound
 		}
@@ -48,7 +48,7 @@ func (s *Service) GuestCart(ctx context.Context, hash string, method string, pro
 			}
 			quantity += current
 		}
-		if quantity > stock || quantity > 20 {
+		if quantity > stock || quantity > cap {
 			return Cart{}, ErrOutOfStock
 		}
 		if method == "PATCH" {
@@ -94,7 +94,7 @@ func (s *Service) MergeGuestCart(ctx context.Context, hash, userID string) error
 	if _, err = tx.Exec(ctx, `SELECT set_config('store.merging_cart','yes',true)`); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO cart_items(cart_id,variant_id,quantity) SELECT $1,variant_id,quantity FROM cart_items WHERE cart_id=$2 ORDER BY variant_id ON CONFLICT(cart_id,variant_id) DO UPDATE SET quantity=least(20,cart_items.quantity+excluded.quantity)`, account, guest)
+	_, err = tx.Exec(ctx, `INSERT INTO cart_items(cart_id,variant_id,quantity) SELECT $1,variant_id,quantity FROM cart_items WHERE cart_id=$2 ORDER BY variant_id ON CONFLICT(cart_id,variant_id) DO UPDATE SET quantity=least(CASE WHEN (SELECT sale_step_grams FROM product_variants WHERE id=excluded.variant_id) IS NULL THEN 20 ELSE 1000000 END,cart_items.quantity+excluded.quantity)`, account, guest)
 	if err != nil {
 		return err
 	}

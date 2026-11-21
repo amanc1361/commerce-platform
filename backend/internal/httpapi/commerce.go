@@ -123,12 +123,26 @@ func (s *Server) createAddress(w http.ResponseWriter, r *http.Request) {
 		problem(w, 422, "invalid_address", "نشانی یا کد پستی معتبر نیست.")
 		return
 	}
-	item, err := s.commerce.CreateAddress(r.Context(), claims.UserID, body)
+	var item commerce.Address
+	if id := chi.URLParam(r, "id"); id != "" {
+		err = s.db.QueryRow(r.Context(), `UPDATE addresses SET title=$3,recipient_name=$4,phone=$5,province=$6,city=$7,street_address=$8,postal_code=$9 WHERE id=$1 AND user_id=$2 RETURNING id::text`, id, claims.UserID, body.Title, body.RecipientName, body.Phone, body.Province, body.City, body.Address, body.PostalCode).Scan(&body.ID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			problem(w, 404, "not_found", "نشانی پیدا نشد.")
+			return
+		}
+		item = body
+	} else {
+		item, err = s.commerce.CreateAddress(r.Context(), claims.UserID, body)
+	}
 	if err != nil {
 		problem(w, 500, "internal_error", "ذخیرهٔ نشانی انجام نشد.")
 		return
 	}
-	write(w, 201, map[string]any{"data": item})
+	status := http.StatusCreated
+	if r.Method == "PUT" {
+		status = http.StatusOK
+	}
+	write(w, status, map[string]any{"data": item})
 }
 func (s *Server) deleteAddress(w http.ResponseWriter, r *http.Request) {
 	claims, _ := s.currentUser(r)
@@ -222,6 +236,7 @@ func (s *Server) deleteWishlist(w http.ResponseWriter, r *http.Request) {
 func (s *Server) createOrder(w http.ResponseWriter, r *http.Request) {
 	claims, _ := s.currentUser(r)
 	var body struct {
+		WalletRial     int64  `json:"wallet_rial"`
 		AddressID      string `json:"address_id"`
 		ShippingMethod string `json:"shipping_method"`
 		PromotionCode  string `json:"promotion_code"`
@@ -240,7 +255,7 @@ func (s *Server) createOrder(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	order, err := s.commerce.CreateOrderWithAttribution(r.Context(), claims.UserID, body.AddressID, body.ShippingMethod, strings.TrimSpace(body.PromotionCode), strings.TrimSpace(body.Note), r.Header.Get("Idempotency-Key"), torobClickID)
+	order, err := s.commerce.CreateOrderWithAttribution(r.Context(), claims.UserID, body.AddressID, body.ShippingMethod, strings.TrimSpace(body.PromotionCode), strings.TrimSpace(body.Note), r.Header.Get("Idempotency-Key"), torobClickID, body.WalletRial)
 	if handleCommerceError(w, err) {
 		return
 	}
@@ -265,7 +280,12 @@ func (s *Server) promotionQuote(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) orders(w http.ResponseWriter, r *http.Request) {
 	claims, _ := s.currentUser(r)
-	items, err := s.commerce.Orders(r.Context(), claims.UserID)
+	var limit *int
+	if r.URL.Query().Has("limit") {
+		n := intParam(r, "limit", 25, 1, 100)
+		limit = &n
+	}
+	items, err := s.commerce.OrderPage(r.Context(), claims.UserID, r.URL.Query().Get("q"), limit, intParam(r, "offset", 0, 0, 100000000))
 	if err != nil {
 		problem(w, 500, "internal_error", "دریافت سفارش‌ها انجام نشد.")
 		return

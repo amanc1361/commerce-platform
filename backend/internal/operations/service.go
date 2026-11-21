@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/dysonkala/platform/backend/internal/stocktrace"
 	"slices"
 	"strings"
 	"time"
@@ -99,6 +100,7 @@ type Refund struct {
 	CreatedAt         time.Time `json:"created_at"`
 }
 type OrderDetail struct {
+	WalletRial int64 `json:"wallet_rial"`
 	OrderSummary
 	AllowedShipmentStatuses []string        `json:"allowed_shipment_statuses"`
 	SubtotalRial            int64           `json:"subtotal_rial"`
@@ -118,6 +120,8 @@ type InventoryFilter struct {
 	Limit, Offset int
 }
 type InventoryItem struct {
+	TrackingMode string    `json:"tracking_mode"`
+	Weighted     bool      `json:"weighted"`
 	VariantID    string    `json:"variant_id"`
 	ProductID    string    `json:"product_id"`
 	ProductName  string    `json:"product_name"`
@@ -159,7 +163,7 @@ func (s *Service) Orders(ctx context.Context, filter OrderFilter) (Page[OrderSum
 func (s *Service) Order(ctx context.Context, id string) (OrderDetail, error) {
 	var out OrderDetail
 	var snapshot []byte
-	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status::text,COALESCE(pay.status::text,''),o.total_rial,COALESCE(sm.name,''),COALESCE(sh.tracking_code,''),u.phone,trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,'')),o.created_at,o.subtotal_rial,o.shipping_rial,o.discount_rial,COALESCE(o.customer_note,''),o.address_snapshot FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status FROM payments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)pay ON true LEFT JOIN LATERAL(SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)sh ON true WHERE o.id=$1`, id).Scan(&out.ID, &out.Number, &out.Status, &out.PaymentStatus, &out.TotalRial, &out.ShippingMethod, &out.TrackingCode, &out.CustomerPhone, &out.CustomerName, &out.CreatedAt, &out.SubtotalRial, &out.ShippingRial, &out.DiscountRial, &out.CustomerNote, &snapshot)
+	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status::text,COALESCE(pay.status::text,''),o.total_rial,COALESCE(sm.name,''),COALESCE(sh.tracking_code,''),u.phone,trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,'')),o.created_at,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.wallet_rial,COALESCE(o.customer_note,''),o.address_snapshot FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status FROM payments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)pay ON true LEFT JOIN LATERAL(SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)sh ON true WHERE o.id=$1`, id).Scan(&out.ID, &out.Number, &out.Status, &out.PaymentStatus, &out.TotalRial, &out.ShippingMethod, &out.TrackingCode, &out.CustomerPhone, &out.CustomerName, &out.CreatedAt, &out.SubtotalRial, &out.ShippingRial, &out.DiscountRial, &out.WalletRial, &out.CustomerNote, &snapshot)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrNotFound
 	}
@@ -333,7 +337,7 @@ var shipmentOptions = map[string][]string{
 	"delivered":  {"delivered", "returned"},
 }
 
-func (s *Service) UpdateShipment(ctx context.Context, orderID, actor, carrier, tracking, status string) error {
+func (s *Service) UpdateShipment(ctx context.Context, orderID, actor, carrier, tracking, status string, selections ...stocktrace.Selection) error {
 	valid := map[string]bool{"pending": true, "ready": true, "shipped": true, "delivered": true, "returned": true, "cancelled": true}
 	if !valid[status] {
 		return ErrConflict
@@ -355,6 +359,15 @@ func (s *Service) UpdateShipment(ctx context.Context, orderID, actor, carrier, t
 	}
 	if !slices.Contains(shipmentOptions[orderStatus], status) {
 		return ErrInvalidTransition
+	}
+	if status == "shipped" && orderStatus != "shipped" {
+		var checked stocktrace.Selection
+		if len(selections) > 0 {
+			checked = selections[0]
+		}
+		if err = stocktrace.Confirm(ctx, tx, orderID, checked); err != nil {
+			return err
+		}
 	}
 	var shipmentID string
 	err = tx.QueryRow(ctx, `SELECT id::text FROM shipments WHERE order_id=$1 ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, orderID).Scan(&shipmentID)
@@ -400,14 +413,14 @@ func (s *Service) Inventory(ctx context.Context, filter InventoryFilter) (Page[I
 	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM inventory i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id `+where, strings.TrimSpace(filter.Query), filter.LowStock).Scan(&page.Total); err != nil {
 		return page, err
 	}
-	rows, err := s.DB.Query(ctx, `SELECT v.id::text,p.id::text,p.name,v.title,v.sku,i.on_hand,i.reserved,i.on_hand-i.reserved,i.updated_at FROM inventory i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id `+where+` ORDER BY (i.on_hand-i.reserved),p.name,v.sku LIMIT $3 OFFSET $4`, strings.TrimSpace(filter.Query), filter.LowStock, filter.Limit, filter.Offset)
+	rows, err := s.DB.Query(ctx, `SELECT v.id::text,p.id::text,p.name,v.title,v.sku,v.tracking_mode,v.sale_step_grams IS NOT NULL,i.on_hand,i.reserved,i.on_hand-i.reserved,i.updated_at FROM inventory i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id `+where+` ORDER BY (i.on_hand-i.reserved),p.name,v.sku LIMIT $3 OFFSET $4`, strings.TrimSpace(filter.Query), filter.LowStock, filter.Limit, filter.Offset)
 	if err != nil {
 		return page, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var item InventoryItem
-		if err = rows.Scan(&item.VariantID, &item.ProductID, &item.ProductName, &item.VariantTitle, &item.SKU, &item.OnHand, &item.Reserved, &item.Available, &item.UpdatedAt); err != nil {
+		if err = rows.Scan(&item.VariantID, &item.ProductID, &item.ProductName, &item.VariantTitle, &item.SKU, &item.TrackingMode, &item.Weighted, &item.OnHand, &item.Reserved, &item.Available, &item.UpdatedAt); err != nil {
 			return page, err
 		}
 		page.Items = append(page.Items, item)
@@ -445,7 +458,7 @@ func (s *Service) AdjustInventory(ctx context.Context, variantID string, delta i
 	if err = tx.Commit(ctx); err != nil {
 		return out, err
 	}
-	err = s.DB.QueryRow(ctx, `SELECT v.id::text,p.id::text,p.name,v.title,v.sku,i.on_hand,i.reserved,i.on_hand-i.reserved,i.updated_at FROM inventory i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id WHERE v.id=$1`, variantID).Scan(&out.VariantID, &out.ProductID, &out.ProductName, &out.VariantTitle, &out.SKU, &out.OnHand, &out.Reserved, &out.Available, &out.UpdatedAt)
+	err = s.DB.QueryRow(ctx, `SELECT v.id::text,p.id::text,p.name,v.title,v.sku,v.tracking_mode,v.sale_step_grams IS NOT NULL,i.on_hand,i.reserved,i.on_hand-i.reserved,i.updated_at FROM inventory i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id WHERE v.id=$1`, variantID).Scan(&out.VariantID, &out.ProductID, &out.ProductName, &out.VariantTitle, &out.SKU, &out.TrackingMode, &out.Weighted, &out.OnHand, &out.Reserved, &out.Available, &out.UpdatedAt)
 	return out, err
 }
 

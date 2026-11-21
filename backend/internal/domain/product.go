@@ -29,6 +29,7 @@ type ProductAttribute struct {
 	ForVariation bool     `json:"forVariation"`
 }
 type ProductVariant struct {
+	SaleStepGrams  int               `json:"saleStepGrams,omitempty"`
 	ID             string            `json:"id"`
 	SKU            string            `json:"sku"`
 	Title          string            `json:"title"`

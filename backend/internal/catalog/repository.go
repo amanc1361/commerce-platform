@@ -40,7 +40,7 @@ type CategoryBrand struct {
 
 func NewRepository(db *pgxpool.Pool) *Repository { return &Repository{db: db} }
 
-const productSelect = `SELECT p.id::text,p.slug,p.name,COALESCE(p.model,''),COALESCE(b.name,''),COALESCE(c.name,''),COALESCE(media.url,''),listing.min_price_rial,COALESCE(listing.is_available,false),COALESCE(listing.available_units,0),COALESCE(p.short_description,''),COALESCE(p.description,''),CASE WHEN EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id=p.id OFFSET 1) OR EXISTS (SELECT 1 FROM product_variants v JOIN variant_attribute_values a ON a.variant_id=v.id WHERE v.product_id=p.id) THEN 'variable' ELSE 'simple' END FROM products p LEFT JOIN brands b ON b.id=p.brand_id LEFT JOIN categories c ON c.id=p.primary_category_id LEFT JOIN catalog_listing listing ON listing.product_id=p.id LEFT JOIN LATERAL(SELECT url FROM product_media WHERE product_id=p.id AND kind='image' ORDER BY is_primary DESC,position,id LIMIT 1) media ON true`
+const productSelect = `SELECT p.id::text,p.slug,p.name,COALESCE(p.model,''),COALESCE(b.name,''),COALESCE(c.name,''),COALESCE(media.url,''),listing.min_price_rial,COALESCE(listing.is_available,false),COALESCE(listing.available_units,0),COALESCE(p.short_description,''),COALESCE(p.description,''),CASE WHEN EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id=p.id OFFSET 1) OR EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.sale_step_grams IS NOT NULL) OR EXISTS (SELECT 1 FROM product_variants v JOIN variant_attribute_values a ON a.variant_id=v.id WHERE v.product_id=p.id) THEN 'variable' ELSE 'simple' END FROM products p LEFT JOIN brands b ON b.id=p.brand_id LEFT JOIN categories c ON c.id=p.primary_category_id LEFT JOIN catalog_listing listing ON listing.product_id=p.id LEFT JOIN LATERAL(SELECT url FROM product_media WHERE product_id=p.id AND kind='image' ORDER BY is_primary DESC,position,id LIMIT 1) media ON true`
 
 // Keep the suggestion list, result count and full catalog on the same matching rules.
 const catalogMatches = `WITH phrases AS (
@@ -216,7 +216,7 @@ func (r *Repository) BySlug(ctx context.Context, slug string) (domain.Product, e
 		p.Categories = append(p.Categories, c)
 	}
 	rows.Close()
-	rows, err = r.db.Query(ctx, `SELECT v.id::text,v.sku,v.title,COALESCE(v.weight_grams,0),COALESCE(vp.price_rial,0),vp.compare_at_rial,COALESCE(i.on_hand-i.reserved,0),COALESCE(media.url,''),COALESCE(attrs.values,'{}'::jsonb) FROM product_variants v LEFT JOIN variant_prices vp ON vp.variant_id=v.id LEFT JOIN inventory i ON i.variant_id=v.id LEFT JOIN LATERAL(SELECT url FROM product_media WHERE product_id=v.product_id AND kind='image' AND (variant_id=v.id OR variant_id IS NULL) ORDER BY (variant_id=v.id) DESC,is_primary DESC,position LIMIT 1) media ON true LEFT JOIN LATERAL(SELECT jsonb_object_agg(a.name,o.label) values FROM variant_attribute_values vv JOIN attributes a ON a.id=vv.attribute_id JOIN attribute_options o ON o.id=vv.option_id WHERE vv.variant_id=v.id) attrs ON true WHERE v.product_id=$1 AND v.is_active ORDER BY v.created_at,v.id`, p.ID)
+	rows, err = r.db.Query(ctx, `SELECT v.id::text,v.sku,v.title,COALESCE(v.sale_step_grams,0),COALESCE(v.weight_grams,0),COALESCE(vp.price_rial,0),vp.compare_at_rial,COALESCE(i.on_hand-i.reserved,0),COALESCE(media.url,''),COALESCE(attrs.values,'{}'::jsonb) FROM product_variants v LEFT JOIN variant_prices vp ON vp.variant_id=v.id LEFT JOIN inventory i ON i.variant_id=v.id LEFT JOIN LATERAL(SELECT url FROM product_media WHERE product_id=v.product_id AND kind='image' AND (variant_id=v.id OR variant_id IS NULL) ORDER BY (variant_id=v.id) DESC,is_primary DESC,position LIMIT 1) media ON true LEFT JOIN LATERAL(SELECT jsonb_object_agg(a.name,o.label) values FROM variant_attribute_values vv JOIN attributes a ON a.id=vv.attribute_id JOIN attribute_options o ON o.id=vv.option_id WHERE vv.variant_id=v.id) attrs ON true WHERE v.product_id=$1 AND v.is_active ORDER BY v.created_at,v.id`, p.ID)
 	if err != nil {
 		return p, err
 	}
@@ -224,7 +224,7 @@ func (r *Repository) BySlug(ctx context.Context, slug string) (domain.Product, e
 		var v domain.ProductVariant
 		var price int64
 		var compare *int64
-		if err = rows.Scan(&v.ID, &v.SKU, &v.Title, &v.WeightGrams, &price, &compare, &v.AvailableUnits, &v.Image, &v.Attributes); err != nil {
+		if err = rows.Scan(&v.ID, &v.SKU, &v.Title, &v.SaleStepGrams, &v.WeightGrams, &price, &compare, &v.AvailableUnits, &v.Image, &v.Attributes); err != nil {
 			rows.Close()
 			return p, err
 		}

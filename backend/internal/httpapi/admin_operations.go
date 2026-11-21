@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"github.com/dysonkala/platform/backend/internal/stocktrace"
 	"net/http"
 	"strings"
 
@@ -39,15 +40,16 @@ func (s *Server) adminSetOrderStatus(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminSetShipment(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Carrier      string `json:"carrier"`
-		TrackingCode string `json:"tracking_code"`
-		Status       string `json:"status"`
+		Checked      stocktrace.Selection `json:"checked"`
+		Carrier      string               `json:"carrier"`
+		TrackingCode string               `json:"tracking_code"`
+		Status       string               `json:"status"`
 	}
 	if decodeJSON(w, r, &body) != nil {
 		return
 	}
 	claims, _ := s.currentUser(r)
-	err := s.operations.UpdateShipment(r.Context(), chi.URLParam(r, "id"), claims.UserID, body.Carrier, body.TrackingCode, body.Status)
+	err := s.operations.UpdateShipment(r.Context(), chi.URLParam(r, "id"), claims.UserID, body.Carrier, body.TrackingCode, body.Status, body.Checked)
 	if handleOperationsError(w, err) {
 		return
 	}
@@ -99,6 +101,8 @@ func handleOperationsError(w http.ResponseWriter, err error) bool {
 		problem(w, 404, "not_found", "رکورد درخواستی پیدا نشد.")
 	case errors.Is(err, operations.ErrInvalidTransition):
 		problem(w, 409, "invalid_transition", "تغییر وضعیت سفارش با مرحله فعلی سازگار نیست.")
+	case errors.Is(err, stocktrace.ErrMismatch):
+		problem(w, 409, "stock_codes", "شناسه‌ها را با کالای آماده ارسال تطبیق دهید و محموله منقضی را جایگزین کنید.")
 	case errors.Is(err, operations.ErrConflict):
 		problem(w, 409, "conflict", "اطلاعات ارسالی با وضعیت فعلی سازگار نیست.")
 	default:

@@ -3,6 +3,7 @@ package aftersales
 import (
 	"context"
 	"errors"
+	"github.com/dysonkala/platform/backend/internal/stocktrace"
 	"strings"
 	"time"
 
@@ -46,18 +47,20 @@ type Refund struct {
 }
 
 type Return struct {
-	ID                string    `json:"id"`
-	OrderID           string    `json:"order_id"`
-	OrderNumber       int64     `json:"order_number"`
-	UserID            string    `json:"user_id,omitempty"`
-	CustomerName      string    `json:"customer_name,omitempty"`
-	CustomerPhone     string    `json:"customer_phone,omitempty"`
-	Status            string    `json:"status"`
-	Reason            string    `json:"reason"`
-	CreatedAt         time.Time `json:"created_at"`
-	Items             []Item    `json:"items"`
-	Refunds           []Refund  `json:"refunds"`
-	MaxRefundableRial int64     `json:"max_refundable_rial"`
+	ReceivedCodes     []stocktrace.ReceivedLine `json:"received_codes,omitempty"`
+	StockTrace        []stocktrace.Line         `json:"stock_trace,omitempty"`
+	ID                string                    `json:"id"`
+	OrderID           string                    `json:"order_id"`
+	OrderNumber       int64                     `json:"order_number"`
+	UserID            string                    `json:"user_id,omitempty"`
+	CustomerName      string                    `json:"customer_name,omitempty"`
+	CustomerPhone     string                    `json:"customer_phone,omitempty"`
+	Status            string                    `json:"status"`
+	Reason            string                    `json:"reason"`
+	CreatedAt         time.Time                 `json:"created_at"`
+	Items             []Item                    `json:"items"`
+	Refunds           []Refund                  `json:"refunds"`
+	MaxRefundableRial int64                     `json:"max_refundable_rial"`
 }
 
 type Page struct {
@@ -197,6 +200,14 @@ func (s *Service) returnDetail(ctx context.Context, id, userID string) (Return, 
 	if err != nil {
 		return out, err
 	}
+	if out.Status == "received" || out.Status == "completed" {
+		out.ReceivedCodes, err = stocktrace.Received(ctx, s.DB, id)
+	} else if out.Status == "approved" {
+		out.StockTrace, err = stocktrace.Lines(ctx, s.DB, out.OrderID)
+	}
+	if err != nil {
+		return out, err
+	}
 	rows, err := s.DB.Query(ctx, `SELECT oi.id::text,oi.product_name,COALESCE(oi.variant_title,''),oi.sku,ri.quantity,oi.quantity,oi.unit_price_rial FROM return_items ri JOIN order_items oi ON oi.id=ri.order_item_id WHERE ri.return_id=$1 ORDER BY oi.id`, id)
 	if err != nil {
 		return out, err
@@ -231,7 +242,7 @@ func (s *Service) returnDetail(ctx context.Context, id, userID string) (Return, 
 
 var transitions = map[string]map[string]bool{"requested": {"approved": true, "rejected": true, "cancelled": true}, "approved": {"received": true, "cancelled": true}, "received": {"completed": true}}
 
-func (s *Service) Transition(ctx context.Context, id, target string, restock bool) (Return, error) {
+func (s *Service) Transition(ctx context.Context, id, target string, restock bool, selections ...stocktrace.Selection) (Return, error) {
 	if target == "" {
 		return Return{}, ErrInvalidTransition
 	}
@@ -257,6 +268,15 @@ func (s *Service) Transition(ctx context.Context, id, target string, restock boo
 		}
 		if succeeded == 0 {
 			return Return{}, ErrConflict
+		}
+	}
+	if target == "received" {
+		var checked stocktrace.Selection
+		if len(selections) > 0 {
+			checked = selections[0]
+		}
+		if err = stocktrace.Receive(ctx, tx, id, checked, restock); err != nil {
+			return Return{}, err
 		}
 	}
 	if target == "received" && restock {
@@ -300,7 +320,14 @@ func (s *Service) Transition(ctx context.Context, id, target string, restock boo
 	return s.returnDetail(ctx, id, "")
 }
 
-func (s *Service) Refund(ctx context.Context, returnID string, amount int64, status, reference, idempotency string) (Return, error) {
+func (s *Service) Refund(ctx context.Context, returnID string, amount int64, status, reference, idempotency string, destinations ...bool) (Return, error) {
+	toWallet := len(destinations) > 0 && destinations[0]
+	if toWallet {
+		if status != "succeeded" {
+			return Return{}, ErrInvalid
+		}
+		reference = "کیف پول"
+	}
 	status = strings.TrimSpace(status)
 	reference = strings.TrimSpace(reference)
 	idempotency = strings.TrimSpace(idempotency)
@@ -322,8 +349,8 @@ func (s *Service) Refund(ctx context.Context, returnID string, amount int64, sta
 		return Return{}, err
 	}
 	var sameRequest bool
-	err = tx.QueryRow(ctx, `SELECT return_id=$2 AND amount_rial=$3 AND status=$4 AND COALESCE(provider_reference,'')=$5
-      FROM refunds WHERE idempotency_key=$1`, idempotency, returnID, amount, status, reference).Scan(&sameRequest)
+	err = tx.QueryRow(ctx, `SELECT return_id=$2 AND amount_rial=$3 AND status=$4 AND COALESCE(provider_reference,'')=$5 AND to_wallet=$6
+      FROM refunds WHERE idempotency_key=$1`, idempotency, returnID, amount, status, reference, toWallet).Scan(&sameRequest)
 	if err == nil {
 		if !sameRequest {
 			return Return{}, ErrConflict
@@ -339,16 +366,39 @@ func (s *Service) Refund(ctx context.Context, returnID string, amount int64, sta
 	if returnStatus != "received" || amount > itemMaximum-returnCommitted || amount > orderTotal-committed {
 		return Return{}, ErrConflict
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO refunds(payment_id,return_id,amount_rial,status,provider_reference,idempotency_key)VALUES($1,$2,$3,$4,NULLIF($5,''),$6)`, paymentID, returnID, amount, status, reference, idempotency)
+	if toWallet {
+		var userID string
+		if err = tx.QueryRow(ctx, `SELECT o.user_id::text FROM orders o,wallet_settings ws WHERE o.id=$1 AND (ws.enabled OR o.wallet_rial>0)`, orderID).Scan(&userID); err != nil {
+			return Return{}, ErrConflict
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO wallets(user_id) VALUES($1) ON CONFLICT DO NOTHING`, userID); err != nil {
+			return Return{}, err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO wallet_entries(user_id,amount,reason,request_key,order_id) VALUES($1,$2,'مرجوعی سفارش',$3,$4)`, userID, amount, "refund:"+idempotency, orderID); err != nil {
+			return Return{}, err
+		}
+	} else if status == "succeeded" {
+		var remaining int64
+		if err = tx.QueryRow(ctx, `SELECT total_rial-wallet_rial-COALESCE((SELECT sum(f.amount_rial) FROM refunds f JOIN payments p ON p.id=f.payment_id WHERE p.order_id=o.id AND f.status='succeeded' AND NOT f.to_wallet),0) FROM orders o WHERE o.id=$1`, orderID).Scan(&remaining); err != nil {
+			return Return{}, err
+		}
+		if amount > remaining {
+			return Return{}, ErrConflict
+		}
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO refunds(payment_id,return_id,amount_rial,status,provider_reference,idempotency_key,to_wallet)VALUES($1,$2,$3,$4,NULLIF($5,''),$6,$7)`, paymentID, returnID, amount, status, reference, idempotency, toWallet)
 	if err != nil {
 		return Return{}, ErrConflict
 	}
 	if status == "succeeded" {
 		var paymentRefunded, orderRefunded int64
-		if err = tx.QueryRow(ctx, `SELECT COALESCE(sum(amount_rial),0) FROM refunds WHERE payment_id=$1 AND status='succeeded'`, paymentID).Scan(&paymentRefunded); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT COALESCE(sum(f.amount_rial),0) FROM refunds f JOIN payments p ON p.id=f.payment_id JOIN payment_providers pp ON pp.id=p.provider_id WHERE payment_id=$1 AND f.status='succeeded' AND (NOT f.to_wallet OR pp.code='wallet')`, paymentID).Scan(&paymentRefunded); err != nil {
 			return Return{}, err
 		}
-		paymentStatus := "partially_refunded"
+		paymentStatus := "succeeded"
+		if paymentRefunded > 0 {
+			paymentStatus = "partially_refunded"
+		}
 		if paymentRefunded >= paymentAmount {
 			paymentStatus = "refunded"
 		}

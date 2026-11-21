@@ -15,6 +15,422 @@ tags:
   - { name: Admin, description: عملیات محافظت‌شده مدیریت }
   - { name: Content, description: صفحات، مجموعه‌های فروشگاه و انتقال نشانی‌ها }
 paths:
+  /admin/inventory/{id}/codes:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+        format: uuid
+    get:
+      tags:
+      - Admin
+      operationId: listStockCodes
+      summary: روش رهگیری، شناسه‌ها و موجودی آزاد
+      security:
+      - accessCookie: []
+      - bearerAuth: []
+      responses:
+        '200':
+          description: روش رهگیری، شناسه‌ها و موجودی آزاد
+        '409':
+          description: تعارض با وضعیت موجودی یا سفارش
+      parameters:
+      - in: query
+        name: q
+        schema:
+          type: string
+      - in: query
+        name: offset
+        schema:
+          type: integer
+          minimum: 0
+  /admin/inventory/{id}/receipts:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+        format: uuid
+    post:
+      tags:
+      - Admin
+      operationId: receiveTrackedStock
+      summary: ثبت رسید انبار با سریال یا سری ساخت
+      security:
+      - accessCookie: []
+      - bearerAuth: []
+      responses:
+        '204':
+          description: ثبت رسید انبار با سریال یا سری ساخت
+        '409':
+          description: تعارض با وضعیت موجودی یا سفارش
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - mode
+              - codes
+              - quantity
+              properties:
+                mode:
+                  enum:
+                  - serial
+                  - lot
+                codes:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  items:
+                    type: string
+                quantity:
+                  type: integer
+                  minimum: 1
+                expires:
+                  type: string
+                  description: تاریخ میلادی برای سری ساخت؛ برای سریال خالی یا حذف شود
+                existing:
+                  type: boolean
+                  default: false
+  /admin/stock-trace:
+    get:
+      tags:
+      - Admin
+      operationId: searchTrackedOrders
+      summary: یافتن سفارش‌های مرتبط با شناسه دقیق
+      security:
+      - accessCookie: []
+      - bearerAuth: []
+      responses:
+        '200':
+          description: یافتن سفارش‌های مرتبط با شناسه دقیق
+        '409':
+          description: تعارض با وضعیت موجودی یا سفارش
+      parameters:
+      - in: query
+        name: code
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: offset
+        schema:
+          type: integer
+          minimum: 0
+  /admin/orders/{id}/stock-trace:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+        format: uuid
+    get:
+      tags:
+      - Admin
+      operationId: listOrderStockCodes
+      summary: شناسه‌های تخصیص‌یافته به سفارش
+      security:
+      - accessCookie: []
+      - bearerAuth: []
+      responses:
+        '200':
+          description: شناسه‌های تخصیص‌یافته به سفارش
+        '409':
+          description: تعارض با وضعیت موجودی یا سفارش
+  /admin/orders/{id}/replace-expired:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+        format: uuid
+    post:
+      tags:
+      - Admin
+      operationId: replaceExpiredOrderStock
+      summary: جایگزینی محموله منقضی پیش از ارسال
+      security:
+      - accessCookie: []
+      - bearerAuth: []
+      responses:
+        '200':
+          description: جایگزینی محموله منقضی پیش از ارسال
+        '409':
+          description: تعارض با وضعیت موجودی یا سفارش
+  /wallet:
+    get:
+      operationId: getWallet
+      tags:
+      - Commerce
+      summary: مانده و گردش اعتبار مشتری
+      security:
+      - bearerAuth: []
+      - accessCookie: []
+      responses:
+        '200':
+          description: مانده و گردش اعتبار مشتری
+      parameters:
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+  /admin/customers/{id}/wallet:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    get:
+      operationId: getCustomerWallet
+      tags:
+      - Admin
+      summary: مانده و گردش اعتبار در پرونده مشتری
+      security:
+      - bearerAuth: []
+      - accessCookie: []
+      responses:
+        '200':
+          description: مانده و گردش اعتبار در پرونده مشتری
+      parameters:
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+    post:
+      operationId: creditCustomerWallet
+      tags:
+      - Admin
+      summary: ثبت اعتبار با دلیل
+      security:
+      - bearerAuth: []
+      - accessCookie: []
+      responses:
+        '204':
+          description: ثبت اعتبار با دلیل
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                amount:
+                  type: integer
+                  minimum: 1
+                reason:
+                  type: string
+              required:
+              - amount
+              - reason
+  /admin/wallet/settings:
+    put:
+      operationId: setWalletEnabled
+      tags:
+      - Admin
+      summary: فعال‌سازی کیف پول فروشگاه
+      security:
+      - bearerAuth: []
+      - accessCookie: []
+      responses:
+        '204':
+          description: فعال‌سازی کیف پول فروشگاه
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled:
+                  type: boolean
+              required:
+              - enabled
+  /admin/customers/{id}/summary:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    get:
+      operationId: customerPurchaseSummary
+      tags:
+      - Admin
+      summary: خلاصه خرید موفق و بازپرداخت
+      security:
+      - bearerAuth: []
+      - accessCookie: []
+      responses:
+        '200':
+          description: خلاصه خرید موفق و بازپرداخت
+  /admin/customers/{id}/history:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    get:
+      operationId: customerPurchaseHistory
+      tags:
+      - Admin
+      summary: سابقه سفارش و مرجوعی
+      security:
+      - bearerAuth: []
+      - accessCookie: []
+      responses:
+        '200':
+          description: سابقه سفارش و مرجوعی
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+  /orders/{id}/reorder:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    get:
+      operationId: previewReorder
+      tags:
+      - Commerce
+      summary: پیش‌نمایش قیمت و تعداد قابل خرید
+      security:
+      - bearerAuth: []
+      - accessCookie: []
+      responses:
+        '200':
+          description: پیش‌نمایش قیمت و تعداد قابل خرید
+    post:
+      operationId: applyReorder
+      tags:
+      - Commerce
+      summary: افزودن اقلام تأییدشده به سبد
+      security:
+      - bearerAuth: []
+      - accessCookie: []
+      responses:
+        '200':
+          description: افزودن اقلام تأییدشده به سبد
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+              required:
+              - token
+  /admin/inventory/{id}/bulk:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    get:
+      operationId: getBulkStock
+      tags:
+      - Admin
+      summary: تنظیمات مخزن وزنی محصول
+      security:
+      - bearerAuth: []
+      - accessCookie: []
+      responses:
+        '200':
+          description: تنظیمات مخزن وزنی محصول
+    put:
+      operationId: updateBulkStock
+      tags:
+      - Admin
+      summary: تنظیم وزن مخزن و گام فروش
+      security:
+      - bearerAuth: []
+      - accessCookie: []
+      responses:
+        '200':
+          description: تنظیم وزن مخزن و گام فروش
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                grams:
+                  type: integer
+                  minimum: 0
+                previous:
+                  type: integer
+                  minimum: 0
+                step:
+                  type: integer
+                  minimum: 1
+                price_per_kg:
+                  type: integer
+                  minimum: 1
+              required:
+              - grams
+              - previous
+              - step
+              - price_per_kg
   /store-profile:
     get:
       tags: [Content]
@@ -521,6 +937,31 @@ paths:
         '201': { description: نشانی ذخیره شد }
         '422': { $ref: '#/components/responses/ValidationError' }
   /addresses/{id}:
+    put:
+      tags:
+      - Commerce
+      operationId: updateAddress
+      security:
+      - bearerAuth: []
+      - accessCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddressInput'
+      responses:
+        '200':
+          description: نشانی ویرایش شد
+        '404':
+          description: نشانی پیدا نشد
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
     delete:
       tags: [Commerce]
       operationId: deleteAddress
@@ -606,6 +1047,25 @@ paths:
     get:
       tags: [Commerce]
       operationId: listMyOrders
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
       security: [{ bearerAuth: [] }, { accessCookie: [] }]
       responses:
         '200': { description: سفارش‌های کاربر }
@@ -624,6 +1084,7 @@ paths:
               type: object
               required: [address_id, shipping_method]
               properties:
+                wallet_rial: { type: integer, minimum: 0 }
                 address_id: { type: string, format: uuid }
                 shipping_method: { type: string }
                 promotion_code: { type: string, pattern: '^[A-Za-z0-9_-]{3,32}$' }
@@ -963,6 +1424,7 @@ paths:
               type: object
               required: [status]
               properties:
+                checked: { $ref: '#/components/schemas/StockSelection' }
                 carrier: { type: string }
                 tracking_code: { type: string }
                 status: { type: string, enum: [pending, ready, shipped, delivered, returned, cancelled] }
@@ -1019,6 +1481,30 @@ paths:
     get:
       tags: [Admin]
       operationId: listAdminCustomers
+      parameters:
+      - name: buyers
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
       summary: فهرست مشتریان
       description: نیازمند `customers.read`.
       security: [{ bearerAuth: [] }, { accessCookie: [] }]
@@ -1237,6 +1723,7 @@ paths:
               required: [status]
               properties:
                 status: { type: string, enum: [approved, rejected, received, completed, cancelled] }
+                checked: { $ref: '#/components/schemas/StockSelection' }
                 restock: { type: boolean, default: false }
       responses:
         '200': { description: مرحله به‌روزرسانی شد }
@@ -1261,6 +1748,7 @@ paths:
                 amount_rial: { type: integer, format: int64, minimum: 1 }
                 status: { type: string, enum: [succeeded, failed] }
                 provider_reference: { type: string }
+                to_wallet: { type: boolean, default: false }
                 idempotency_key: { type: string, minLength: 8 }
       responses:
         '201': { description: نتیجه بازپرداخت ثبت شد }
@@ -1323,6 +1811,12 @@ components:
       description: خطای داخلی
       content: { application/json: { schema: { $ref: '#/components/schemas/ProblemEnvelope' } } }
   schemas:
+    StockSelection:
+      description: تعداد تأییدشده به تفکیک شناسه ردیف سفارش و شناسه موجودی
+      type: object
+      additionalProperties:
+        type: object
+        additionalProperties: { type: integer, minimum: 0 }
     StoreProfile:
       type: object
       required: [name, logo_url, favicon_url, phone, email, address, social_url, seo_title, seo_description]

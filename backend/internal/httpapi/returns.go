@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"github.com/dysonkala/platform/backend/internal/stocktrace"
 	"net/http"
 	"strings"
 
@@ -61,13 +62,14 @@ func (s *Server) adminReturn(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminTransitionReturn(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Status  string `json:"status"`
-		Restock bool   `json:"restock"`
+		Status  string               `json:"status"`
+		Checked stocktrace.Selection `json:"checked"`
+		Restock bool                 `json:"restock"`
 	}
 	if decodeJSON(w, r, &body) != nil {
 		return
 	}
-	item, err := s.afterSales.Transition(r.Context(), chi.URLParam(r, "id"), strings.TrimSpace(body.Status), body.Restock)
+	item, err := s.afterSales.Transition(r.Context(), chi.URLParam(r, "id"), strings.TrimSpace(body.Status), body.Restock, body.Checked)
 	if handleAfterSalesError(w, err) {
 		return
 	}
@@ -79,12 +81,13 @@ func (s *Server) adminCreateRefund(w http.ResponseWriter, r *http.Request) {
 		AmountRial        int64  `json:"amount_rial"`
 		Status            string `json:"status"`
 		ProviderReference string `json:"provider_reference"`
+		ToWallet          bool   `json:"to_wallet"`
 		IdempotencyKey    string `json:"idempotency_key"`
 	}
 	if decodeJSON(w, r, &body) != nil {
 		return
 	}
-	item, err := s.afterSales.Refund(r.Context(), chi.URLParam(r, "id"), body.AmountRial, body.Status, body.ProviderReference, body.IdempotencyKey)
+	item, err := s.afterSales.Refund(r.Context(), chi.URLParam(r, "id"), body.AmountRial, body.Status, body.ProviderReference, body.IdempotencyKey, body.ToWallet)
 	if handleAfterSalesError(w, err) {
 		return
 	}
@@ -102,6 +105,8 @@ func handleAfterSalesError(w http.ResponseWriter, err error) bool {
 		problem(w, http.StatusUnprocessableEntity, "invalid_return", "اطلاعات مرجوعی یا بازپرداخت معتبر نیست.")
 	case errors.Is(err, aftersales.ErrInvalidTransition):
 		problem(w, http.StatusConflict, "invalid_return_transition", "تغییر مرحله مرجوعی مجاز نیست.")
+	case errors.Is(err, stocktrace.ErrMismatch):
+		problem(w, 409, "stock_codes", "تعداد و شناسه واقعی کالای مرجوعی را بررسی کنید. کالای منقضی قابل برگشت به موجودی فروش نیست.")
 	case errors.Is(err, aftersales.ErrConflict):
 		problem(w, http.StatusConflict, "return_conflict", "درخواست با سفارش، تعداد قابل مرجوعی یا مانده قابل بازپرداخت سازگار نیست.")
 	default:

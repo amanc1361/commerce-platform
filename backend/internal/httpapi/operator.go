@@ -78,9 +78,9 @@ func (s *Server) bulkCatalog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) customerHistory(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(r.Context(), `SELECT o.number,o.created_at,o.status::text,o.total_rial,
+	rows, err := s.db.Query(r.Context(), `SELECT o.id::text,o.number,o.created_at,o.status::text,o.total_rial,
    (SELECT count(*) FROM returns t WHERE t.order_id=o.id) AS returns
-   FROM orders o WHERE o.user_id=$1 ORDER BY o.created_at DESC,o.id LIMIT 100`, strings.TrimSpace(chi.URLParam(r, "id")))
+   FROM orders o WHERE o.user_id=$1 AND o.number::text LIKE $2 ORDER BY o.created_at DESC,o.id LIMIT $3 OFFSET $4`, chi.URLParam(r, "id"), "%"+r.URL.Query().Get("q")+"%", intParam(r, "limit", 100, 1, 100), intParam(r, "offset", 0, 0, 100000000))
 	if err == nil {
 		items, e := pgx.CollectRows(rows, pgx.RowToMap)
 		if e == nil {

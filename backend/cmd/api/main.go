@@ -178,6 +178,9 @@ func main() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
 		for {
+			if _, err := db.Exec(workerContext, `SELECT retire_expired_stock()`); err != nil && workerContext.Err() == nil {
+				slog.Error("expired lot cleanup failed", "error", err)
+			}
 			if _, err := commerceService.ReleaseExpiredReservations(workerContext); err != nil && workerContext.Err() == nil {
 				slog.Error("reservation cleanup failed", "error", err)
 			}
