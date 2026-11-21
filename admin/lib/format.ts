@@ -1,6 +1,8 @@
 export const faNumber = new Intl.NumberFormat("fa-IR");
 export const faMoney = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
 
+export function formatRial(value:number){return `${faMoney.format(value)} ریال`}
+
 export function formatPrice(value: number | null | undefined) {
   return value == null || value <= 0
     ? "قیمت ثبت نشده"

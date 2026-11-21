@@ -6,6 +6,8 @@ import { Store } from "lucide-react";
 import { api } from "@/lib/api";
 import { createStorefrontClient, type StoreLink, type StoreProfile } from "@/lib/storefront-client";
 
+import {CustomerWallet} from "./customer-wallet";
+import {useAdminPermissions} from "./admin-shell";
 const storefront = createStorefrontClient(api);
 
 const profileFields = {
@@ -68,7 +70,7 @@ export function AdminStoreSettings() {
     }
   }
 
-  return <div className="content-workspace-single">
+  return <div className="content-workspace-single"><WalletSetting/>
     <div className="admin-section-title"><div><h2>تنظیمات فروشگاه</h2><p>شناسنامه عمومی، پیوندهای قالب و روش‌های ارسال را از یک فضای یکپارچه مدیریت کنید.</p></div><Store aria-hidden="true"/></div>
     <div className="store-settings-bar">
       <div role="group" aria-label="بخش تنظیمات فروشگاه">
@@ -162,3 +164,5 @@ function StoreLinksEditor({ title, links, onChange }: {
     </div>
   </fieldset>;
 }
+
+function WalletSetting(){return useAdminPermissions().includes("wallet.write")?<CustomerWallet settings/>:null}

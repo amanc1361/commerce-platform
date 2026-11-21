@@ -688,3 +688,11 @@ body{font-size:16px;line-height:1.8}
 .product-resources dl {display:grid;grid-template-columns:minmax(90px,auto) minmax(0,1fr);gap:12px 24px;}
 .product-resources dt {font-weight:650;}
 .product-resources dd {margin:0;white-space:pre-line;overflow-wrap:anywhere;}
+
+.product-detail .product-detail-image { align-self: start; width: 100%; min-width: 0; max-width: 100%; }
+.product-purchase-panel .variant-purchase { grid-column: 1/-1; min-width: 0; }
+.variant-purchase fieldset { min-inline-size: 0; }
+.variant-purchase fieldset label { grid-template-columns: auto minmax(0,1fr) auto; }
+.variant-purchase fieldset small { overflow-wrap: anywhere; }
+.variant-purchase > label:has(input[type=number]) { grid-template-columns: minmax(0,1fr); }
+.variant-purchase input[type=number] { width: 100%; min-width: 0; }

@@ -5,8 +5,10 @@ import { ArrowUpLeft, Boxes, ChevronLeft, ChevronRight, Package, Search, X } fro
 import { useAdminPermissions } from "./admin-shell";
 import { api } from "@/lib/api";
 
+import {StockReceipts} from "./stock-trace";
+import {BulkStock} from "./bulk-stock";
 type Inventory = {
-  variant_id: string; product_name: string; variant_title: string; sku: string;
+  tracking_mode:string; weighted:boolean; variant_id: string; product_name: string; variant_title: string; sku: string;
   on_hand: number; reserved: number; available: number;
 };
 type Movement = { id: number; delta: number; reason: string; created_at: string };
@@ -152,7 +154,9 @@ export function AdminInventory() {
           <span>رزرو<strong>{number.format(selected.reserved)}</strong></span>
           <span>قابل فروش<strong>{number.format(selected.available)}</strong></span>
         </div>
-        {canAdjust && <form key={selectedId} className="inventory-adjust" onSubmit={adjust}>
+        {!selected.weighted&&<StockReceipts key={"trace"+selected.variant_id} id={selected.variant_id} canWrite={canAdjust} refresh={()=>{setVersion(v=>v+1);setSelected(undefined)}}/>}
+        {canAdjust&&selected.tracking_mode==="none"&&<BulkStock key={selected.variant_id} id={selected.variant_id} changed={()=>{setVersion(v=>v+1);setSelected(undefined)}}/>}
+        {canAdjust && selected.tracking_mode==="none" && <form key={selectedId} className="inventory-adjust" onSubmit={adjust}>
           <h3>اصلاح موجودی</h3>
           <label>تغییر تعداد<input name="delta" type="number" step={1} placeholder="مثلاً ۵ یا ‎−۲" required disabled={busy}/></label>
           <label>دلیل اصلاح<input name="reason" placeholder="مثلاً ورود کالا" required disabled={busy}/></label>

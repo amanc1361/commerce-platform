@@ -19,7 +19,7 @@ export type StoreProfile = {
 export type StorefrontRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
 export type NewAddress = Omit<Address, "id">;
 export type PromotionInput = { code: string; shipping_method: string; address_id: string };
-export type OrderInput = { address_id: string; shipping_method: string; promotion_code?: string; note?: string };
+export type OrderInput = { wallet_rial?:number; address_id: string; shipping_method: string; promotion_code?: string; note?: string };
 export type AddCartItem = { product_id?: string; variant_id?: string; quantity: number };
 export type OTPChallenge = { expires_in: number; resend_after: number; development_code?: string };
 export type StorefrontSession = { guest_cart_merged?:boolean; access_token: string; token_type: string; expires_in: number };
