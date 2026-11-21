@@ -1,0 +1,51 @@
+"use client";
+
+import { FormEvent, useMemo, useState } from "react";
+import { api } from "@/lib/api";
+import {Check,Lightbulb,Search,Share2} from "lucide-react";
+
+export type AdminSEO = { title: string; description: string; canonical_url: string; robots: string; og_image_url: string };
+
+export function AdminProductSEO({ productId, productName, shortDescription, slug, seo, refresh }: { productId: string; productName: string; shortDescription:string; slug: string; seo: AdminSEO; refresh: () => Promise<void> }) {
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [title, setTitle] = useState(seo.title);
+  const [description, setDescription] = useState(seo.description);
+  const [shareImage,setShareImage] = useState(seo.og_image_url);
+  const score=useMemo(()=>[title.length>=30&&title.length<=65,description.length>=80&&description.length<=170,Boolean(slug),Boolean(shareImage.trim())].filter(Boolean).length,[title,description,slug,shareImage]);
+  const titleTone=title.length===0?"empty":title.length<30?"short":title.length<=65?"good":"long";
+  const descriptionTone=description.length===0?"empty":description.length<80?"short":description.length<=170?"good":"long";
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    setBusy(true);
+    try {
+      await api(`/admin/products/${productId}/seo`, { method: "PUT", body: JSON.stringify({
+        title: data.get("title"), description: data.get("description"), canonical_url: data.get("canonical_url"),
+        robots: data.get("robots"), og_image_url: data.get("og_image_url"),
+      }) });
+      await refresh(); setMessage("اطلاعات سئوی محصول ذخیره شد.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "ذخیره اطلاعات سئو انجام نشد."); }
+    finally { setBusy(false); }
+  }
+
+  return <section id="admin-product-seo" className="admin-subsection admin-seo-editor">
+    <div className="admin-section-title"><div><p>نمایش در گوگل و شبکه‌های اجتماعی</p><h3>بهینه‌سازی برای جستجو</h3><small>فقط دو فیلد اصلی را کامل کنید؛ تنظیمات فنی اختیاری‌اند.</small></div><span className="admin-seo-score" data-score={score}>{score.toLocaleString("fa-IR")} از ۴</span></div>
+    <div className="admin-seo-guide"><Lightbulb/><div><b>از کجا شروع کنم؟</b><p>عنوان را روشن و طبیعی بنویسید؛ توضیح باید مزیت اصلی محصول را در یک یا دو جمله بیان کند.</p></div><button type="button" onClick={()=>{setTitle(productName.slice(0,65));setDescription(shortDescription.slice(0,170))}}>استفاده از اطلاعات محصول</button></div>
+    <form onSubmit={save}>
+      <div className="admin-seo-workspace"><div className="admin-seo-fields"><label><span>عنوان نتیجه جستجو <b data-tone={titleTone}>{title.length.toLocaleString("fa-IR")} / ۶۵</b></span><small>نام محصول، مدل و مهم‌ترین تمایز را طبیعی بنویسید.</small><input name="title" maxLength={180} value={title} onChange={event => setTitle(event.target.value)} placeholder={productName} /></label><label><span>توضیح نتیجه جستجو <b data-tone={descriptionTone}>{description.length.toLocaleString("fa-IR")} / ۱۷۰</b></span><small>به کاربر بگویید این محصول چیست و چرا ارزش بررسی دارد.</small><textarea name="description" rows={4} maxLength={400} value={description} onChange={event => setDescription(event.target.value)} placeholder="مزیت اصلی، کاربرد و ویژگی متمایز محصول…" /></label><div className="admin-seo-checklist"><span data-ready={titleTone==="good"}><Check/> عنوان بین ۳۰ تا ۶۵ نویسه</span><span data-ready={descriptionTone==="good"}><Check/> توضیح بین ۸۰ تا ۱۷۰ نویسه</span><span data-ready={Boolean(slug)}><Check/> نشانی محصول معتبر</span></div></div><div className="admin-seo-preview-wrap"><div><Search/><span>پیش‌نمایش در جستجو</span></div><div className="admin-seo-preview" aria-label="پیش‌نمایش نتیجه جستجو"><small dir="ltr">/product/{slug}</small><strong>{title || productName}</strong><p>{description || shortDescription || "توضیح محصول در نتیجهٔ جستجو اینجا دیده می‌شود."}</p></div><small>ظاهر نهایی ممکن است توسط موتور جستجو کمی تغییر کند.</small></div></div>
+      <details className="admin-seo-technical"><summary><Share2/> اشتراک‌گذاری و تنظیمات فنی <small>اختیاری</small></summary><div className="admin-seo-advanced">
+        <label>نشانی canonical<small>فقط وقتی همین محتوا در نشانی دیگری هم وجود دارد.</small><input name="canonical_url" dir="ltr" defaultValue={seo.canonical_url} placeholder="خالی بگذارید تا خودکار تنظیم شود" /></label>
+        <label>نمایه‌سازی محصول<select name="robots" defaultValue={seo.robots || ""}>
+          <option value="">پیش‌فرض فروشگاه</option><option value="index,follow">اجازهٔ نمایش در جست‌وجو</option>
+          <option value="noindex,follow">حذف از نتایج جست‌وجو و نقشهٔ سایت</option>
+          {seo.robots && !["index,follow","noindex,follow"].includes(seo.robots) && <option value={seo.robots}>{seo.robots}</option>}
+        </select></label>
+        <label>تصویر اشتراک‌گذاری<small>تصویری که هنگام ارسال لینک در پیام‌رسان دیده می‌شود.</small><input name="og_image_url" dir="ltr" value={shareImage} onChange={event=>setShareImage(event.target.value)} placeholder="در صورت خالی بودن، تصویر اصلی محصول" /></label>
+      </div></details>
+      <div className="admin-seo-submit"><span>{score===4?"سئوی این محصول آماده است.":"موارد پیشنهادی را کامل کنید؛ ذخیره در هر مرحله ممکن است."}</span><button disabled={busy}>{busy ? "در حال ذخیره…" : "ذخیره تنظیمات سئو"}</button></div>
+    </form>
+    <p role="status" aria-live="polite">{message}</p>
+  </section>;
+}

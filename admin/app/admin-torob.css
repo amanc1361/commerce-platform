@@ -1,0 +1,168 @@
+.integration-card-wide {
+  grid-column: 1 / -1;
+}
+
+.integration-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.integration-fields-grid > label {
+  display: grid;
+  gap: 6px;
+  color: var(--palette-brown-dark);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.integration-fields-grid small {
+  color: var(--palette-olive-earth);
+  font-size: 8px;
+  font-weight: 500;
+}
+
+.integration-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.integration-options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px;
+  border: 1px solid var(--theme-border);
+  border-radius: 10px;
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.integration-options input {
+  width: 16px;
+  min-height: 16px;
+  accent-color: var(--palette-olive-earth);
+}
+
+.integration-fields-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.basalam-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.basalam-metrics span {
+  display: grid;
+  gap: 5px;
+  padding: 13px 14px;
+  border: 1px solid var(--theme-border);
+  border-radius: 12px;
+  background: var(--admin-surface-soft, #f6f8fa);
+}
+
+.basalam-metrics small { color: var(--admin-text-muted, #526172); font-size: 10px; }
+.basalam-metrics b { font-size: 18px; }
+.basalam-metrics span[data-warning="true"] { border-color: #e7b9b9; color: #9f2626; }
+
+.basalam-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.basalam-actions button {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--admin-accent, #08786e);
+  color: #fff;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.basalam-actions button.secondary {
+  border: 1px solid var(--theme-border);
+  background: #fff;
+  color: var(--admin-text, #17212d);
+}
+
+.basalam-actions button:disabled { cursor: not-allowed; opacity: .5; }
+.basalam-actions svg { width: 15px; height: 15px; }
+
+.basalam-workspace { display: grid; gap: 14px; }
+.basalam-workspace > header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 20px; border: 1px solid var(--theme-border); border-radius: 16px; background: #fff; }
+.basalam-workspace > header span { color: var(--admin-accent, #08786e); font-size: 10px; font-weight: 850; }
+.basalam-workspace > header h3 { margin: 4px 0; font-size: 18px; }
+.basalam-workspace > header p { margin: 0; color: var(--admin-text-muted, #526172); font-size: 10px; }
+.basalam-workspace button { font: inherit; cursor: pointer; }
+.basalam-workspace > header button,.basalam-panel-title button { display: inline-flex; min-height: 38px; align-items: center; gap: 6px; padding: 0 12px; border: 1px solid var(--theme-border); border-radius: 9px; background: #fff; color: var(--admin-text, #17212d); font-size: 10px; font-weight: 800; }
+.basalam-workspace button:disabled { cursor: not-allowed; opacity: .5; }
+.basalam-workspace button svg { width: 15px; height: 15px; }
+.basalam-workspace-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, .75fr); gap: 14px; }
+.basalam-side-panels { display: grid; align-content: start; gap: 14px; }
+.basalam-panel { min-width: 0; overflow: hidden; border: 1px solid var(--theme-border); border-radius: 16px; background: #fff; }
+.basalam-panel-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px 16px; border-bottom: 1px solid var(--theme-border); }
+.basalam-panel-title > div { display: flex; align-items: center; gap: 9px; }
+.basalam-panel-title svg { width: 19px; color: var(--admin-accent, #08786e); }
+.basalam-panel-title span { display: grid; gap: 2px; }
+.basalam-panel-title b { font-size: 12px; }
+.basalam-panel-title small { color: var(--admin-text-muted, #526172); font-size: 8px; }
+.basalam-panel-title > input { width: min(240px, 42%); min-height: 38px; padding: 0 10px; border: 1px solid var(--theme-border); border-radius: 9px; font: inherit; font-size: 10px; }
+.basalam-mapping-list { display: grid; max-height: 560px; overflow: auto; }
+.basalam-mapping-list form { display: grid; grid-template-columns: minmax(130px, 1fr) repeat(3, minmax(90px, .55fr)) auto; align-items: end; gap: 8px; padding: 11px 14px; border-bottom: 1px solid var(--theme-border); }
+.basalam-mapping-list form:last-child { border: 0; }
+.basalam-mapping-list strong { align-self: center; font-size: 10px; }
+.basalam-mapping-list label { display: grid; gap: 4px; color: var(--admin-text-muted, #526172); font-size: 8px; }
+.basalam-mapping-list input { width: 100%; min-height: 36px; padding: 0 8px; border: 1px solid var(--theme-border); border-radius: 8px; font: inherit; font-size: 10px; }
+.basalam-mapping-list button { min-height: 36px; padding: 0 11px; border: 0; border-radius: 8px; background: var(--admin-accent, #08786e); color: #fff; font-size: 9px; font-weight: 800; }
+.basalam-job-list,.basalam-parcel-list { display: grid; max-height: 260px; overflow: auto; }
+.basalam-job-list > p,.basalam-parcel-list > p { margin: 0; padding: 28px 16px; color: var(--admin-text-muted, #526172); font-size: 10px; text-align: center; }
+.basalam-job-list > div,.basalam-parcel-list > div { display: grid; gap: 7px; padding: 11px 14px; border-bottom: 1px solid var(--theme-border); }
+.basalam-job-list > div:last-child,.basalam-parcel-list > div:last-child { border: 0; }
+.basalam-job-list span,.basalam-parcel-list span { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.basalam-job-list b,.basalam-parcel-list b { font-size: 10px; }
+.basalam-job-list small,.basalam-parcel-list small { color: var(--admin-text-muted, #526172); font-size: 8px; }
+.basalam-job-list p { margin: 0; color: #9f2626; font-size: 8px; line-height: 1.7; }
+.basalam-job-list button { justify-self: start; min-height: 32px; padding: 0 10px; border: 1px solid #e7b9b9; border-radius: 8px; background: #fff; color: #9f2626; font-size: 8px; font-weight: 800; }
+.basalam-job-list > div[data-error="true"] { background: #fff9f9; }
+.basalam-parcel-actions { display: grid; gap: 7px; padding-top: 3px; }
+.basalam-parcel-actions > button,.basalam-parcel-actions form button { min-height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--admin-accent, #08786e); color: #fff; font-size: 9px; font-weight: 800; }
+.basalam-parcel-actions > button { background: var(--admin-surface-soft, #e6f5f2); color: var(--admin-accent, #08786e); }
+.basalam-parcel-actions form { display: grid; grid-template-columns: minmax(90px,.8fr) minmax(110px,1fr) auto; gap: 6px; }
+.basalam-parcel-actions select,.basalam-parcel-actions input { min-width: 0; min-height: 34px; padding: 0 8px; border: 1px solid var(--theme-border); border-radius: 8px; background: #fff; font: inherit; font-size: 9px; }
+.basalam-attribute-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); max-height: 430px; overflow: auto; }
+.basalam-attribute-list > p { grid-column: 1/-1; margin: 0; padding: 28px; color: var(--admin-text-muted,#526172); text-align: center; }
+.basalam-attribute-list form { display: grid; grid-template-columns: minmax(120px,.8fr) repeat(2,minmax(120px,1fr)) auto; align-items: end; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--theme-border); }
+.basalam-attribute-list form:nth-child(odd) { border-left: 1px solid var(--theme-border); }
+.basalam-attribute-list strong { display: grid; gap: 3px; align-self: center; font-size: 10px; }
+.basalam-attribute-list strong small { color: var(--admin-text-muted,#526172); font-size: 8px; font-weight: 500; }
+.basalam-attribute-list label { display: grid; gap: 4px; color: var(--admin-text-muted,#526172); font-size: 8px; }
+.basalam-attribute-list input { min-width: 0; min-height: 36px; padding: 0 8px; border: 1px solid var(--theme-border); border-radius: 8px; font: inherit; font-size: 9px; }
+.basalam-attribute-list button { min-height: 36px; padding: 0 11px; border: 0; border-radius: 8px; background: var(--admin-accent,#08786e); color: #fff; font-size: 9px; font-weight: 800; }
+
+@media (max-width: 760px) {
+  .integration-fields-grid,
+  .integration-options,
+  .basalam-metrics {
+    grid-template-columns: 1fr;
+  }
+  .basalam-workspace > header,.basalam-panel-title { align-items: stretch; flex-direction: column; }
+  .basalam-workspace-grid { grid-template-columns: 1fr; }
+  .basalam-panel-title > input { width: 100%; }
+  .basalam-mapping-list form { grid-template-columns: 1fr 1fr; }
+  .basalam-mapping-list strong { grid-column: 1 / -1; }
+  .basalam-mapping-list button { align-self: end; }
+  .basalam-parcel-actions form { grid-template-columns: 1fr; }
+  .basalam-attribute-list { grid-template-columns: 1fr; }
+  .basalam-attribute-list form { grid-template-columns: 1fr; border-left: 0!important; }
+}

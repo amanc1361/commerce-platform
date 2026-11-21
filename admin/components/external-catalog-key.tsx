@@ -1,0 +1,47 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { Link2 } from "lucide-react";
+import { api } from "@/lib/api";
+import { useAdminPermissions } from "./admin-shell";
+
+export function ExternalCatalogKey() {
+  const editable = useAdminPermissions().includes("settings.write");
+  const [provider, setProvider] = useState("torob");
+  const [sku, setSku] = useState("");
+  const [key, setKey] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const saving = loaded && editable;
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await api<{external_id: string}>(`/admin/settings/external-keys/${provider}?sku=${encodeURIComponent(sku.trim())}`,
+        saving ? {method:"PUT", body:JSON.stringify({external_id:key})} : {});
+      setKey(result.external_id);
+      setLoaded(true);
+      setMessage(saving ? "تطبیق شناسه به‌روز شد." : result.external_id ? "شناسه ثبت‌شده بازیابی شد." : "برای این تنوع شناسه‌ای ثبت نشده است.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "دریافت یا ذخیره شناسه انجام نشد.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <form className="integration-card operator-mapping" onSubmit={submit}>
+    <header><span><Link2 aria-hidden="true"/></span><div><p>کاتالوگ فروشگاه</p><h3>تطبیق شناسه با سامانه‌های بیرونی</h3></div></header>
+    <fieldset disabled={busy}>
+      <label>سامانه<select value={provider} onChange={e=>{setProvider(e.target.value);setLoaded(false);setMessage("");}}>
+        <option value="torob">ترب</option><option value="basalam">باسلام</option><option value="almaz">الماز</option><option value="accounting">حسابداری</option>
+      </select></label>
+      <label>شناسه تنوع فروشگاه<input required dir="ltr" value={sku} onChange={e=>{setSku(e.target.value);setLoaded(false);setMessage("");}} placeholder="SKU"/></label>
+      {loaded && <label>شناسه در سامانه بیرونی{provider==="basalam"&&<small>برای تنوع: product_id:variation_id و برای محصول ساده: product_id</small>}<input readOnly={!editable} dir="ltr" maxLength={200} value={key} onChange={e=>setKey(e.target.value)}/></label>}
+    </fieldset>
+    <footer><p role="status">{message || (loaded && editable ? "برای حذف تطبیق، شناسه بیرونی را خالی و ذخیره کنید." : "تنوع کالا را با SKU پیدا کنید.")}</p><button disabled={busy}>{busy ? "در حال انجام…" : loaded && editable ? "ذخیره تطبیق" : "یافتن شناسه"}</button></footer>
+  </form>;
+}

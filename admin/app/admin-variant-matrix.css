@@ -1,0 +1,14 @@
+.variant-matrix { min-inline-size: 0; }
+.variant-matrix summary { cursor: pointer; font-weight: 700; }
+.variant-matrix > fieldset { display: grid; min-inline-size: 0; gap: 12px; margin: 16px 0 0; padding: 0; border: 0; }
+.variant-matrix fieldset fieldset { display: flex; flex-wrap: wrap; gap: 12px; border: 1px solid var(--theme-border); border-radius: 12px; }
+.variant-matrix fieldset fieldset label { display: inline-flex; align-items: center; gap: 6px; }
+.variant-matrix input[type="checkbox"] { width: 16px; min-height: 16px; }
+.variant-matrix .matrix-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.variant-matrix .matrix-toolbar label { display: grid; gap: 4px; }
+.variant-matrix .matrix-scroll { max-height: 28rem; overflow: auto; }
+.variant-matrix table { width: 100%; border-collapse: collapse; text-align: start; }
+.variant-matrix td,.variant-matrix th { padding: 8px; border-bottom: 1px solid var(--theme-border); }
+.variant-matrix td input:not([type="checkbox"]) { min-inline-size: 7rem; width: 100%; }
+.variant-matrix small { display: block; font-weight: normal; }
+.variant-matrix button { justify-self: start; }
