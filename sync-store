@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $# == 1 ]] || { echo 'Usage: ./sync-store SHOP_REPO' >&2; exit 2; }
+template="$(cd "$(dirname "$0")/deploy/template" && pwd)"
+cd "$1"
+git rev-parse --show-toplevel >/dev/null
+[[ -f store.env && -f .platform-template.sha256 ]]
+sha256sum --check --status .platform-template.sha256 || { echo 'Deployment template has local edits. Merge those changes before syncing.' >&2; exit 1; }
+for file in store compose.yaml Caddyfile .gitignore; do cp -p "$template/$file" "$file"; done
+sha256sum store compose.yaml Caddyfile .gitignore > .platform-template.sha256
+git diff --stat

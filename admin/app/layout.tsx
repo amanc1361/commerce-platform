@@ -16,23 +16,11 @@ import "./olive-theme.css";
 import "./palette-roles.css";
 import "./admin-workspace.css";
 
-const defaultMetadata: Metadata = {
-  metadataBase: new URL(process.env.PUBLIC_URL || process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),
-  title: { default: "دایسون‌کالا | فروشگاه تخصصی لوازم خانگی", template: "%s | دایسون‌کالا" },
-  description: "تجربه‌ای مطمئن و حرفه‌ای برای انتخاب و خرید لوازم خانگی در ایران.",
-  openGraph: { locale: "fa_IR", type: "website", siteName: "دایسون‌کالا" },
-};
-
 export async function generateMetadata(): Promise<Metadata> {
   const profile = await getStoreProfile();
-  if (!profile?.name) return defaultMetadata;
-  return {
-    ...defaultMetadata,
-    title: { default: profile.seo_title || profile.name, template: `%s | ${profile.name}` },
-    description: profile.seo_description || defaultMetadata.description,
-    openGraph: { locale: "fa_IR", type: "website", siteName: profile.name },
-    ...(profile.favicon_url && { icons: { icon: profile.favicon_url } }),
-  };
+  const store = profile?.name || process.env.STORE_DISPLAY_NAME || "مدیریت فروشگاه";
+  return { title: { default: store, template: `%s | ${store}` }, robots: {index:false, follow:false},
+    ...(profile?.favicon_url && {icons:{icon:profile.favicon_url}}) };
 }
 
 export const viewport: Viewport = { colorScheme: "light" };

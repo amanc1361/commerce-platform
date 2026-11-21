@@ -166,7 +166,7 @@ input[type=checkbox]:checked{accent-color:var(--palette-olive-medium)}.available
 }
 
 body{background:linear-gradient(145deg,var(--palette-cream-warm) 0%,var(--palette-cream-light) 47%,var(--palette-cream-warm) 100%);color:var(--palette-brown-dark)}
-.gallery-room{background-image:url('/assets/gallery-warm.webp')}
+.gallery-room{background-image:none}
 .announcement{background:var(--palette-cream-light);color:var(--palette-brown-dark);border-color:var(--theme-border)}
 .site-header{background:rgb(from var(--palette-olive-dark) r g b / 0.98);color:var(--palette-cream-light);border-color:rgb(from var(--palette-cream-light) r g b / 0.28);box-shadow:0 10px 30px rgb(from var(--palette-brown-dark) r g b / 0.22)}
 .site-header .brand,.site-header .desktop-nav,.site-header .header-actions{color:var(--palette-cream-light)}

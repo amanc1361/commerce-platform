@@ -280,7 +280,7 @@ body{background:radial-gradient(circle at 8% 8%,rgb(from var(--palette-cream-lig
 .hero{background:radial-gradient(circle at 76% 18%,rgb(from var(--palette-cream-warm) r g b / 0.3),var(--palette-transparent) 30%),radial-gradient(circle at 16% 74%,rgb(from var(--palette-olive-earth) r g b / 0.3),var(--palette-transparent) 36%),linear-gradient(145deg,var(--palette-brown-dark) 0%,var(--palette-olive-earth) 52%,var(--palette-cream-light) 100%)}
 .hero .intro .eyebrow,.hero .intro-lead{color:var(--palette-cream-light)}.hero .intro h1 em{color:var(--palette-cream-warm)}
 .hero .gallery{border-color:rgb(from var(--palette-cream-light) r g b / 0.76);background:rgb(from var(--palette-brown-dark) r g b / 0.2);box-shadow:0 35px 75px rgb(from var(--palette-brown-dark) r g b / 0.32),inset 0 1px rgb(from var(--palette-cream-light) r g b / 0.45)}
-.hero .gallery-room{background-color:var(--palette-brown-dark);background-image:url('/assets/gallery-warm.webp');box-shadow:inset 0 0 0 1px rgb(from var(--palette-cream-light) r g b / 0.2)}
+.hero .gallery-room{background-color:var(--palette-brown-dark);background-image:none;box-shadow:inset 0 0 0 1px rgb(from var(--palette-cream-light) r g b / 0.2)}
 .hero .gallery-room:before{background:linear-gradient(180deg,rgb(from var(--palette-brown-dark) r g b / 0.48),var(--palette-transparent) 25%,var(--palette-transparent) 66%,rgb(from var(--palette-brown-dark) r g b / 0.58)),radial-gradient(ellipse at 50% 54%,var(--palette-transparent) 37%,rgb(from var(--palette-brown-dark) r g b / 0.48) 100%)}
 .hero .gallery-room:after{background:linear-gradient(180deg,rgb(from var(--palette-brown-dark) r g b / 0.2),var(--palette-transparent) 38%,rgb(from var(--palette-brown-dark) r g b / 0.5))}
 .hero .room-label{background:rgb(from var(--palette-brown-dark) r g b / 0.76);border-color:rgb(from var(--palette-cream-light) r g b / 0.28)}
@@ -301,11 +301,11 @@ body{background:radial-gradient(circle at 8% 8%,rgb(from var(--palette-cream-lig
 .content-masthead,.directory-hero{background:linear-gradient(125deg,var(--palette-brown-dark),var(--palette-olive-earth));color:var(--palette-cream-light)}.content-masthead .content-lead,.directory-hero>div>p:last-child{color:var(--palette-cream-light)}
 
 /* The supplied neutral interior anchors all large editorial mastheads. */
-.hero{background-image:linear-gradient(90deg,rgb(from var(--palette-brown-dark) r g b / 0.36),rgb(from var(--palette-brown-dark) r g b / 0.7)),url('/assets/home-masthead-warm.webp');background-size:cover;background-position:center top}
+.hero{background-image:linear-gradient(90deg,rgb(from var(--palette-brown-dark) r g b / 0.36),rgb(from var(--palette-brown-dark) r g b / 0.7)),none;background-size:cover;background-position:center top}
 .hero:before,.hero:after{display:none}
-.shop-masthead{background-image:linear-gradient(90deg,rgb(from var(--palette-brown-dark) r g b / 0.2) 0%,rgb(from var(--palette-brown-dark) r g b / 0.58) 54%,rgb(from var(--palette-brown-dark) r g b / 0.9) 100%),url('/assets/home-masthead-warm.webp');background-size:cover;background-position:left center}
+.shop-masthead{background-image:linear-gradient(90deg,rgb(from var(--palette-brown-dark) r g b / 0.2) 0%,rgb(from var(--palette-brown-dark) r g b / 0.58) 54%,rgb(from var(--palette-brown-dark) r g b / 0.9) 100%),none;background-size:cover;background-position:left center}
 .shop-masthead:after{display:none}
-.content-masthead,.directory-hero{background-image:linear-gradient(90deg,rgb(from var(--palette-brown-dark) r g b / 0.18) 0%,rgb(from var(--palette-brown-dark) r g b / 0.66) 58%,rgb(from var(--palette-brown-dark) r g b / 0.9) 100%),url('/assets/home-masthead-warm.webp');background-size:cover;background-position:left center}
+.content-masthead,.directory-hero{background-image:linear-gradient(90deg,rgb(from var(--palette-brown-dark) r g b / 0.18) 0%,rgb(from var(--palette-brown-dark) r g b / 0.66) 58%,rgb(from var(--palette-brown-dark) r g b / 0.9) 100%),none;background-size:cover;background-position:left center}
 
 /* Keep the gallery's cool slate outer canvas. */
 .hero{background:radial-gradient(circle at 72% 20%,rgb(from var(--palette-cream-warm) r g b / 0.48),var(--palette-transparent) 32%),radial-gradient(circle at 18% 74%,rgb(from var(--palette-olive-earth) r g b / 0.34),var(--palette-transparent) 35%),linear-gradient(145deg,var(--palette-brown-dark) 0%,var(--palette-olive-earth) 52%,var(--palette-cream-light) 100%)}

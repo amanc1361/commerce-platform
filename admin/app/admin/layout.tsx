@@ -26,12 +26,12 @@ async function storeName() {
   } catch {
     // An unavailable profile should not prevent access to the admin tools.
   }
-  return process.env.STORE_DISPLAY_NAME?.trim() || "دایسون‌کالا";
+  return process.env.STORE_DISPLAY_NAME?.trim() || "مدیریت فروشگاه";
 }
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   return <AdminShell
     storeName={await storeName()}
-    storefrontHref={process.env.ADMIN_STOREFRONT_URL || (process.env.FRONTEND_MODE === "admin" ? undefined : "/")}
+    storefrontHref={process.env.ADMIN_STOREFRONT_URL}
   >{children}</AdminShell>;
 }

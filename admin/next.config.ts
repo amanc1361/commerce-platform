@@ -34,18 +34,6 @@ const nextConfig: NextConfig = {
       },
     ];
   },
-  async rewrites() {
-    const internalAPI = (process.env.INTERNAL_API_URL || "http://localhost:8080/api/v1").replace(/\/$/, "");
-    const internalOrigin = internalAPI.replace(/\/api\/v1$/, "");
-    return [
-      { source: "/api/v1/:path*", destination: `${internalAPI}/:path*` },
-      { source: "/media/:path*", destination: `${internalOrigin}/media/:path*` },
-      { source: "/فروشگاه", destination: "/shop" },
-      { source: "/حساب", destination: "/account" },
-      { source: "/محصول/:slug", destination: "/product/:slug" },
-      { source: "/دسته/:slug", destination: "/category/:slug" },
-    ];
-  },
   poweredByHeader: false,
 };
 

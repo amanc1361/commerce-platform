@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+cd "$(dirname "$0")"
+umask 077
+mkdir -p .store backups
+exec 9>.store/install.lock
+flock 9
+fail(){ echo "$*" >&2; exit 1; }
+usage(){ fail 'usage: ./store pin ghcr.io/OWNER/PACKAGE vX.Y.Z STOREFRONT_IMAGE | init | sms | install | upgrade | check | backup | admin PHONE | rollback'; }
+cfg(){ sed -n "s/^$1=//p" "$2"; }
+valid_image(){ [[ $1 =~ ^[a-zA-Z0-9./_:-]+@sha256:[0-9a-f]{64}$ ]]; }
+resolve(){
+  local image=$1 repo digest
+  if valid_image "$image"; then printf '%s\n' "$image"; return; fi
+  [[ $image == *:* && $image != *'@'* && $image != -* ]] || fail "Use a tagged image or digest: $image"
+  docker pull "$image" >&2
+  repo=${image%:*}
+  digest=$(docker image inspect "$image" --format '{{range .RepoDigests}}{{println .}}{{end}}' | awk -F@ -v repo="$repo" '$1==repo {print;exit}')
+  valid_image "$digest" || fail "Could not resolve $image; use its full registry path and digest."
+  printf '%s\n' "$digest"
+}
+init(){
+  if [[ -f .env.db || -f .env.backend ]]; then
+    [[ -s .env.db && -s .env.backend ]] || fail 'Incomplete secret files; restore the missing file from backup.'
+    return
+  fi
+  if [[ -f .store/active || -f .store/started ]]; then fail 'Restore the original secrets before continuing.'; fi
+  local pw redis
+  pw=$(openssl rand -hex 32); redis=$(openssl rand -hex 32)
+  printf 'POSTGRES_USER=commerce\nPOSTGRES_DB=commerce\nPOSTGRES_PASSWORD=%s\nREDIS_PASSWORD=%s\nDATABASE_URL=postgres://commerce:%s@postgres:5432/commerce?sslmode=disable\nREDIS_URL=redis://:%s@redis:6379/0\n' "$pw" "$redis" "$pw" "$redis" > .store/db.tmp
+  printf 'JWT_ACCESS_SECRET=%s\nJWT_REFRESH_SECRET=%s\nSETTINGS_ENCRYPTION_KEY=%s\nSMS_PROVIDER=console\nPAYMENT_PROVIDER=disabled\n' "$(openssl rand -hex 40)" "$(openssl rand -hex 40)" "$(openssl rand -hex 32)" > .store/backend.tmp
+  mv .store/db.tmp .env.db; mv .store/backend.tmp .env.backend
+}
+lock=store.lock.env
+compose(){ docker compose --env-file store.env --env-file .env.db --env-file "$lock" -f compose.yaml "$@"; }
+validate(){
+  [[ -s $lock && -s .env.db && -s .env.backend ]] || fail 'Run pin and init first.'
+  local k
+  for k in BACKEND_IMAGE ADMIN_IMAGE STOREFRONT_IMAGE; do valid_image "$(cfg "$k" "$lock")" || fail "Invalid digest in $lock: $k"; done
+  compose config -q
+}
+check(){
+  local shop admin
+  shop=$(cfg SHOP_DOMAIN store.env); admin=$(cfg ADMIN_DOMAIN store.env)
+  for url in "https://$shop/" "https://$shop/api/v1/store-profile" "https://$admin/admin-login" "https://$admin/api/v1/store-profile"; do
+    curl --location --max-redirs 4 --fail --silent --show-error --output /dev/null --connect-timeout 5 --max-time 12 --retry 5 --retry-all-errors "$url" || return 1
+  done
+}
+backup(){
+  local out
+  out=$(mktemp "backups/db-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX.partial")
+  compose exec -T postgres sh -ec 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' >"$out" || return 1
+  compose exec -T postgres pg_restore -l <"$out" >/dev/null || return 1
+  mv "$out" "${out%.partial}.dump"
+}
+activate(){
+  compose up -d --no-deps --wait --wait-timeout 180 backend admin storefront caddy || return 1
+  compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile || return 1
+  check
+}
+record(){ cp "$1" ".store/$2.tmp" && mv ".store/$2.tmp" ".store/$2"; }
+case "${1:-}" in
+pin)
+  [[ $# == 4 && $2 =~ ^ghcr\.io/[a-z0-9._/-]+$ && $3 =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || usage
+  backend=$(resolve "$2-backend:$3"); admin=$(resolve "$2-admin:$3"); front=$(resolve "$4")
+  printf 'BACKEND_IMAGE=%s\nADMIN_IMAGE=%s\nSTOREFRONT_IMAGE=%s\n' "$backend" "$admin" "$front" >.store/lock.tmp
+  mv .store/lock.tmp store.lock.env;;
+init) init;;
+sms)
+  init
+  read -rsp 'Kavenegar API key: ' sms_key; printf '\n'
+  read -rp 'Verification template: ' sms_template
+  [[ $sms_key =~ ^[a-zA-Z0-9_-]+$ && $sms_template =~ ^[a-zA-Z0-9_-]+$ ]] || fail 'Invalid provider key or template.'
+  awk '!/^(SMS_PROVIDER|KAVENEGAR_API_KEY|KAVENEGAR_TEMPLATE)=/' .env.backend > .store/backend.tmp
+  printf 'SMS_PROVIDER=kavenegar\nKAVENEGAR_API_KEY=%s\nKAVENEGAR_TEMPLATE=%s\n' "$sms_key" "$sms_template" >> .store/backend.tmp
+  mv .store/backend.tmp .env.backend;;
+install|upgrade)
+  if [[ $1 == upgrade && ! -s .store/active ]]; then fail 'No verified installation. Use install.'; fi
+  init; validate
+  project=$(cfg STORE_PROJECT_NAME store.env)
+  if [[ -s .store/started && $(cat .store/started) != "$project" ]]; then fail 'Compose project name changed; restore store.env.'; fi
+  printf '%s\n' "$project" > .store/started
+  compose pull backend admin storefront
+  if [[ ! -s .store/active ]]; then compose pull postgres redis caddy; fi
+  compose up -d --no-recreate --wait --wait-timeout 180 postgres redis
+  if [[ ! -s .store/active || $(cfg BACKEND_IMAGE .store/active) != "$(cfg BACKEND_IMAGE "$lock")" ]]; then
+    backup; compose run --rm --no-deps migrate
+  fi
+  if ! activate; then
+    if [[ -s .store/active ]]; then lock=.store/active; activate || fail 'Recovery failed; inspect compose logs.'; fi
+    fail 'Candidate failed verification.'
+  fi
+  if [[ -s .store/active ]] && ! cmp -s "$lock" .store/active; then record .store/active previous; fi
+  record "$lock" active;;
+rollback)
+  lock=.store/previous; validate
+  if ! activate; then
+    lock=.store/active
+    activate || fail 'Recovery failed; inspect compose logs.'
+    fail 'Rollback candidate failed verification.'
+  fi
+  cp "$lock" .store/recovered; record .store/active previous; record .store/recovered active
+  cp .store/recovered store.lock.env;;
+backup|check|admin)
+  lock=.store/active; validate
+  case "$1" in backup) backup;; check) check;; admin) [[ $# == 2 ]] || usage; compose exec -T backend /app/bootstrap-admin --phone "$2";; esac;;
+*) usage;;
+esac

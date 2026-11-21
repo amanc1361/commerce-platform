@@ -12,6 +12,7 @@ func setValidEnvironment(t *testing.T) {
 	t.Setenv("REDIS_URL", "redis://redis:6379/0")
 	t.Setenv("JWT_ACCESS_SECRET", strings.Repeat("a", 32))
 	t.Setenv("JWT_REFRESH_SECRET", strings.Repeat("b", 32))
+	t.Setenv("SETTINGS_ENCRYPTION_KEY", strings.Repeat("c", 32))
 	t.Setenv("SMS_PROVIDER", "console")
 	t.Setenv("PAYMENT_PROVIDER", "disabled")
 }
@@ -38,7 +39,8 @@ func TestLoadRejectsSharedJWTSecret(t *testing.T) {
 func TestLoadRejectsUnsafeProductionConfiguration(t *testing.T) {
 	setValidEnvironment(t)
 	t.Setenv("APP_ENV", "production")
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "SMS_PROVIDER=kavenegar") {
+	t.Setenv("SETTINGS_ENCRYPTION_KEY", "")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "SETTINGS_ENCRYPTION_KEY") {
 		t.Fatalf("Load() error = %v", err)
 	}
 }
