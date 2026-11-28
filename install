@@ -2,8 +2,9 @@
 # Standalone server installer. Prompts use /dev/tty, so curl | sudo bash works.
 set -Eeuo pipefail
 umask 077
-INSTALLER_SOURCE_REF=v1.0.2
-release=v1.0.2
+# Installer tooling and application images have independent pinned revisions.
+INSTALLER_SOURCE_REF=3d451430c5936bc2c67b8e98b78c27fc2681b60a
+release=v1.0.1
 core_package=ghcr.io/amanc1361/commerce-platform
 shop='' admin='' email='' name='' directory='' image='' username='owner-admin'
 theme=auto source_dir='' non_interactive=false install_docker=false plan_only=false
@@ -24,7 +25,7 @@ Usage: sudo bash install [options]
   --admin-user USERNAME         First administrator (default: owner-admin)
   --storefront-image IMAGE      Ready tagged image/digest; default reference theme
   --theme auto|reference|classic Auto discovers a compatible custom theme
-  --release vX.Y.Z              Core image release (default: v1.0.2)
+  --release vX.Y.Z              Core image release (default: v1.0.1)
   --non-interactive             Require flags instead of prompts
   --install-docker              Allow Docker installation on a fresh Ubuntu host
   --plan                        Show configuration only; do not install

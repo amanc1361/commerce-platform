@@ -3,10 +3,12 @@
 روی سرور تازه Ubuntu 22.04، 24.04 یا 26.04 با معماری AMD64 اجرا کنید. رکوردهای DNS دو دامنه فروشگاه و پنل باید به همین سرور اشاره کنند و پورت‌های ۸۰ و ۴۴۳ آزاد باشند. برای نصب از ایمیج‌های منتشرشده استفاده می‌شود؛ سرور به Node.js یا Go نیاز ندارد.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/v1.0.2/install -o commerce-install.sh && sudo bash commerce-install.sh
+curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/main/install -o commerce-install.sh && sudo bash commerce-install.sh
 ```
 
 نصب‌کننده دامنه فروشگاه، دامنه جداگانه پنل، ایمیل SSL و نام فروشگاه را می‌پرسد. اگر Docker نصب نباشد، برای نصب آن روی سرور تازه سؤال می‌کند. ورودی‌ها از ترمینال خوانده می‌شوند تا اجرای curl و Bash به هم تداخل نداشته باشد. اگر با root وارد سرور شده‌اید، `sudo` لازم نیست.
+
+نسخه پیش‌فرض سرویس‌ها `v1.0.1` است و از ایمیج‌های قبلاً منتشرشده استفاده می‌کند. ابزارهای نصب از commit ثابت `3d451430c5936bc2c67b8e98b78c27fc2681b60a` دریافت می‌شوند؛ تغییر شاخه main نسخه ابزارها یا سرویس‌های این نصب‌کننده را خودکار عوض نمی‌کند. برای این اصلاح تست یا بیلد تازه اجرا نشده است.
 
 این فرمان ابزارهای لازم، Docker در صورت نیاز، PostgreSQL، Redis، بک‌اند، پنل، فروشگاه و Caddy را آماده می‌کند؛ نسخه دقیق ایمیج‌ها را قفل می‌کند؛ migrationها را اجرا می‌کند؛ مدیر نام‌کاربری‌دار با رمز تصادفی می‌سازد؛ نام فروشگاه و صفحات پیش‌فرض را منتشر و HTTPS سایت و پنل را بررسی می‌کند. نصب در `/opt/commerce/SHOP_DOMAIN` قرار می‌گیرد و یک مخزن Git محلی از فایل‌های عمومی استقرار می‌سازد. مخزن راه‌دور مشتری به‌صورت خودکار ایجاد نمی‌شود.
 
@@ -17,7 +19,7 @@ curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/v1.0.2/
 فایل نصب را ابتدا دریافت کنید و سپس در یک خط با مشخصات واقعی اجرا کنید:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/v1.0.2/install -o commerce-install.sh && sudo bash commerce-install.sh --non-interactive --install-docker --shop shop.example.com --admin admin.example.com --email owner@example.com --name 'فروشگاه من'
+curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/main/install -o commerce-install.sh && sudo bash commerce-install.sh --non-interactive --install-docker --shop shop.example.com --admin admin.example.com --email owner@example.com --name 'فروشگاه من'
 ```
 
 `--install-docker` فقط اجازه نصب Docker در صورت نبودن آن روی سرور تازه است؛ Docker موجود حذف یا جایگزین نمی‌شود. اگر Docker موجود بدون Compose v2 باشد یا نرم‌افزار متعارضی روی میزبان باشد، نصب با پیام مشخص متوقف می‌شود تا وضعیت همان میزبان بررسی شود.

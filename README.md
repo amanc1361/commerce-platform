@@ -3,7 +3,7 @@
 برای راه‌اندازی سایت و پنل روی سرور مشتری با یک فرمان، از [نصب‌کننده تعاملی](docs/one-command-install.md) استفاده کنید:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/v1.0.2/install -o commerce-install.sh && sudo bash commerce-install.sh
+curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/main/install -o commerce-install.sh && sudo bash commerce-install.sh
 ```
 
 ابتدا DNS دو دامنه را به سرور متصل کنید. فرمان نصب، سرویس‌ها، HTTPS، مدیر اولیه و صفحات پیش‌فرض را آماده می‌کند؛ اطلاعات کالا و کلیدهای درگاه/پیامک متعلق به مشتری‌اند.
