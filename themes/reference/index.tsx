@@ -1,0 +1,19 @@
+import { safeURL, value, type Theme, type SectionComponent } from "@commerce/storefront-contract";
+
+const rial=(n:number)=>`${n.toLocaleString("fa-IR")} ریال`;
+const Hero:SectionComponent=({section:s,context:c})=>{
+ const image=safeURL(value(s.settings.image,c)),href=safeURL(s.settings.href||"");
+ return <div className={`sf-hero ${image?"sf-has-image":""}`}><div><p className="sf-eyebrow">{c.store.name}</p>{s.settings.title&&<h1>{value(s.settings.title,c)}</h1>}{s.settings.text&&<p className="sf-lead">{value(s.settings.text,c)}</p>}{href&&s.settings.label&&<a className="sf-button" href={href}>{s.settings.label}</a>}</div>{image&&<img src={image} alt="" width={1200} height={900} fetchPriority="high"/>}</div>;
+};
+const Text:SectionComponent=({section:s,context:c})=>{
+ const image=safeURL(value(s.settings.image,c));
+ return <div className={`sf-editorial ${image?"sf-has-image":""}`}><div>{s.settings.title&&<h2>{value(s.settings.title,c)}</h2>}<div className="sf-prose">{s.settings.text==="{{product.description}}"&&c.productDescription?c.productDescription:value(s.settings.text,c).split(/\n{2,}/).map((p,i)=><p key={i}>{p}</p>)}</div></div>{image&&<img src={image} alt="" width={1000} height={800} loading="lazy"/>}</div>;
+};
+const Grid:SectionComponent=({section:s,context:c})=><div><div className="sf-section-title"><h2>{s.settings.title||"محصولات"}</h2><a href="/shop">مشاهده همه</a></div><div className="sf-product-grid">{c.products?.map(p=><article key={p.id} className="sf-product-card"><a href={`/product/${encodeURIComponent(p.slug)}`}>{safeURL(p.image||"")?<img src={safeURL(p.image!)} alt={p.name} width={600} height={600} loading="lazy"/>:<div className="sf-image-placeholder"/>}<h3>{p.name}</h3></a><p>{p.price?rial(p.price.amount):"استعلام قیمت"}</p></article>)}</div>{!c.products?.length&&<p className="sf-muted">هنوز محصولی برای نمایش وجود ندارد.</p>}</div>;
+const ProductMain:SectionComponent=({context:c})=>c.product?<article className="sf-product-main">{safeURL(c.product.image||"")?<img src={safeURL(c.product.image!)} alt={c.product.name} width={1000} height={1000} fetchPriority="high"/>:<div className="sf-image-placeholder"/>}<div><p className="sf-eyebrow">{c.product.brand||c.store.name}</p><h1>{c.product.name}</h1><p className="sf-lead">{c.product.shortDescription}</p><p className="sf-price">{c.product.price?rial(c.product.price.amount):"استعلام قیمت"}</p>{c.purchase}</div></article>:null;
+const Specs:SectionComponent=({section:s,context:c})=>c.product?.specifications?.length?<div><h2>{s.settings.title||"مشخصات"}</h2><dl className="sf-specs">{c.product.specifications.map((v,i)=><div key={i}><dt>{v.name}</dt><dd>{v.value}</dd></div>)}</dl></div>:null;
+const FAQ:SectionComponent=({section:s})=><div className="sf-faq"><h2>{s.settings.title||"پرسش‌های متداول"}</h2>{s.blocks?.map(b=><details key={b.id}><summary>{b.title}</summary><p>{b.text}</p></details>)}</div>;
+const Features:SectionComponent=({section:s})=><div><h2>{s.settings.title}</h2><div className="sf-features">{s.blocks?.map(b=><article key={b.id}><h3>{b.title}</h3><p>{b.text}</p></article>)}</div></div>;
+const Header:Theme["Header"]=({store})=><header className="sf-header"><a className="sf-brand" href="/">{store.name||"فروشگاه"}</a><nav aria-label="منوی فروشگاه"><a href="/shop">محصولات</a><a href="/cart">سبد خرید</a><a href="/account">حساب کاربری</a></nav></header>;
+const Footer:Theme["Footer"]=({store})=><footer className="sf-footer"><strong>{store.name||"فروشگاه"}</strong><p>{store.address}</p>{store.phone&&<a href={`tel:${store.phone}`}>{store.phone}</a>}</footer>;
+export const reference:Theme={id:"reference",contractVersion:1,label:"قالب مرجع",Header,Footer,sections:{hero:Hero,text:Text,"product-grid":Grid,"product-main":ProductMain,specifications:Specs,faq:FAQ,features:Features}};

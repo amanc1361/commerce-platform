@@ -1,0 +1,1 @@
+{"name":"@commerce/theme-classic","version":"0.1.0","private":true,"main":"index.tsx","types":"index.tsx","dependencies":{"@commerce/storefront-contract":"0.1.0","@commerce/theme-reference":"0.1.0"},"peerDependencies":{"react":"^19.3.1"}}

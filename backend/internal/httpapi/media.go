@@ -4,8 +4,9 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 
-	"github.com/dysonkala/platform/backend/internal/storage"
+	"commerce-platform/backend/internal/storage"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -34,6 +35,12 @@ func (s *Server) uploadMedia(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		problem(w, 500, "storage_error", "ذخیره فایل انجام نشد.")
 		return
+	}
+	if strings.HasPrefix(object.MIMEType, "image/") {
+		if _, err := s.db.Exec(r.Context(), `INSERT INTO editorial_media_library(url) VALUES($1) ON CONFLICT DO NOTHING`, object.URL); err != nil {
+			problem(w,500,"media_library_failed","ثبت تصویر در کتابخانه انجام نشد.")
+			return
+		}
 	}
 	write(w, http.StatusCreated, map[string]any{"data": object})
 }

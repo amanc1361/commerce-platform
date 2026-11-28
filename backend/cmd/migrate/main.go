@@ -28,13 +28,23 @@ func main() {
 		log.Fatal(err)
 	}
 	defer db.Close()
-	if _, err = db.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations(version bigint PRIMARY KEY,applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
+	conn, err := db.Acquire(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer conn.Release()
+	// One migration runner per database, including the first schema creation.
+	if _, err = conn.Exec(ctx, `SELECT pg_advisory_lock(1129270605::bigint)`); err != nil {
+		log.Fatal(err)
+	}
+	defer conn.Exec(ctx, `SELECT pg_advisory_unlock(1129270605::bigint)`)
+	if _, err = conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations(version bigint PRIMARY KEY,applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
 		log.Fatal(err)
 	}
 	// This schema intentionally targets a fresh database. Refuse to silently
 	// reinterpret an installation created by the retired importer schema.
 	var legacySchema, hasVersions bool
-	if err = db.QueryRow(ctx, `SELECT to_regclass('public.products') IS NOT NULL, EXISTS(SELECT 1 FROM schema_migrations)`).Scan(&legacySchema, &hasVersions); err != nil {
+	if err = conn.QueryRow(ctx, `SELECT to_regclass('public.products') IS NOT NULL, EXISTS(SELECT 1 FROM schema_migrations)`).Scan(&legacySchema, &hasVersions); err != nil {
 		log.Fatal(err)
 	}
 	if legacySchema && !hasVersions {
@@ -58,7 +68,7 @@ func main() {
 			log.Fatalf("invalid migration %s", name)
 		}
 		var applied bool
-		if err = db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=$1)`, version).Scan(&applied); err != nil {
+		if err = conn.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=$1)`, version).Scan(&applied); err != nil {
 			log.Fatal(err)
 		}
 		if applied {
@@ -68,11 +78,15 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		tx, err := db.Begin(ctx)
+		body, err := migrationBody(string(content))
+		if err != nil {
+			log.Fatalf("migration %s: %v", name, err)
+		}
+		tx, err := conn.Begin(ctx)
 		if err != nil {
 			log.Fatal(err)
 		}
-		if _, err = tx.Exec(ctx, string(content)); err != nil {
+		if _, err = tx.Exec(ctx, body); err != nil {
 			tx.Rollback(ctx)
 			log.Fatalf("migration %s: %v", name, err)
 		}

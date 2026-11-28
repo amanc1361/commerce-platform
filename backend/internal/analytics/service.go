@@ -73,7 +73,8 @@ func (s *Service) Snapshot(ctx context.Context, days int) (Snapshot, error) {
 
 	rows, err := s.DB.Query(ctx, `
 		WITH clock AS (
-			SELECT (now() AT TIME ZONE 'Asia/Tehran')::date AS today
+			SELECT (now() AT TIME ZONE 'Asia/Tehran')::date AS today,
+                (((now() AT TIME ZONE 'Asia/Tehran')::date-$1::int+1)::timestamp AT TIME ZONE 'Asia/Tehran') AS start_at
 		), calendar AS (
 			SELECT generate_series((today-$1::int+1)::timestamp,today::timestamp,interval '1 day')::date AS day FROM clock
 		), order_totals AS (
@@ -81,14 +82,14 @@ func (s *Service) Snapshot(ctx context.Context, days int) (Snapshot, error) {
 			       count(*) AS orders, COALESCE(sum(total_rial),0) AS revenue
 			FROM orders
 			WHERE status IN ('paid','processing','shipped','delivered')
-			  AND (created_at AT TIME ZONE 'Asia/Tehran')::date >= (SELECT today FROM clock)-$1::int+1
+			  AND created_at >= (SELECT start_at FROM clock)
 			GROUP BY 1
 		), item_totals AS (
 			SELECT (o.created_at AT TIME ZONE 'Asia/Tehran')::date AS day,
 			       COALESCE(sum(oi.quantity),0) AS units
 			FROM orders o JOIN order_items oi ON oi.order_id=o.id
 			WHERE o.status IN ('paid','processing','shipped','delivered')
-			  AND (o.created_at AT TIME ZONE 'Asia/Tehran')::date >= (SELECT today FROM clock)-$1::int+1
+			  AND o.created_at >= (SELECT start_at FROM clock)
 			GROUP BY 1
 		)
 		SELECT to_char(c.day,'YYYY-MM-DD'),COALESCE(o.orders,0),COALESCE(i.units,0),COALESCE(o.revenue,0)

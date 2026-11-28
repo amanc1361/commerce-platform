@@ -1,7 +1,10 @@
 "use client";
 
+import { photoUploadTask, type PhotoJob } from "./variant-row-photos";
+import { VariantMatrix, type Axis, type MatrixRow } from "./admin-variant-matrix";
+import { ProductPageHeader } from "./product-page-header";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, ImagePlus, Sparkles, Star, Trash2, UploadCloud } from "lucide-react";
+import { ChevronLeft, ChevronRight, PlusCircle, Store, Sparkles, Star, Trash2 } from "lucide-react";
 import { useDropzone } from "react-dropzone";
 import { api } from "@/lib/api";
 import { uploadProductImage } from "@/lib/admin-media";
@@ -24,7 +27,32 @@ function hasDescription(value: string) {
   return blocks.some(block => block.type === "bullets" ? block.items.some(item => item.trim()) : Boolean(block.text.trim() || block.spans?.some(span => span.text.trim())));
 }
 
-export function AdminCatalogCreate({ onBack, onProductCreated }: { onBack: () => void; onProductCreated: (id: string, notice: string) => void }) {
+export function AdminCatalogCreate({ onBack, onProductCreated }: { onBack: () => void; onProductCreated: (id: string, notice: string, focus?: string) => void }) {
+  const [seoTitle,setSeoTitle]=useState("");
+  const [seoDescription,setSeoDescription]=useState("");
+  const [dirty, setDirty] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [state, setState] = useState("draft");
+  const photoRef=useRef<{photos:()=>PhotoJob[]}>(null);
+  const [retryPhotos,setRetryPhotos]=useState<(()=>Promise<void>) | null>(null);
+  const [configureVariants, setConfigureVariants] = useState(false);
+  const [axes, setAxes] = useState<Axis[]>([]);
+  const dragIndex = useRef<number | null>(null);
+  const [suffix, setSuffix] = useState("");
+  useEffect(() => { setSuffix(Array.from(crypto.getRandomValues(new Uint8Array(6)), byte => byte.toString(16).padStart(2, "0")).join("")); }, [revision]);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  function discard() {
+    if (!window.confirm("تغییرات این محصول کنار گذاشته شود؟")) return;
+    setName(""); setModel(""); setBrandId(""); setSlug(""); setSlugEdited(false); setSku(""); setSeoTitle(""); setSeoDescription("");
+    imagesRef.current.forEach(image => URL.revokeObjectURL(image.preview));
+    setImages([]); setMessage(""); setFieldErrors({}); setState("draft"); setConfigureVariants(false);
+    setDirty(false); setRevision(value => value + 1);
+  }
   const [brands, setBrands] = useState<Brand[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [message, setMessage] = useState("");
@@ -41,6 +69,7 @@ export function AdminCatalogCreate({ onBack, onProductCreated }: { onBack: () =>
   imagesRef.current = images;
   useEffect(() => () => imagesRef.current.forEach(item => URL.revokeObjectURL(item.preview)), []);
   const addImages = useCallback((files: File[]) => {
+    if (files.length) setDirty(true);
     setImages(current => {
       const existing = new Set(current.map(item => `${item.file.name}:${item.file.size}:${item.file.lastModified}`));
       const additions = files
@@ -59,6 +88,14 @@ export function AdminCatalogCreate({ onBack, onProductCreated }: { onBack: () =>
     onDropAccepted: addImages,
     onDropRejected: rejections => setMessage(rejections.some(item => item.errors.some(error => error.code === "file-too-large")) ? "حجم هر تصویر باید حداکثر ۸ مگابایت باشد." : "فقط تصویر JPG، PNG، WebP یا GIF قابل انتخاب است."),
   });
+  useEffect(() => {
+    if (!configureVariants) return;
+    const controller = new AbortController();
+    api<(Axis & {is_variant_axis:boolean})[]>("/admin/attributes", {signal:controller.signal})
+      .then(items => setAxes(items.filter(item => item.is_variant_axis)))
+      .catch(() => { if (!controller.signal.aborted) setMessage("دریافت گزینه‌های تنوع انجام نشد."); });
+    return () => controller.abort();
+  }, [configureVariants]);
   function suggestSlug() {
     const next = slugify(name);
     if (!next) { setMessage("برای ساخت شناسه صفحه، ابتدا نام محصول را وارد کنید."); return; }
@@ -97,35 +134,58 @@ export function AdminCatalogCreate({ onBack, onProductCreated }: { onBack: () =>
   }
   async function createProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const form = event.currentTarget; const data = new FormData(form);
-    const price = Number(data.get("price_rial") || 0);
-    const compareAt = Number(data.get("compare_at_rial") || 0);
+    const rows: MatrixRow[] = JSON.parse(String(data.get("variant_rows") || "[]"));
+    if (configureVariants && (!rows.length || rows.some(row => !row.sku.trim() || !Number.isSafeInteger(row.price_rial) || row.price_rial <= 0 || !Number.isSafeInteger(row.on_hand) || row.on_hand < 0) || new Set(rows.map(row=>row.sku.trim())).size !== rows.length)) {
+      setMessage("در جدول تنوع‌ها، ترکیب‌ها را انتخاب و برای هر ردیف کد یکتا، قیمت مثبت و موجودی معتبر وارد کنید."); return;
+    }
+    const rowPhotos=photoRef.current?.photos() || [];
+    const first = rows[0];
+    const price = first?.price_rial ?? Number(data.get("price_rial") || 0);
+    const compareAt = configureVariants ? 0 : Number(data.get("compare_at_rial") || 0);
     const requestedState = String(data.get("state") || "draft");
     const categoryId = String(data.get("category_id") || "");
     const shortDescription = String(data.get("short_description") || "").trim();
     const description = String(data.get("description") || "");
+    const weight = Number(data.get("weight_grams") || 0) || null;
     const errors: Record<string, string> = {};
-    if (price <= 0) errors.price = "قیمت فروش باید بیشتر از صفر باشد.";
+    if (requestedState === "active" && price <= 0) errors.price = "قیمت فروش باید بیشتر از صفر باشد.";
     if (compareAt > 0 && compareAt <= price) errors.compare = "قیمت قبل از تخفیف باید از قیمت فروش بیشتر باشد.";
     if (requestedState === "active") {
       if (!categoryId) errors.category = "دسته اصلی را برای انتشار انتخاب کنید.";
       if (!shortDescription) errors.summary = "معرفی کوتاه را برای انتشار بنویسید.";
       if (!hasDescription(description)) errors.description = "توضیحات را برای انتشار بنویسید.";
-      if (!images.length) errors.images = "برای انتشار حداقل یک تصویر انتخاب کنید.";
+      if (!images.length && !rowPhotos.length) errors.images = "برای انتشار حداقل یک تصویر انتخاب کنید.";
     }
     setFieldErrors(errors);
     if (Object.keys(errors).length) { setMessage("فیلدهای مشخص‌شده را بررسی کنید."); return; }
     setBusy(true); setMessage("در حال ساخت محصول…");
     try {
-      const created = await api<{ id: string }>("/admin/products", { method: "POST", body: JSON.stringify({
-        name: data.get("name"), slug: data.get("slug"), model: data.get("model"), sku: data.get("sku"),
-        variant_title: data.get("variant_title"), brand_id: data.get("brand_id") || null,
+      const created = await api<{ id: string; variant_id: string }>("/admin/products", { method: "POST", body: JSON.stringify({
+        name: data.get("name"), slug: data.get("slug") || `product-${suffix}`, model: data.get("model"), sku: first?.sku || data.get("sku") || `DY-${suffix.toUpperCase()}`,
+        variant_title: first?.title || data.get("variant_title"), brand_id: data.get("brand_id") || null,
         category_id: categoryId || null, state: "draft",
         short_description: shortDescription, description,
-        price_rial: price,
+        price_rial: price, weight_grams: weight,
         compare_at_rial: compareAt || null,
-        on_hand: Number(data.get("on_hand") || 0), image_url: "", image_alt: "",
+        on_hand: first?.on_hand ?? Number(data.get("on_hand") || 0), image_url: "", image_alt: "",
       }) });
+      if (first) {
+        try {
+          await api(`/admin/variants/${created.variant_id}`, {method:"PATCH", body:JSON.stringify({
+            sku:first.sku.trim(), title:first.title, option_ids:first.option_ids, is_active:true,
+            weight_grams:weight, price_rial:first.price_rial, on_hand:first.on_hand, compare_at_rial:compareAt || null,
+          })});
+          if (rows.length > 1) await api(`/admin/products/${created.id}/variants/matrix`, {
+            method:"POST", body:JSON.stringify({rows:rows.slice(1)}),
+          });
+        } catch (error) {
+          setDirty(false);
+          onProductCreated(created.id, `پیش‌نویس ساخته شد. ثبت تنوع‌ها کامل نشد. ${error instanceof Error ? error.message : ""}`, "variant-matrix");
+          return;
+        }
+      }
       const files = images.map(item => item.file);
+      if (!files.length && rowPhotos.length) files.push(rowPhotos[0].file);
       let uploaded = 0; let notice = "محصول ساخته شد. اطلاعات تکمیلی را وارد کنید.";
       for (const [index, file] of files.entries()) {
         try {
@@ -137,62 +197,75 @@ export function AdminCatalogCreate({ onBack, onProductCreated }: { onBack: () =>
           break;
         }
       }
-      if (requestedState === "active" && uploaded === files.length) {
-        try {
-          setMessage("در حال بررسی و انتشار محصول…");
-          await api(`/admin/products/${created.id}`, { method: "PATCH", body: JSON.stringify({
-            name: data.get("name"), slug: data.get("slug"), model: data.get("model"), brand_id: data.get("brand_id") || null,
-            primary_category_id: categoryId, state: "active", short_description: shortDescription, description,
-            category_ids: [categoryId],
-          }) });
-          notice = `محصول منتشر شد و ${uploaded.toLocaleString("fa-IR")} تصویر در گالری قرار گرفت.`;
-        } catch (error) {
-          notice = `محصول و تصاویر ذخیره شدند، اما محصول برای جلوگیری از انتشار ناقص در حالت پیش‌نویس باقی ماند. ${error instanceof Error ? error.message : "بررسی انتشار انجام نشد."}`;
+      const uploadPhotos=photoUploadTask(created.id,rowPhotos);
+      async function finish(){
+        setBusy(true);
+        try {await uploadPhotos();}
+        catch(error){
+          setMessage(`پیش‌نویس ذخیره شد. ${error instanceof Error?error.message:"بارگذاری عکس تنوع کامل نشد."}`);
+          setRetryPhotos(()=>finish);setBusy(false);return;
         }
-      } else if (requestedState === "active") {
-        notice += " محصول به‌دلیل کامل‌نشدن بارگذاری تصاویر در حالت پیش‌نویس باقی ماند.";
+        try {
+          if (seoTitle.trim() || seoDescription.trim()) {
+            await api(`/admin/products/${created.id}/seo`, {method:"PUT", body:JSON.stringify({
+              title:seoTitle.trim(), description:seoDescription.trim(), canonical_url:"", robots:"", og_image_url:"",
+            })});
+          }
+          const service = {warranty_provider:data.get("warranty_provider"), installation:data.get("installation"), box_contents:data.get("box_contents"), warranty_months:null};
+          if (service.warranty_provider || service.installation || service.box_contents) {
+            await api(`/admin/products/${created.id}/service-info`, {method:"PUT", body:JSON.stringify(service)});
+          }
+        } catch(error) {
+          setMessage(`پیش‌نویس ذخیره شد. تکمیل جزئیات انجام نشد. ${error instanceof Error ? error.message : ""}`);
+          setRetryPhotos(()=>finish);setBusy(false);return;
+        }
+        if (requestedState === "active" && uploaded === files.length) {
+          try {
+            setMessage("در حال بررسی و انتشار محصول…");
+            await api(`/admin/products/${created.id}`, { method: "PATCH", body: JSON.stringify({
+              name: data.get("name"), slug: data.get("slug") || `product-${suffix}`, model: data.get("model"), brand_id: data.get("brand_id") || null,
+              primary_category_id: categoryId, state: "active", short_description: shortDescription, description,
+              category_ids: [categoryId],
+            }) });
+            notice = `محصول منتشر شد و ${uploaded.toLocaleString("fa-IR")} تصویر در گالری قرار گرفت.`;
+          } catch (error) {
+            notice = `محصول و تصاویر ذخیره شدند، اما محصول برای جلوگیری از انتشار ناقص در حالت پیش‌نویس باقی ماند. ${error instanceof Error ? error.message : "بررسی انتشار انجام نشد."}`;
+          }
+        } else if (requestedState === "active") {
+          notice += " محصول به‌دلیل کامل‌نشدن بارگذاری تصاویر در حالت پیش‌نویس باقی ماند.";
+        }
+        setRetryPhotos(null);setBusy(false);form.reset(); setName(""); setSlug(""); setSlugEdited(false); setModel(""); setBrandId(""); setSku(""); setImages(current => { current.forEach(item => URL.revokeObjectURL(item.preview)); return []; }); setDirty(false); onProductCreated(created.id, notice);
       }
-      form.reset(); setName(""); setSlug(""); setSlugEdited(false); setModel(""); setBrandId(""); setSku(""); setImages(current => { current.forEach(item => URL.revokeObjectURL(item.preview)); return []; }); onProductCreated(created.id, notice);
+      await finish();
     } catch (error) { setMessage(error instanceof Error ? error.message : "ایجاد محصول انجام نشد."); }
     finally { setBusy(false); }
   }
 
-  return <section id="catalog-create" aria-busy={busy}>
-    <div className="admin-route-heading"><h1>محصول جدید</h1><button type="button" className="admin-back-action" onClick={onBack} disabled={busy}>بازگشت به فهرست</button></div>
-    <p role="status" aria-live="polite" className="admin-message">{message}</p>
-    <form className="admin-create-product" onSubmit={createProduct}>
-      <section className="admin-create-step"><div className="admin-create-step-title"><div><h3>هویت محصول</h3></div></div>
-        <div className="admin-create-fields">
-          <label className="wide"><span className="admin-field-label">نام محصول <em>ضروری</em></span><input name="name" value={name} onChange={event => { const next = event.target.value; setName(next); if (!slugEdited) setSlug(slugify(next)); }} placeholder="مثلاً جاروبرقی دایسون مدل V15" required autoFocus /></label>
-          <label><span className="admin-field-label">شناسهٔ نشانی صفحه <em>ضروری</em></span><div className="admin-assisted-input"><input name="slug" value={slug} onChange={event => { setSlug(sanitizeSlugInput(event.target.value)); setSlugEdited(true); }} onBlur={() => setSlug(current => current.replace(/-+$/, ""))} dir="ltr" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="dyson-v15" required /><button type="button" onClick={suggestSlug} title="ساخت شناسه از نام محصول"><Sparkles/>پیشنهاد</button></div><small>نشانی محصول: <bdi dir="ltr">/product/{slug || "dyson-v15"}</bdi></small></label>
-          <label>مدل<input name="model" value={model} onChange={event => setModel(event.target.value)} dir="ltr" placeholder="V15" /></label>
-          <label>برند<select name="brand_id" value={brandId} onChange={event => setBrandId(event.target.value)}><option value="">انتخاب برند</option>{brands.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
-          <label>دستهٔ اصلی<select name="category_id" defaultValue=""><option value="">انتخاب دسته</option>{categories.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select>{fieldErrors.category && <small className="admin-field-error" role="alert">{fieldErrors.category}</small>}</label>
-        </div>
-      </section>
-      <section className="admin-create-step"><div className="admin-create-step-title"><span>۲</span><div><h3>فروش و موجودی</h3><p>برای محصول ساده یک تنوع اولیه ساخته می‌شود.</p></div></div>
-        <div className="admin-create-fields">
-          <label><span className="admin-field-label">شناسهٔ کالا (SKU) <em>ضروری</em></span><div className="admin-assisted-input"><input name="sku" value={sku} onChange={event => setSku(event.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} dir="ltr" pattern="[A-Z0-9]+(?:(?:-|_)[A-Z0-9]+)*" placeholder="DY-V15-001" required /><button type="button" onClick={suggestSKU} title="ساخت SKU از برند و مدل"><Sparkles/>پیشنهاد</button></div><small>فقط حروف انگلیسی بزرگ، عدد، خط تیره یا زیرخط</small></label>
-          <label>عنوان تنوع<input name="variant_title" placeholder="پیش‌فرض، یا رنگ و مدل" /></label>
-          <label><span className="admin-field-label">قیمت فروش <em>ضروری</em></span><AdminMoneyInput name="price_rial" required />{fieldErrors.price && <small className="admin-field-error" role="alert">{fieldErrors.price}</small>}</label>
-          <label>قیمت قبل از تخفیف<AdminMoneyInput name="compare_at_rial" placeholder="اختیاری" />{fieldErrors.compare && <small className="admin-field-error" role="alert">{fieldErrors.compare}</small>}</label>
-          <label><span className="admin-field-label">تعداد موجود <em>ضروری</em></span><input name="on_hand" type="number" min="0" defaultValue="0" required /></label>
-          <label>وضعیت انتشار<select name="state" defaultValue="draft"><option value="draft">ذخیره به‌صورت پیش‌نویس</option><option value="active">انتشار پس از تکمیل و بارگذاری تصاویر</option></select><small>برای انتشار، دسته، معرفی، توضیحات، قیمت و تصویر اصلی بررسی می‌شوند.</small></label>
-        </div>
-      </section>
-      <section className="admin-create-step"><div className="admin-create-step-title"><span>۳</span><div><h3>تصویر و معرفی</h3><p>این بخش را می‌توانید پس از ثبت هم تکمیل کنید.</p></div></div>
-        <div className="admin-create-fields">
+  if(retryPhotos)return <section className="product-workbench"><h1>تکمیل ذخیرهٔ محصول</h1><p role="status">{message}</p>
+    <button type="button" disabled={busy} onClick={()=>void retryPhotos()}>ادامهٔ ذخیره</button></section>;
+  return <section id="catalog-create" className="product-workbench" aria-busy={busy}>
+    <ProductPageHeader title="افزودن محصول" state={state} form="product-create-form" dirty={dirty} busy={busy}
+      back={() => { if (!dirty || window.confirm("بدون ذخیره به محصولات برگردید؟")) onBack(); }} discard={discard}/>
+    {message && <p className="product-notice" role="status">{message}</p>}
+    <form key={revision} id="product-create-form" className="product-columns" onSubmit={createProduct} onChange={() => setDirty(true)}>
+      <div className="product-main-column">
+        <section className="product-panel">
+          <label className="wide"><span className="admin-field-label">نام محصول</span><input name="name" value={name} onChange={event => { const next = event.target.value; setName(next); if (!slugEdited) setSlug(slugify(next)); }} placeholder="مثلاً جارو شارژی دایسون V15" required /></label>
           <div className="admin-create-images wide">
-            <div className="admin-create-images-label"><div><b>عکس‌های محصول</b><small>حداکثر ۱۰ تصویر و ۸ مگابایت برای هر فایل</small></div>{images.length > 0 && <span>{images.length.toLocaleString("fa-IR")} تصویر انتخاب شده</span>}</div>
+            <div className="admin-create-images-label"><div><b>رسانه</b></div>{images.length > 0 && <span>{images.length.toLocaleString("fa-IR")} تصویر انتخاب شده</span>}</div>
             <div {...imageDropzone.getRootProps()} className="admin-create-image-drop" data-dragging={imageDropzone.isDragActive} data-disabled={busy || images.length >= 10}>
               <input {...imageDropzone.getInputProps()} aria-label="انتخاب تصاویر محصول"/>
-              {imageDropzone.isDragActive ? <UploadCloud/> : <ImagePlus/>}
-              <strong>{imageDropzone.isDragActive ? "تصاویر را همین‌جا رها کنید" : images.length ? "تصاویر بیشتری اضافه کنید" : "تصاویر را بکشید و اینجا رها کنید"}</strong>
-              <span>یا برای انتخاب چند فایل کلیک کنید</span>
+              <strong>{imageDropzone.isDragActive ? "تصاویر را رها کنید" : "بارگذاری تصویر"}</strong>
+              <small>کشیدن و رها کردن یا انتخاب فایل · حداکثر ۸ مگابایت</small>
             </div>
             {fieldErrors.images && <small className="admin-field-error" role="alert">{fieldErrors.images}</small>}
-            {images.length > 0 && <div className="admin-create-image-list">{images.map((item, index) => <article key={`${item.file.name}-${item.file.lastModified}`}>
-              <img src={item.preview} alt={`پیش‌نمایش ${item.file.name}`}/>
+            {images.length > 0 && <div className="admin-create-image-list">{images.map((item, index) => <article draggable={!busy} onDragStart={() => { dragIndex.current = index; }} onDragEnd={() => { dragIndex.current = null; }} onDragOver={event => event.preventDefault()} onDrop={event => {
+                event.preventDefault();
+                const from = dragIndex.current; dragIndex.current = null;
+                if (from === null || from === index) return;
+                setImages(current => { const next = [...current]; const [item] = next.splice(from, 1); next.splice(index, 0, item); return next; });
+              }} key={`${item.file.name}-${item.file.lastModified}`}>
+              <img draggable={false} src={item.preview} alt={`پیش‌نمایش ${item.file.name}`}/>
               {index === 0 && <span className="admin-create-primary"><Star/> تصویر اصلی</span>}
               <div><b title={item.file.name}>{item.file.name}</b><small>{(item.file.size / 1024 / 1024).toLocaleString("fa-IR", { maximumFractionDigits: 1 })} مگابایت</small></div>
               <div className="admin-create-image-actions">
@@ -204,11 +277,39 @@ export function AdminCatalogCreate({ onBack, onProductCreated }: { onBack: () =>
             </article>)}</div>}
             {images.length > 1 && <small className="admin-create-image-hint"><Star/> برای تغییر عکس اصلی، دکمه ستاره روی تصویر دلخواه را انتخاب کنید.</small>}
           </div>
-          <label className="wide">معرفی کوتاه<input name="short_description" placeholder="مزیت اصلی محصول در یک یا دو جمله" />{fieldErrors.summary && <small className="admin-field-error" role="alert">{fieldErrors.summary}</small>}</label>
-          <AdminDescriptionEditor />{fieldErrors.description && <p className="admin-field-error wide" role="alert">{fieldErrors.description}</p>}
-        </div>
-      </section>
-      <div className="admin-create-submit"><p>محصول را می‌توانید به‌صورت پیش‌نویس ذخیره و بعداً کامل کنید.</p><button disabled={busy}>{busy ? "در حال ذخیره…" : "ثبت محصول و ادامهٔ تکمیل"}</button></div>
+          <AdminDescriptionEditor onChange={() => setDirty(true)}/>
+
+          {fieldErrors.description && <small role="alert">{fieldErrors.description}</small>}
+          <label>دستهٔ اصلی<select name="category_id" defaultValue=""><option value="">انتخاب دسته</option>{categories.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select>{fieldErrors.category && <small className="admin-field-error" role="alert">{fieldErrors.category}</small>}</label>
+        </section>
+        <section className="product-panel"><h2>ارسال</h2><label className="stock-line">وزن محصول (گرم)<input name="weight_grams" type="number" min="0" step="1" placeholder="۰" dir="ltr"/></label></section>
+        <section className="product-panel product-options"><h2>تنوع‌ها</h2>
+          <label className="product-choice"><input type="checkbox" checked={configureVariants} onChange={e => setConfigureVariants(e.target.checked)}/><PlusCircle size={15}/>این محصول چند تنوع دارد</label>
+          {configureVariants && <VariantMatrix photoRef={photoRef} axes={axes} variants={[]} prefix={sku || slug || suffix} busy={busy}/>}
+          {configureVariants && !images.length && <small>اگر عکس عمومی انتخاب نکنید، اولین عکس تنوع به‌عنوان تصویر اصلی محصول هم استفاده می‌شود.</small>}
+        </section>
+        <section className="product-panel product-properties"><h2>اطلاعات تکمیلی محصول</h2>
+          <label className="property-row">معرفی کوتاه<input name="short_description" placeholder="مزیت اصلی محصول در یک یا دو جمله" />{fieldErrors.summary && <small className="admin-field-error" role="alert">{fieldErrors.summary}</small>}</label>
+          {[["warranty_provider","شرکت گارانتی",160],["box_contents","اقلام داخل جعبه",2000],["installation","شرایط نصب",2000]].map(([key,label,limit])=>
+            <label className="property-row" key={key}>{label}<textarea name={String(key)} maxLength={Number(limit)} rows={1} placeholder="＋ افزودن"/></label>)}
+        </section>
+        <section className="product-panel product-search-listing"><h2>نمایش در موتورهای جست‌وجو</h2>
+          <label>عنوان صفحه<input name="seo_title" maxLength={180} value={seoTitle} onChange={e=>setSeoTitle(e.target.value)} placeholder={name}/><small>{seoTitle.length.toLocaleString("fa-IR")} نویسه · پیشنهاد تا ۷۰ نویسه</small></label>
+          <label>توضیحات متا<textarea name="seo_description" maxLength={400} rows={3} value={seoDescription} onChange={e=>setSeoDescription(e.target.value)}/><small>{seoDescription.length.toLocaleString("fa-IR")} نویسه · پیشنهاد تا ۱۶۰ نویسه</small></label>
+          <label><span className="admin-field-label">شناسهٔ نشانی صفحه</span><div className="admin-assisted-input"><input name="slug" value={slug} onChange={event => { setSlug(sanitizeSlugInput(event.target.value)); setSlugEdited(true); }} onBlur={() => setSlug(current => current.replace(/-+$/, ""))} dir="ltr" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="dyson-v15" /><button type="button" onClick={suggestSlug} title="ساخت شناسه از نام محصول"><Sparkles/>پیشنهاد</button></div><small>نشانی محصول: <bdi dir="ltr">/product/{slug || "dyson-v15"}</bdi></small></label>
+        </section>
+      </div>
+      <aside className="product-side-column">
+        <section hidden={configureVariants} className="product-panel product-pricing"><h2>قیمت</h2><div className="price-input"><label><span className="admin-field-label">قیمت فروش</span><AdminMoneyInput name="price_rial" required={state === "active"} />{fieldErrors.price && <small className="admin-field-error" role="alert">{fieldErrors.price}</small>}</label></div><details className="panel-drawer"><summary>قیمت مقایسه‌ای</summary><label>قیمت قبل از تخفیف<AdminMoneyInput name="compare_at_rial" placeholder="اختیاری" />{fieldErrors.compare && <small className="admin-field-error" role="alert">{fieldErrors.compare}</small>}</label></details></section>
+        <section hidden={configureVariants} className="product-panel product-inventory"><h2>موجودی</h2><label className="stock-line"><span className="admin-field-label">تعداد موجود</span><input name="on_hand" type="number" min="0" defaultValue="0" required /></label>
+          <details className="panel-drawer"><summary>شناسهٔ کالا و عنوان تنوع</summary><label><span className="admin-field-label">شناسهٔ کالا (SKU)</span><div className="admin-assisted-input"><input name="sku" value={sku} onChange={event => setSku(event.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} dir="ltr" pattern="[A-Z0-9]+(?:(?:-|_)[A-Z0-9]+)*" placeholder="ساخت خودکار" /><button type="button" onClick={suggestSKU} title="ساخت SKU از برند و مدل"><Sparkles/>پیشنهاد</button></div><small>فقط حروف انگلیسی بزرگ، عدد، خط تیره یا زیرخط</small></label><label>عنوان تنوع<input name="variant_title" placeholder="پیش‌فرض، یا رنگ و مدل" /></label></details>
+        </section>
+
+        <section className="product-panel"><h2>وضعیت</h2><select aria-label="وضعیت انتشار" name="state" value={state} onChange={e => setState(e.target.value)}><option value="draft">پیش‌نویس</option><option value="active">فعال</option></select></section>
+        <section className="product-panel"><h2>انتشار</h2><div className="product-channel"><Store size={15}/>فروشگاه آنلاین</div></section>
+        <section className="product-panel"><h2>سازمان‌دهی محصول</h2><label>برند<select name="brand_id" value={brandId} onChange={event => setBrandId(event.target.value)}><option value="">انتخاب برند</option>{brands.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label><label>مدل<input name="model" value={model} onChange={event => setModel(event.target.value)} dir="ltr" placeholder="V15" /></label></section>
+
+      </aside>
     </form>
     <details className="admin-create-support"><summary>برند یا دستهٔ جدید نیاز دارید؟</summary><div className="admin-create-grid">
       <form className="address-form" onSubmit={createBrand}><h3>برند جدید</h3><label>نام برند<input name="name" required /></label><label>شناسهٔ انگلیسی<input name="slug" dir="ltr" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" required /></label><button>ایجاد برند</button></form>

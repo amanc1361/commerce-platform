@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Create a standalone Next.js repository with locally packaged SDK dependencies."""
+from pathlib import Path
+import json
+import shutil
+import subprocess
+import sys
+
+root=Path(__file__).resolve().parent
+if len(sys.argv)!=2:
+    raise SystemExit("Usage: ./new-next-storefront NEW_DIRECTORY")
+target=Path(sys.argv[1]).resolve()
+if target.exists(): raise SystemExit("Destination must be a new directory")
+shutil.copytree(root/'storefront-runtime',target,ignore=shutil.ignore_patterns('node_modules','.next','*.tsbuildinfo','AGENTS.md','Dockerfile','.env*'))
+(target/'vendor').mkdir()
+for package in ['packages/storefront-contract','packages/next-storefront','themes/reference']:
+    subprocess.run(['npm','pack','--pack-destination',str(target/'vendor'),'--silent'],cwd=root/package,check=True)
+package=json.loads((target/'package.json').read_text())
+package['name']='client-storefront'
+package['dependencies'].pop('@commerce/theme-classic',None)
+for name in ['storefront-contract','next-storefront','theme-reference']:
+    package['dependencies']['@commerce/'+name]='file:vendor/commerce-'+name+'-0.1.0.tgz'
+package['scripts'].update({'commerce:register':'node scripts/connect-theme.mjs','commerce:activate':'node scripts/connect-theme.mjs --activate'})
+(target/'package.json').write_text(json.dumps(package,indent=2)+'\n')
+config=target/'next.config.ts';config.write_text(config.read_text().replace('path.resolve(process.cwd(),"..")','process.cwd()').replace(',"@commerce/theme-classic"',''))
+(target/'lib/themes.ts').write_text('import {reference} from "@commerce/theme-reference";\nimport {studio} from "@/theme";\nimport type {Theme} from "@commerce/storefront-contract";\nexport const installedThemes:Record<string,Theme>={reference,studio};\nexport function installedTheme(id:string){const theme=installedThemes[id];if(!theme)throw new Error(`Theme ${id} is not installed`);return theme}\n')
+layout=target/'app/layout.tsx';layout.write_text(layout.read_text().replace('import "@commerce/theme-classic/theme.css";','import "@/theme/theme.css";'))
+(target/'theme').mkdir()
+manifest={'id':'studio','version':'1.0.0','label':'استودیو پوشاک','contract_version':1,'inherits':'commerce:v1','sections':[{'type':'size-guide','label':'راهنمای سایز اختصاصی','kinds':['product'],'fields':[{'key':'title','label':'عنوان راهنما','type':'text','required':True},{'key':'unit','label':'واحد اندازه‌گیری','type':'select','options':['سانتی‌متر','اینچ']},{'key':'notice','label':'نمایش توضیح اندازه‌گیری','type':'checkbox'}],'blocks':True}]}
+(target/'theme/manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n')
+(target/'theme/index.tsx').write_text('''import {reference} from "@commerce/theme-reference";
+import type {Theme} from "@commerce/storefront-contract";
+export const studio:Theme={...reference,id:"studio",label:"استودیو پوشاک",Header:({store})=><div className="studio-header">{reference.Header({store})}</div>,Footer:({store})=><div className="studio-footer">{reference.Footer({store})}</div>,sections:{...reference.sections,"size-guide":({section})=><div className="studio-size-guide"><p className="studio-eyebrow">راهنمای انتخاب</p><h2>{section.settings.title}</h2><table><thead><tr><th>سایز</th><th>اندازه ({section.settings.unit||"سانتی‌متر"})</th></tr></thead><tbody>{section.blocks?.map(row=><tr key={row.id}><th>{row.title}</th><td>{row.text}</td></tr>)}</tbody></table>{section.settings.notice==="true"&&<p>اندازه لباس را با جدول مقایسه کنید.</p>}</div>}};
+''')
+(target/'theme/theme.css').write_text('''.studio-header .sf-header{background:#171c24;color:#fff;border:0}.studio-header .sf-brand{letter-spacing:.02em}.sf-theme-studio{--sf-accent:#2a3c50}.sf-theme-studio .sf-hero{border-radius:0;background:#e9edf1}.studio-size-guide{padding:32px;border:1px solid #d6dfe6;background:#f9fafb}.studio-eyebrow{color:#66788a;font-size:.8rem}.studio-size-guide table{width:100%;border-collapse:collapse}.studio-size-guide th,.studio-size-guide td{text-align:start;padding:12px;border-bottom:1px solid #d6dfe6}.studio-footer .sf-footer{background:#e9edf1}.sf-theme-studio .sf-product-card{border-radius:0}
+''')
+(target/'scripts').mkdir(exist_ok=True)
+shutil.copy2(root/'scripts/connect-theme.mjs',target/'scripts/connect-theme.mjs')
+route=target/'app/api/commerce/manifest';route.mkdir(parents=True)
+(route/'route.ts').write_text('import manifest from "@/theme/manifest.json";\nimport {studio} from "@/theme";\nexport function GET(){return Response.json({manifest,sections:Object.keys(studio.sections)},{headers:{"Cache-Control":"no-store"}})}\n')
+(target/'.env.example').write_text('INTERNAL_API_URL=http://localhost:8080/api/v1\nPUBLIC_URL=http://localhost:3000\nADMIN_ORIGIN=http://localhost:3020\nSTOREFRONT_THEME=studio\nCOMMERCE_ADMIN_API_URL=http://localhost:8080/api/v1\nSTOREFRONT_VERIFY_URL=http://localhost:3000\n# Set COMMERCE_ADMIN_TOKEN or COMMERCE_ADMIN_USERNAME and COMMERCE_ADMIN_PASSWORD in your shell.\n')
+shutil.copy2(root/'scripts/standalone-storefront.Dockerfile',target/'Dockerfile')
+(target/'.dockerignore').write_text('node_modules\n.next\n.git\n.env*\n')
+(target/'.gitignore').write_text('node_modules/\n.next/\n.env*\n!.env.example\n*.tsbuildinfo\n')
+shutil.copy2(root/'admin/public/assets/font-license.txt',target/'public/assets/font-license.txt')
+shutil.copy2(root/'docs/external-next-template.md',target/'README.md')
+subprocess.run(['git','init','-q','-b','main'],cwd=target,check=True)
+print(f'Created independent Next.js repository at {target}. Run npm ci after generating its lock with npm install, then follow README.md.')

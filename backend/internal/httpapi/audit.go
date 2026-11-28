@@ -2,13 +2,17 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
+	"time"
 	"log/slog"
 	"net/http"
 	"strings"
 
-	"github.com/dysonkala/platform/backend/internal/auth"
+	"commerce-platform/backend/internal/auth"
+	"commerce-platform/backend/internal/changehistory"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5"
 )
 
 type statusWriter struct {
@@ -38,12 +42,15 @@ func (s *Server) auditAdminMutations(next http.Handler) http.Handler {
 			return
 		}
 		recorder := &statusWriter{ResponseWriter: w}
+		claims, authenticated := r.Context().Value(authContextKey{}).(auth.Claims)
+		if authenticated {
+			r = r.WithContext(changehistory.WithActor(r.Context(), claims.UserID))
+		}
 		next.ServeHTTP(recorder, r)
 		if recorder.status < 200 || recorder.status >= 400 {
 			return
 		}
-		claims, ok := r.Context().Value(authContextKey{}).(auth.Claims)
-		if !ok {
+		if !authenticated {
 			return
 		}
 		route := chi.RouteContext(r.Context()).RoutePattern()
@@ -63,4 +70,42 @@ func (s *Server) auditAdminMutations(next http.Handler) http.Handler {
 			slog.Error("admin audit write failed", "error", err, "route", route)
 		}
 	})
+}
+
+func (s *Server) adminSettingsLastChange(w http.ResponseWriter, r *http.Request) {
+	var routes []string
+	switch chi.URLParam(r, "section") {
+	case "store":
+		routes = []string{"/admin/store-profile", "/admin/shipping-methods"}
+	case "services":
+		routes = []string{"/admin/settings/integrations/{kind}"}
+	case "appearance":
+		routes = []string{"/admin/storefront-palette"}
+	default:
+		problem(w, 404, "not_found", "بخش تنظیمات پیدا نشد.")
+		return
+	}
+
+	var actor string
+	var changedAt time.Time
+	err := s.db.QueryRow(r.Context(), `
+		SELECT COALESCE(NULLIF(trim(concat_ws(' ',u.first_name,u.last_name)),''),a.actor_id::text,''),
+		       a.created_at
+		FROM audit_logs a
+		LEFT JOIN users u ON u.id=a.actor_id
+		WHERE a.entity_type='http_route' AND a.entity_id = ANY(
+			SELECT '/api/v1'||route FROM unnest($1::text[]) AS route
+			UNION ALL SELECT route FROM unnest($1::text[]) AS route
+		)
+		ORDER BY a.created_at DESC,a.id DESC LIMIT 1
+	`, routes).Scan(&actor, &changedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		write(w, 200, map[string]any{"data": nil})
+		return
+	}
+	if err != nil {
+		problem(w, 500, "internal_error", "سابقه تنظیمات دریافت نشد.")
+		return
+	}
+	write(w, 200, map[string]any{"data": map[string]any{"actor": actor, "changed_at": changedAt}})
 }

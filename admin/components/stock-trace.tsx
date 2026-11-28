@@ -61,9 +61,9 @@ export function RecallSearch(){
   return ()=>abort.abort();
  },[code,page]);
  return <details><summary>یافتن سفارش و مشتری با سریال یا سری ساخت</summary>
- <form onSubmit={e=>{e.preventDefault();setPage(0);setCode(term.trim())}}><label>شناسه کامل<input required value={term} onChange={e=>setTerm(e.target.value)}/></label><button>جست‌وجو</button></form>
+ <form onSubmit={e=>{e.preventDefault();setPage(0);setCode(term.trim())}}><label>شناسه کامل<input required value={term} onChange={e=>setTerm(e.target.value)}/></label><button className="secondary">جست‌وجو</button></form>
  {rows?.length===0&&<p>سفارشی با این شناسه یافت نشد.</p>}{rows?.slice(0,50).map(row=><p key={row.order_id+row.sku}><a href={`/admin/orders?order=${row.order_id}`}>سفارش {row.number}</a> · {orderStates[row.status]||row.status} · <bdi>{row.phone}</bdi> · <bdi>{row.sku}</bdi> · تعداد {row.quantity} · مرجوع {row.returned}</p>)}
- {(page>0||(rows?.length||0)>50)&&<><button disabled={!page} onClick={()=>setPage(page-1)}>قبلی</button><button disabled={(rows?.length||0)<=50} onClick={()=>setPage(page+1)}>بعدی</button></>}<p role="status">{message}</p></details>
+ {(page>0||(rows?.length||0)>50)&&<><button className="secondary" disabled={!page} onClick={()=>setPage(page-1)}>قبلی</button><button className="secondary" disabled={(rows?.length||0)<=50} onClick={()=>setPage(page+1)}>بعدی</button></>}<p role="status">{message}</p></details>
 }
 
 export function PickList({id,canPick,onSelect}:{id:string;canPick:boolean;onSelect:(value:StockSelection)=>void}){

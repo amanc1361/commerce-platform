@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/dysonkala/platform/backend/internal/commerce"
+	"commerce-platform/backend/internal/commerce"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -30,8 +30,24 @@ type storeProfile struct {
 	SEOTitle       string      `json:"seo_title"`
 	SEODescription string      `json:"seo_description"`
 	MenuLinks      []storeLink `json:"menu_links"`
+	GalleryImage   string      `json:"gallery_image_url"`
+	GuideImage     string      `json:"guide_image_url"`
+	EnamadID       string      `json:"enamad_id"`
+	EnamadCode     string      `json:"enamad_code"`
+	AnnouncementText      string `json:"announcement_text"`
+	AnnouncementLinkLabel string `json:"announcement_link_label"`
+	AnnouncementLinkHref  string `json:"announcement_link_href"`
+	FooterMobile string `json:"footer_mobile"`
+	FooterLandline string `json:"footer_landline"`
+	FooterAddress string `json:"footer_address"`
 	FooterLinks    []storeLink `json:"footer_links"`
 }
+
+var (
+	publicPhonePattern = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
+	enamadIDPattern   = regexp.MustCompile(`^[0-9]{1,20}$`)
+	enamadCodePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+)
 
 func (s *Server) getStoreProfile(w http.ResponseWriter, r *http.Request) {
 	var profile storeProfile
@@ -58,15 +74,33 @@ func (s *Server) updateStoreProfile(w http.ResponseWriter, r *http.Request) {
 	if decodeJSON(w, r, &profile) != nil {
 		return
 	}
-	for _, field := range []*string{&profile.Name, &profile.Logo, &profile.Favicon, &profile.Phone, &profile.Email, &profile.Address, &profile.Social, &profile.SEOTitle, &profile.SEODescription} {
+	for _, field := range []*string{&profile.Name, &profile.Logo, &profile.Favicon, &profile.Phone, &profile.Email, &profile.Address, &profile.Social, &profile.SEOTitle, &profile.SEODescription, &profile.GalleryImage, &profile.GuideImage, &profile.EnamadID, &profile.EnamadCode, &profile.AnnouncementText, &profile.AnnouncementLinkLabel, &profile.AnnouncementLinkHref, &profile.FooterMobile, &profile.FooterLandline, &profile.FooterAddress} {
 		*field = strings.TrimSpace(*field)
 		if utf8.RuneCountInString(*field) > 500 {
 			problem(w, 422, "invalid_profile", "هر فیلد حداکثر ۵۰۰ نویسه است.")
 			return
 		}
 	}
-	if profile.Name == "" || !publicProfileURL(profile.Logo) || !publicProfileURL(profile.Favicon) || !publicProfileURL(profile.Social) {
+	if profile.Name == "" || !publicProfileURL(profile.Logo) || !publicProfileURL(profile.Favicon) || !publicProfileURL(profile.Social) ||
+		!publicProfileURL(profile.GalleryImage) || !publicProfileURL(profile.GuideImage) {
 		problem(w, 422, "invalid_profile", "نام فروشگاه و نشانی‌های HTTPS یا مسیرهای داخلی را بررسی کنید.")
+		return
+	}
+	if utf8.RuneCountInString(profile.AnnouncementText) > 160 ||
+		utf8.RuneCountInString(profile.AnnouncementLinkLabel) > 80 ||
+		(profile.AnnouncementLinkLabel == "") != (profile.AnnouncementLinkHref == "") ||
+		!publicProfileURL(profile.AnnouncementLinkHref) {
+		problem(w, 422, "invalid_announcement", "متن اطلاعیه و عنوان و نشانی پیوند را بررسی کنید.")
+		return
+	}
+	if (profile.FooterMobile!="" && !publicPhonePattern.MatchString(profile.FooterMobile)) ||
+		(profile.FooterLandline!="" && !publicPhonePattern.MatchString(profile.FooterLandline)) {
+		problem(w,422,"invalid_footer_phone","شماره تلفن پاورقی را با کد کشور وارد کنید، مثل ‎+989122635350.")
+		return
+	}
+	if (profile.EnamadID != "" || profile.EnamadCode != "") &&
+		(!enamadIDPattern.MatchString(profile.EnamadID) || !enamadCodePattern.MatchString(profile.EnamadCode)) {
+		problem(w, 422, "invalid_enamad", "شناسه عددی و کد رسمی اینماد را با هم وارد کنید.")
 		return
 	}
 	for _, links := range [][]storeLink{profile.MenuLinks, profile.FooterLinks} {

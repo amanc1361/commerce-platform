@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"commerce-platform/backend/internal/changehistory"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"net/http"
@@ -29,6 +30,10 @@ func (s *Server) bulkStock(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer tx.Rollback(ctx)
+		if err := changehistory.SetActor(ctx, tx); err != nil {
+			problem(w, 500, "stock", "ثبت تغییر موجودی انجام نشد.")
+			return
+		}
 		var product string
 		// Keep the sale unit immutable once configured. Historical orders and open carts keep their original meaning.
 		err = tx.QueryRow(ctx, `UPDATE product_variants v SET sale_step_grams=$2 WHERE v.id=$1 AND (sale_step_grams=$2 OR (sale_step_grams IS NULL AND NOT EXISTS(SELECT 1 FROM order_items WHERE variant_id=v.id) AND NOT EXISTS(SELECT 1 FROM cart_items WHERE variant_id=v.id) AND NOT EXISTS(SELECT 1 FROM inventory WHERE variant_id=v.id AND on_hand<>0))) RETURNING product_id::text`, id, in.Step).Scan(&product)

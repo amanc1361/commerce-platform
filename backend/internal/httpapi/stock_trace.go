@@ -3,12 +3,14 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"github.com/dysonkala/platform/backend/internal/stocktrace"
+	"commerce-platform/backend/internal/stocktrace"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"net/http"
 	"strings"
+
+	"commerce-platform/backend/internal/changehistory"
 )
 
 type stockReceipt struct {
@@ -53,6 +55,10 @@ func (s *Server) receiveStock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(ctx)
+	if err := changehistory.SetActor(ctx, tx); err != nil {
+		problem(w, 500, "stock", "ثبت تغییر موجودی انجام نشد.")
+		return
+	}
 	var mode string
 	var available, reserved int
 	var weighted bool
@@ -120,7 +126,7 @@ func (s *Server) stockCodeList(w http.ResponseWriter, r *http.Request) {
 	write(w, 200, map[string]any{"data": result})
 }
 func (s *Server) traceSearch(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(r.Context(), `SELECT o.id::text AS order_id,o.number,o.status::text,u.phone,i.product_name,i.sku,c.code,a.quantity,coalesce((SELECT sum(quantity) FROM stock_returns x WHERE x.stock_id=a.stock_id AND x.item_id=a.item_id),0)::int AS returned FROM stock_codes c JOIN stock_allocations a ON a.stock_id=c.id JOIN order_items i ON i.id=a.item_id JOIN orders o ON o.id=i.order_id JOIN users u ON u.id=o.user_id WHERE c.code=$1 ORDER BY o.created_at DESC,i.id LIMIT 51 OFFSET $2`, strings.TrimSpace(r.URL.Query().Get("code")), intParam(r, "offset", 0, 0, 100000000))
+	rows, err := s.db.Query(r.Context(), `SELECT o.id::text AS order_id,o.number,o.status::text,COALESCE(u.phone,''),i.product_name,i.sku,c.code,a.quantity,coalesce((SELECT sum(quantity) FROM stock_returns x WHERE x.stock_id=a.stock_id AND x.item_id=a.item_id),0)::int AS returned FROM stock_codes c JOIN stock_allocations a ON a.stock_id=c.id JOIN order_items i ON i.id=a.item_id JOIN orders o ON o.id=i.order_id JOIN users u ON u.id=o.user_id WHERE c.code=$1 ORDER BY o.created_at DESC,i.id LIMIT 51 OFFSET $2`, strings.TrimSpace(r.URL.Query().Get("code")), intParam(r, "offset", 0, 0, 100000000))
 	if err == nil {
 		var list []map[string]any
 		list, err = pgx.CollectRows(rows, pgx.RowToMap)

@@ -1,0 +1,8 @@
+{
+  "sources": {
+    "backend": "cb18cc499d3883dec28f71578e6f74ef37d0e256",
+    "admin": "ae0e039be5b3c3f06caed61e14feef7d94941f1b"
+  },
+  "migration_baseline": 47,
+  "scope": "Tracked backend and admin source only; deployment configuration preserved. No data or credentials copied."
+}

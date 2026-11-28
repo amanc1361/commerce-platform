@@ -11,6 +11,8 @@ import "../admin-integrations.css";
 import "../admin-torob.css";
 import "../admin-modern.css";
 import "../admin-variant-matrix.css";
+import "../product-workbench.css";
+import "../storefront-builder.css";
 
 async function storeName() {
   const base = (process.env.INTERNAL_API_URL || "http://localhost:8080/api/v1").replace(/\/$/, "");
@@ -32,6 +34,7 @@ async function storeName() {
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   return <AdminShell
     storeName={await storeName()}
+    customerDestination="/admin-login"
     storefrontHref={process.env.ADMIN_STOREFRONT_URL}
   >{children}</AdminShell>;
 }

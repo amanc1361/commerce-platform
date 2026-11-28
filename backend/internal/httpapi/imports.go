@@ -1,15 +1,13 @@
 package httpapi
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/dysonkala/platform/backend/internal/auth"
-	"github.com/dysonkala/platform/backend/internal/importer"
+	"commerce-platform/backend/internal/auth"
+	"commerce-platform/backend/internal/importer"
 )
 
 func (s *Server) adminImports(w http.ResponseWriter, r *http.Request) {
@@ -73,10 +71,5 @@ func (s *Server) adminCreateImport(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusUnprocessableEntity, "invalid_import", err.Error())
 		return
 	}
-	go func(created importer.Job) {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
-		defer cancel()
-		_, _ = s.imports.Run(ctx, created)
-	}(job)
 	write(w, http.StatusAccepted, map[string]any{"data": job})
 }

@@ -65,7 +65,7 @@ export function OTPForm({ onLogin, redirectTo }: { onLogin?: () => void; redirec
     setMessage("");
     try {
       const session = await storefrontAuth.verifyOTP(toLatinDigits(phone), toLatinDigits(code));
-      sessionStorage.setItem("dysonkala_access", session.access_token);
+      sessionStorage.setItem("commerce_access", session.access_token);
       const target = localReturn(redirectTo ?? search.get("return"));
       if(session.guest_cart_merged && (!target || ["/cart","/checkout"].includes(target)) && !redirectTo) location.href="/cart?merged=1";
       else if (target) location.href = target;

@@ -1,3 +1,4 @@
+import "./seo-workspace.css";
 import type { Metadata, Viewport } from "next";
 import { getStoreProfile } from "@/lib/store-profile";
 import { palettePresets, paletteStyle, validPalette } from "@/lib/palettes";

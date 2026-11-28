@@ -1,4 +1,7 @@
 export const adminNavigation = {
+  seo: { label: "مرکز سئو", description: "بررسی صفحات و اصلاح گروهی سئو" },
+  builder: { label: "طراحی فروشگاه", description: "قالب‌ها، بخش‌ها و انتشار صفحات" },
+  history: { label: "تاریخچه تغییرات", description: "تغییرات داخلی محصولات و سفارش‌ها" },
   dashboard: { label: "داشبورد", description: "نمای کلی فروشگاه" },
   customers: { label: "پرونده مشتریان", description: "جست‌وجوی مشتری و سابقه خرید" },
   orders: { label: "سفارش‌ها", description: "پیگیری و ارسال" },

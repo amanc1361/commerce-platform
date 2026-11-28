@@ -5,3 +5,8 @@ node_modules/
 !.env.example
 backups/
 .store/
+test-results/
+playwright-report/
+__pycache__/
+
+.next-validation/

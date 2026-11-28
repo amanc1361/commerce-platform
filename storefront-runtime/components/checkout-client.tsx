@@ -1,0 +1,110 @@
+"use client";
+
+import Link from "next/link";
+import {FormEvent,useEffect,useState} from "react";
+import {BadgePercent,Check,Tag} from "lucide-react";
+import {api,requireLogin} from "@/lib/api";
+import {formatRial,formatPrice,toLatinDigits} from "@/lib/format";
+import type {Address,Cart,PromotionQuote,ShippingMethod} from "@/lib/types";
+import {createStorefrontClient} from "@/lib/storefront-client";
+
+const storefront=createStorefrontClient(api);
+
+function checkoutKey(cartID:string){
+  const storageKey=`dysonkala_checkout_${cartID}`;
+  const existing=sessionStorage.getItem(storageKey);
+  if(existing)return existing;
+  const created=crypto.randomUUID();
+  sessionStorage.setItem(storageKey,created);
+  return created;
+}
+
+export function CheckoutClient(){
+  const [balance,setBalance]=useState(0);
+  const [wallet,setWallet]=useState(0);
+  useEffect(()=>{api<{enabled:boolean;balance:number}>("/wallet").then(w=>setBalance(w.enabled?w.balance:0)).catch(()=>setBalance(0))},[]);
+  const [cart,setCart]=useState<Cart>();
+  const [addresses,setAddresses]=useState<Address[]>([]);
+  const [methods,setMethods]=useState<ShippingMethod[]>([]);
+  const [addressId,setAddressId]=useState("");
+  const [shipping,setShipping]=useState("");
+  const [promotionCode,setPromotionCode]=useState("");
+  const [promotion,setPromotion]=useState<PromotionQuote>();
+  const [note,setNote]=useState("");
+  const [message,setMessage]=useState("در حال دریافت اطلاعات تسویه‌حساب…");
+  const [busy,setBusy]=useState(false);
+  const [promotionBusy,setPromotionBusy]=useState(false);
+  const province=addresses.find(address=>address.id===addressId)?.province;
+  const subtotal=cart?.subtotal_rial;
+  const [shippingError,setShippingError]=useState("");
+
+  async function load(){
+    try{
+      const [currentCart,currentAddresses]=await Promise.all([storefront.cart(),storefront.addresses()]);
+      setCart(currentCart);setAddresses(currentAddresses);
+      setAddressId(currentAddresses[0]?.id||"");setMessage("");
+    }catch(error){if(!requireLogin(error,"/checkout"))setMessage(error instanceof Error?error.message:"دریافت اطلاعات انجام نشد")}
+  }
+  useEffect(()=>{void load()},[]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    setMethods([]);setShipping("");setPromotion(undefined);setShippingError("");
+    if(addressId&&province&&subtotal!==undefined){
+      storefront.shippingMethods(subtotal,province,controller.signal).then(items=>{
+        if(!controller.signal.aborted){setMethods(items);setShipping(items[0]?.code||"");if(!items.length)setShippingError("برای این استان روش ارسال فعالی وجود ندارد.")}
+      }).catch(()=>{if(!controller.signal.aborted)setShippingError("دریافت روش‌های ارسال انجام نشد.")});
+    }
+    return ()=>controller.abort();
+  },[addressId,province,subtotal]);
+
+  async function addAddress(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();setMessage("");const form=new FormData(event.currentTarget);
+    try{
+      const address=await storefront.addAddress({
+        title:"نشانی ارسال",
+        recipient_name:String(form.get("name")??""),
+        phone:toLatinDigits(String(form.get("phone")??"")),
+        province:String(form.get("province")??""),
+        city:String(form.get("city")??""),
+        address:String(form.get("address")??""),
+        postal_code:toLatinDigits(String(form.get("postal")??"")),
+      });
+      setAddresses(value=>[address,...value]);setAddressId(address.id);event.currentTarget.reset();setMessage("نشانی ذخیره شد.");
+    }catch(error){setMessage(error instanceof Error?error.message:"ذخیره نشانی انجام نشد")}
+  }
+
+  async function applyPromotion(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();setPromotion(undefined);setPromotionBusy(true);setMessage("");
+    try{
+      const result=await storefront.quotePromotion({code:promotionCode.trim(),shipping_method:shipping,address_id:addressId});
+      setPromotion(result);setPromotionCode(result.code);setMessage(`کد ${result.code} اعمال شد.`);
+    }catch(error){setMessage(error instanceof Error?error.message:"اعمال کد تخفیف انجام نشد")}
+    finally{setPromotionBusy(false)}
+  }
+
+  async function order(){
+    if(!cart?.items.length){setMessage("سبد خرید خالی است.");return}
+    if(!addressId||!shipping){setMessage("نشانی و روش ارسال را انتخاب کنید.");return}
+    setBusy(true);setMessage("");
+    try{
+      const result=await storefront.createOrder({
+        address_id:addressId,shipping_method:shipping,promotion_code:promotion?.code||"",note:note.trim(),wallet_rial:Math.min(wallet,total),
+      },checkoutKey(cart.id));
+      if(result.payment_url){location.assign(result.payment_url);return}
+      location.assign(`/payment-result?order=${encodeURIComponent(result.id)}&status=${result.status==="paid"?"success":"pending"}`);
+    }catch(error){setMessage(error instanceof Error?error.message:"ثبت سفارش انجام نشد");setBusy(false)}
+  }
+
+  if(!cart)return <p className="commerce-message" role="status">{message}</p>;
+  if(!cart.items.length)return <div className="empty-state"><h2>سبد خرید برای تسویه‌حساب خالی است.</h2><p>ابتدا یک محصول موجود را به سبد اضافه کنید.</p><Link className="buy-button" href="/shop">بازگشت به فروشگاه</Link></div>;
+  const delivery=methods.find(method=>method.code===shipping)?.price_rial||0;
+  const discount=promotion?.amount_rial||0;
+  const total=cart.subtotal_rial+delivery-discount;
+  return <div className="checkout-layout"><section className="checkout-steps">
+    {shippingError&&<p role="status">{shippingError}</p>}
+    <div className="checkout-step"><header><span>۱</span><div><h2>نشانی تحویل</h2><p>سفارش به این نشانی ارسال می‌شود.</p></div></header>{addresses.map(address=><label className="choice-card" key={address.id}><input type="radio" name="address" checked={addressId===address.id} onChange={()=>setAddressId(address.id)}/><span><b>{address.recipient_name}</b><small>{address.province}، {address.city}، {address.address} — <bdi dir="ltr">{address.postal_code}</bdi></small></span></label>)}<details open={!addresses.length}><summary>افزودن نشانی جدید</summary><form className="address-form" onSubmit={addAddress}><input name="name" placeholder="نام گیرنده" required/><input name="phone" dir="ltr" inputMode="tel" placeholder="09123456789" required/><input name="province" placeholder="استان" required/><input name="city" placeholder="شهر" required/><textarea name="address" placeholder="نشانی کامل" required/><input name="postal" dir="ltr" inputMode="numeric" pattern="[0-9۰-۹]{10}" placeholder="کد پستی ۱۰ رقمی" required/><button>ذخیره نشانی</button></form></details></div>
+    <div className="checkout-step"><header><span>۲</span><div><h2>روش ارسال</h2><p>هزینهٔ نهایی پیش از پرداخت مشخص است.</p></div></header>{methods.length?methods.map(method=><label className="choice-card" key={method.code}><input type="radio" name="shipping" checked={shipping===method.code} onChange={()=>{setShipping(method.code);setPromotion(undefined);setMessage(promotion?"پس از تغییر روش ارسال، کد تخفیف را دوباره بررسی کنید.":"")}}/><span><b>{method.title}</b><small>{method.description}{method.description&&" — "}{method.price_rial?formatPrice(method.price_rial):"رایگان"}</small></span></label>):<p>روش ارسال فعالی تعریف نشده است.</p>}</div>
+    <div className="checkout-step promotion-step"><header><span>۳</span><div><h2>کد تخفیف</h2><p>کد را پیش از ثبت سفارش بررسی کنید.</p></div></header><form className="promotion-code-form" onSubmit={applyPromotion}><Tag aria-hidden="true"/><input dir="ltr" autoComplete="off" value={promotionCode} onChange={event=>{setPromotionCode(event.target.value.toUpperCase());setPromotion(undefined)}} placeholder="مثلاً SAVE20" required/><button disabled={promotionBusy||!shipping}>{promotionBusy?"در حال بررسی…":"اعمال کد"}</button></form>{promotion&&<div className="promotion-applied"><Check/><span><b>{promotion.name}</b><small>{formatPrice(promotion.amount_rial)} از مبلغ سفارش کم شد.</small></span></div>}</div>
+    <div className="checkout-step"><header><span>۴</span><div><h2>یادداشت سفارش</h2><p>اختیاری؛ برای توضیح کوتاه دربارهٔ تحویل.</p></div></header><textarea className="order-note" maxLength={1000} value={note} onChange={event=>setNote(event.target.value)} placeholder="مثلاً ساعت مناسب برای تحویل"/></div>
+  </section><aside className="order-summary"><h2>مبلغ پرداخت</h2>{balance>0&&<label>استفاده از کیف پول (ریال) · مانده {formatPrice(balance)}<input type="number" min="0" max={Math.min(balance,total)} value={Math.min(wallet,total)} onChange={e=>setWallet(Math.min(balance,total,Math.max(0,Math.floor(Number(e.target.value)))))} /><small>پرداخت از درگاه {formatRial(total-Math.min(wallet,total))}</small></label>}<p><span>کالاها</span><b>{formatPrice(cart.subtotal_rial)}</b></p><p><span>ارسال</span><b>{delivery?formatPrice(delivery):"رایگان"}</b></p>{promotion&&<p className="promotion-discount"><span><BadgePercent/> تخفیف</span><b>− {formatPrice(discount)}</b></p>}<p className="summary-total"><span>جمع</span><b>{formatPrice(total)}</b></p><button className="buy-button" onClick={order} disabled={busy||!addressId||!shipping}>{busy?"در حال ثبت…":"ثبت سفارش و پرداخت"}</button><small className="payment-assurance">مبلغ‌ها به ریال هستند. موجودی کالا تا ۳۰ دقیقه برای پرداخت رزرو می‌شود.</small><p role="status">{message}</p></aside></div>;
+}

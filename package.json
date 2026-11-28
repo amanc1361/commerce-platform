@@ -1,0 +1,16 @@
+{
+  "name": "commerce-platform",
+  "private": true,
+  "workspaces": [
+    "packages/storefront-contract",
+    "themes/reference",
+    "themes/classic",
+    "storefront-runtime",
+    "packages/next-storefront"
+  ],
+  "scripts": {
+    "dev:storefront": "npm run dev --workspace=@commerce/storefront",
+    "build:storefront": "npm run build --workspace=@commerce/storefront",
+    "typecheck:storefront": "npm run typecheck --workspace=@commerce/storefront"
+  }
+}

@@ -2,11 +2,11 @@ package httpapi
 
 import (
 	"errors"
-	"github.com/dysonkala/platform/backend/internal/stocktrace"
+	"commerce-platform/backend/internal/stocktrace"
 	"net/http"
 	"strings"
 
-	"github.com/dysonkala/platform/backend/internal/aftersales"
+	"commerce-platform/backend/internal/aftersales"
 	"github.com/go-chi/chi/v5"
 )
 

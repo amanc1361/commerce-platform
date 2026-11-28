@@ -1,5 +1,7 @@
 "use client";
 
+import {AdminSettingsLastChange} from "./admin-settings-last-change";
+
 import { useAdminPermissions } from "./admin-shell";
 import { ExternalCatalogKey } from "./external-catalog-key";
 import { BasalamWorkspace } from "./basalam-workspace";
@@ -41,7 +43,7 @@ export function AdminIntegrations() {
       : kind === "basalam" ? (clientSecret?JSON.stringify({client_secret:clientSecret}):"")
       : String(form.get("secret") || "").trim();
     try {
-      const result = await api<Integration>(`/admin/settings/integrations/${kind}`, { method: "PUT", body: JSON.stringify({ provider: settings[kind].provider, enabled: settings[kind].enabled, config: settings[kind].config, secret }) });
+      const result = await api<Integration>(`/admin/settings/integrations/${kind}`, { method: "PUT", body: JSON.stringify({ provider: kind === "payment" ? String(form.get("provider")) : settings[kind].provider, enabled: settings[kind].enabled, config: settings[kind].config, secret }) });
       update(kind, result); element.reset(); setMessage(kind === "sms" ? "تنظیمات ارسال رمز یک‌بارمصرف ذخیره شد." : kind === "payment" ? "تنظیمات درگاه پرداخت ذخیره شد." : kind === "torob" ? "تنظیمات اتصال ترب ذخیره شد." : "تنظیمات اتصال باسلام ذخیره شد."); if(kind==="basalam")void loadBasalamStatus();
     } catch (error) { setMessage(error instanceof Error ? error.message : "ذخیره تنظیمات انجام نشد."); } finally { setBusy(undefined); }
   }
@@ -49,7 +51,7 @@ export function AdminIntegrations() {
   async function basalamAction(action:"connect"|"sync"|"webhook") { if(!canWrite)return; const popup=action==="connect"?window.open("about:blank","basalam-oauth","popup,width=720,height=760"):null;setBusy("basalam");setMessage("");try{if(action==="connect"){const result=await api<{authorization_url:string}>("/admin/integrations/basalam/oauth/start",{method:"POST"});if(popup)popup.location.href=result.authorization_url;else location.href=result.authorization_url;setMessage("پس از تأیید دسترسی در باسلام، وضعیت اتصال را به‌روزرسانی کنید.");}else if(action==="sync"){const result=await api<{queued:number}>("/admin/integrations/basalam/sync",{method:"POST",body:"{}"});setMessage(`${result.queued.toLocaleString("fa-IR")} محصول در صف همگام‌سازی باسلام قرار گرفت.`);}else{await api("/admin/integrations/basalam/webhook/register",{method:"POST"});setMessage("Webhook باسلام ثبت شد.");}await loadBasalamStatus();}catch(error){popup?.close();setMessage(error instanceof Error?error.message:"انجام عملیات باسلام ممکن نشد.");}finally{setBusy(undefined)}}
 
   const sms = settings.sms, payment = settings.payment, torob = settings.torob, basalam=settings.basalam;
-  return <section className="admin-integrations">
+  return <section className="admin-integrations"><AdminSettingsLastChange section="services"/>
     <div className="admin-section-title"><div><span>اتصال سرویس‌ها</span><h2>سرویس‌ها و کانال‌های فروش</h2><p>پرداخت، پیامک، ترب و باسلام را بدون تغییر فایل‌های سرور مدیریت کنید.</p></div><ShieldCheck aria-hidden="true" /></div>
     <div className="integration-security"><KeyRound /><div><b>کلیدها محرمانه می‌مانند</b><p>مقدار کلید ذخیره‌شده نمایش داده نمی‌شود. برای حفظ کلید فعلی، فیلد کلید جدید را خالی بگذارید.</p></div></div>
     <p className="admin-message" role="status">{message}</p>
@@ -66,7 +68,7 @@ export function AdminIntegrations() {
       <form onSubmit={event => void save(event, "payment")} className="integration-card">
         <header><span><CreditCard /></span><div><p>تسویه سفارش</p><h3>درگاه پرداخت آنلاین</h3></div><label className="integration-switch"><input disabled={!canWrite} type="checkbox" checked={payment.enabled} onChange={event => update("payment", { enabled: event.target.checked })} /><i /><b>{payment.enabled ? "فعال" : "غیرفعال"}</b></label></header>
         <div className="integration-status"><span data-ready={payment.secret_configured}><CheckCircle2 />{payment.secret_configured ? "شناسه درگاه ثبت شده" : "شناسه درگاه ثبت نشده"}</span><small>مبلغ سفارش با واحد ریال برای درگاه ارسال می‌شود.</small></div>
-        <label>درگاه<select disabled={!canWrite} value={payment.provider} onChange={event => update("payment", { provider: event.target.value })}><option value="zibal">زیبال</option></select></label>
+        <label>درگاه<select name="provider" disabled={!canWrite} value="zibal"><option value="zibal">زیبال</option></select></label>
         <label>Merchant جدید<small>{payment.secret_configured ? "برای حفظ Merchant فعلی این فیلد را خالی بگذارید." : "Merchant دریافتی از پنل زیبال را وارد کنید."}</small><input disabled={!canWrite} name="secret" type="password" dir="ltr" autoComplete="new-password" placeholder={payment.secret_configured ? "••••••••••••••••" : "Merchant"} /></label>
         <div className="integration-flow"><b>جریان پرداخت</b><ol><li>ساخت تراکنش امن</li><li>انتقال مشتری به درگاه</li><li>بازگشت و تأیید مبلغ سفارش</li></ol></div>
         <footer><p>در صورت غیرفعال‌بودن، سفارش آنلاین وارد مرحله پرداخت نمی‌شود.</p><button disabled={!canWrite || busy === "payment"}>{busy === "payment" ? "در حال ذخیره…" : "ذخیره تنظیمات درگاه"}</button></footer>
@@ -75,8 +77,8 @@ export function AdminIntegrations() {
         <header><span><Link2 /></span><div><p>کانال فروش و همگام‌سازی</p><h3>اتصال رسمی ترب</h3></div><label className="integration-switch"><input disabled={!canWrite} type="checkbox" checked={torob.enabled} onChange={event => update("torob", { enabled: event.target.checked })} /><i /><b>{torob.enabled ? "فعال" : "غیرفعال"}</b></label></header>
         <div className="integration-status"><span data-ready={torob.secret_configured}><CheckCircle2 />{torob.secret_configured ? "کلیدهای محرمانه ثبت شده‌اند" : "کلید خروجی هنوز ثبت نشده"}</span><small>Product API و رهگیری سفارش بدون کلید خروجی کار می‌کنند؛ Webhook و Shop API کلید جدا دارند.</small></div>
         <div className="integration-fields-grid">
-          <label>نشانی کامل فروشگاه<input required={torob.enabled} readOnly={!canWrite} dir="ltr" value={torob.config.store_url || ""} onChange={event => config("torob", "store_url", event.target.value.trim())} placeholder="https://dysonkala.ir" /></label>
-          <label>دامنه ثبت‌شده در ترب<input readOnly={!canWrite} dir="ltr" value={torob.config.domain || ""} onChange={event => config("torob", "domain", event.target.value.trim())} placeholder="dysonkala.ir" /></label>
+          <label>نشانی کامل فروشگاه<input required={torob.enabled} readOnly={!canWrite} dir="ltr" value={torob.config.store_url || ""} onChange={event => config("torob", "store_url", event.target.value.trim())} placeholder="https://shop.example.com" /></label>
+          <label>دامنه ثبت‌شده در ترب<input readOnly={!canWrite} dir="ltr" value={torob.config.domain || ""} onChange={event => config("torob", "domain", event.target.value.trim())} placeholder="shop.example.com" /></label>
         </div>
         <div className="integration-options">
           {[["product_api_enabled", "Product API v3"], ["webhook_enabled", "Webhook سریع محصولات"], ["shop_api_enabled", "Shop API پنل ترب"], ["order_tracking_enabled", "رهگیری سفارش‌های ترب"]].map(([key, title]) => <label key={key}><input disabled={!canWrite} type="checkbox" checked={torob.config[key] === "true"} onChange={event => config("torob", key, String(event.target.checked))} /><span>{title}</span></label>)}

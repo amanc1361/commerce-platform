@@ -1,5 +1,7 @@
 "use client";
 
+import { AdminSavedViews, useAdminListUrl, type AdminFilters } from "./admin-saved-views";
+
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUpLeft, Boxes, ChevronLeft, ChevronRight, Package, Search, X } from "lucide-react";
 import { useAdminPermissions } from "./admin-shell";
@@ -29,6 +31,7 @@ export function AdminInventory() {
   const [query, setQuery] = useState("");
   const [submittedQuery, setSubmittedQuery] = useState("");
   const [low, setLow] = useState(false);
+  const [outOfStock,setOutOfStock]=useState(false);
   const [selected, setSelected] = useState<Inventory>();
   const [movements, setMovements] = useState<Movement[]>();
   const [message, setMessage] = useState("");
@@ -36,6 +39,16 @@ export function AdminInventory() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
+  const filters = {q: submittedQuery, low_stock: low ? "true" : "", out_of_stock: outOfStock ? "true" : ""};
+  function applyFilters(values: AdminFilters) {
+    setQuery(values.q || ""); setSubmittedQuery(values.q || "");
+    setLow(values.low_stock === "true"); setOutOfStock(values.out_of_stock === "true"); setOffset(0);
+  }
+  const urlReady = useAdminListUrl({...filters, page:String(offset/pageSize+1)}, values => {
+    applyFilters(values);
+    const parsed=Number(values.page);
+    setOffset(Number.isInteger(parsed) && parsed>0 && parsed<=4001 ? (parsed-1)*pageSize : 0);
+  });
   const selectedId = selected?.variant_id;
   const detailRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -46,7 +59,8 @@ export function AdminInventory() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams({ limit: String(pageSize), offset: String(offset), low_stock: String(low) });
+    if (!urlReady) return;
+    const params = new URLSearchParams({ limit: String(pageSize), offset: String(offset), low_stock: String(low), out_of_stock: String(outOfStock) });
     if (submittedQuery) params.set("q", submittedQuery);
     setLoading(true);
     setMessage("");
@@ -55,7 +69,7 @@ export function AdminInventory() {
       .catch(error => { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "دریافت موجودی انجام نشد."); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [offset, submittedQuery, low, version]);
+  }, [offset, submittedQuery, low, outOfStock, version, urlReady]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -112,11 +126,13 @@ export function AdminInventory() {
     <div className="inventory-split" data-detail={Boolean(selected)}>
       <div className="inventory-register" aria-busy={loading}>
         <div className="inventory-register-head"><h2>فهرست موجودی</h2>{page && <span>{number.format(total)} تنوع</span>}</div>
+        <AdminSavedViews section="inventory" filters={filters} apply={applyFilters}/>
         <form className="inventory-filters" onSubmit={event => { event.preventDefault(); setOffset(0); setSubmittedQuery(query.trim()); }}>
           <label className="inventory-search"><Search size={17} aria-hidden="true"/>
-            <input value={query} onChange={event => setQuery(event.target.value)} placeholder="نام کالا یا کد SKU" aria-label="جست‌وجوی نام کالا یا کد SKU"/>
+            <input value={query} onChange={event => setQuery(event.target.value)} placeholder="نام، مدل، SKU یا بارکد" aria-label="جست‌وجوی نام، مدل، SKU یا بارکد"/>
           </label>
           <label className="inventory-toggle"><input type="checkbox" checked={low} onChange={event => { setLow(event.target.checked); setOffset(0); }}/> فقط کم‌موجود</label>
+          <label className="inventory-toggle"><input type="checkbox" checked={outOfStock} onChange={event=>{setOutOfStock(event.target.checked);setOffset(0)}}/> فقط ناموجود</label>
           <button className="inventory-primary">جست‌وجو</button>
         </form>
         {message && <p className="inventory-feedback" role="alert">{message}</p>}

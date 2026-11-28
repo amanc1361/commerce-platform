@@ -134,8 +134,8 @@ input[type=checkbox]:checked{accent-color:var(--palette-olive-medium)}.available
 .category-list button[aria-pressed=true],.admin-shell :where(.admin-sidebar) nav a:hover{background:var(--palette-cream-warm);color:var(--palette-olive-dark)}.category-list button[aria-pressed=true]{border-color:var(--palette-olive-earth)}
 
 /* Keep semantic states distinct from the decorative palette. */
-.success,.is-success,[data-status=success],.payment-success{color:var(--palette-olive-dark)}.success-badge,.status-success{background:var(--palette-cream-light);color:var(--palette-olive-dark)}
-.warning,.status-warning{color:var(--palette-olive-medium)}.error,.status-error,[role=alert]{color:var(--palette-olive-medium)}
+.success,.is-success,[data-status=success],.payment-success{color:var(--state-success,var(--palette-olive-dark))}.success-badge,.status-success{background:var(--state-success-surface,var(--palette-cream-light));color:var(--state-success,var(--palette-olive-dark))}
+.warning,.status-warning{color:var(--state-warning,var(--palette-olive-medium))}.error,.status-error,[role=alert]{color:var(--state-error,var(--palette-olive-medium))}
 
 @media(max-width:700px){
   .site-header{background:rgb(from var(--palette-olive-strong) r g b / 0.97)}
@@ -166,7 +166,7 @@ input[type=checkbox]:checked{accent-color:var(--palette-olive-medium)}.available
 }
 
 body{background:linear-gradient(145deg,var(--palette-cream-warm) 0%,var(--palette-cream-light) 47%,var(--palette-cream-warm) 100%);color:var(--palette-brown-dark)}
-.gallery-room{background-image:none}
+.gallery-room{background-image:url('/assets/gallery-warm.webp')}
 .announcement{background:var(--palette-cream-light);color:var(--palette-brown-dark);border-color:var(--theme-border)}
 .site-header{background:rgb(from var(--palette-olive-dark) r g b / 0.98);color:var(--palette-cream-light);border-color:rgb(from var(--palette-cream-light) r g b / 0.28);box-shadow:0 10px 30px rgb(from var(--palette-brown-dark) r g b / 0.22)}
 .site-header .brand,.site-header .desktop-nav,.site-header .header-actions{color:var(--palette-cream-light)}

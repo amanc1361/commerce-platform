@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	torobintegration "github.com/dysonkala/platform/backend/internal/torob"
+	torobintegration "commerce-platform/backend/internal/torob"
 )
 
 func (s *Server) authenticateTorob(w http.ResponseWriter, r *http.Request) bool {

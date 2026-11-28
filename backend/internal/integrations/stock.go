@@ -3,7 +3,7 @@ package integrations
 import (
 	"context"
 	"errors"
-	"github.com/dysonkala/platform/backend/internal/auth"
+	"commerce-platform/backend/internal/auth"
 	"github.com/jackc/pgx/v5"
 	"strconv"
 )
@@ -47,7 +47,7 @@ func (s *Service) NotifyAvailableStock(ctx context.Context) error {
 		err = s.DB.QueryRow(ctx, `WITH candidate AS (
    SELECT w.user_id,w.variant_id,u.phone,s.sku FROM stock_watches w JOIN storefront_stock s USING(variant_id)
    JOIN users u ON u.id=w.user_id WHERE w.sms_sent_at IS NULL AND w.ready_at IS NOT NULL AND w.next_attempt<=now()
-   AND u.is_active AND s.purchasable ORDER BY w.next_attempt FOR UPDATE OF w SKIP LOCKED LIMIT 1)
+   AND u.is_active AND u.phone IS NOT NULL AND s.purchasable ORDER BY w.next_attempt FOR UPDATE OF w SKIP LOCKED LIMIT 1)
    UPDATE stock_watches w SET next_attempt=now()+interval '15 minutes' FROM candidate c
    WHERE w.user_id=c.user_id AND w.variant_id=c.variant_id RETURNING c.user_id::text,c.variant_id::text,c.phone,c.sku`).Scan(&user, &variant, &phone, &sku)
 		if errors.Is(err, pgx.ErrNoRows) {

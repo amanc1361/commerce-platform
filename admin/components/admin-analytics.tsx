@@ -2,6 +2,7 @@
 
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {Activity,AlertTriangle,Banknote,Download,Eye,PackageCheck,RefreshCw,ShoppingBag} from "lucide-react";
+import {AdminOutbox} from "./admin-outbox";
 import {CatalogActivity} from "./catalog-operations";
 import {api,APIError} from "@/lib/api";
 import {formatPrice} from "@/lib/format";
@@ -36,6 +37,21 @@ function downloadReport(report: Snapshot) {
 export function AdminAnalytics(){
   const [days,setDays]=useState(30);const [snapshot,setSnapshot]=useState<Snapshot>();const [message,setMessage]=useState("");const [loading,setLoading]=useState(true);
   const permissions = useAdminPermissions();
+  const canReadOrders=permissions.includes("orders.read");
+  const canReadReturns=permissions.includes("returns.read");
+  const canReadInventory=permissions.includes("catalog.read");
+  const [queueOpen,setQueueOpen]=useState(false);
+  const [queueRevision,setQueueRevision]=useState(0);
+  const [queueCounts,setQueueCounts]=useState<Record<string,number>>({});
+  useEffect(()=>{
+    const controller=new AbortController();
+    if (canReadOrders || canReadReturns || canReadInventory) {
+      void api<Record<string,number>>("/admin/queue-counts",{signal:controller.signal})
+        .then(counts=>{if(!controller.signal.aborted)setQueueCounts(counts)})
+        .catch(()=>{if(!controller.signal.aborted)setQueueCounts({})});
+    }
+    return ()=>controller.abort();
+  },[canReadOrders,canReadReturns,canReadInventory,queueRevision]);
   const latest = useRef(0);
   const load = useCallback(async () => {
     const request = ++latest.current;
@@ -69,7 +85,7 @@ export function AdminAnalytics(){
             <option value="7">۷ روز</option><option value="30">۳۰ روز</option><option value="90">۹۰ روز</option>
           </select></label>
           <button type="button" disabled={loading || !snapshot || !!message || snapshot.period_days !== days} onClick={()=>snapshot && downloadReport(snapshot)}><Download aria-hidden="true"/>خروجی CSV</button>
-          <button className="analytics-refresh" type="button" onClick={()=>void load()} disabled={loading}><RefreshCw aria-hidden="true"/>{loading?"در حال دریافت":"به‌روزرسانی"}</button>
+          <button className="analytics-refresh" type="button" onClick={()=>{void load();setQueueRevision(value=>value+1)}} disabled={loading}><RefreshCw aria-hidden="true"/>{loading?"در حال دریافت":"به‌روزرسانی"}</button>
         </div>
       </div>
     {message&&<p role="alert" className="admin-message admin-report-error">{message}</p>}
@@ -84,11 +100,14 @@ export function AdminAnalytics(){
       <div className="analytics-layout analytics-bottom"><article className="analytics-panel"><header><div><h3>محصولات پربازده</h3><p>بر پایه فروش و بازدید همین بازه</p></div></header>{snapshot.top_products.length?<div className="analytics-products">{snapshot.top_products.map(product=><div key={product.product_id}><span><b>{product.name}</b><small><Eye/> {product.views.toLocaleString("fa-IR")} بازدید · {product.units_sold.toLocaleString("fa-IR")} فروش</small></span><strong>{formatPrice(product.revenue_rial)}</strong></div>)}</div>:<p className="analytics-empty">با ثبت بازدید و فروش، محصولات برتر اینجا نمایش داده می‌شوند.</p>}</article>
         <article className="analytics-panel"><header><div><h3>سلامت عملیاتی</h3><p>صف رویداد، پرداخت و ممیزی مدیریت</p></div>{(snapshot.operations.failed_outbox>0||snapshot.operations.stale_payments>0)&&<AlertTriangle className="analytics-warning"/>}</header><div className="analytics-health"><span data-warning={snapshot.operations.failed_outbox>0}><small>رویداد ناموفق</small><b>{snapshot.operations.failed_outbox.toLocaleString("fa-IR")}</b></span><span><small>رویداد در صف</small><b>{snapshot.operations.pending_outbox.toLocaleString("fa-IR")}</b></span><span data-warning={snapshot.operations.stale_payments>0}><small>پرداخت معطل</small><b>{snapshot.operations.stale_payments.toLocaleString("fa-IR")}</b></span><span><small>عملیات مدیریتی ۲۴ ساعت</small><b>{snapshot.operations.audit_last_24_hours.toLocaleString("fa-IR")}</b></span></div></article></div></>}
     {!snapshot&&loading&&<div className="analytics-loading" aria-live="polite">در حال آماده‌سازی گزارش…</div>}
+    <button className="admin-outbox-toggle secondary" type="button" aria-expanded={queueOpen} onClick={()=>setQueueOpen(value=>!value)}>{queueOpen?"بستن صف رویدادها":"بررسی صف رویدادها"}</button>
+    {queueOpen&&<AdminOutbox changed={()=>{void load();setQueueRevision(value=>value+1)}}/>}
     <CatalogActivity days={days}/>
     <nav className="admin-quick-actions" aria-label="دسترسی سریع">
-      {permissions.includes("orders.read") && <Link href="/admin/orders"><ClipboardList aria-hidden="true"/>پیگیری سفارش‌ها<ArrowUpLeft aria-hidden="true"/></Link>}
+      {permissions.includes("orders.read") && <Link href="/admin/orders?status=processing"><ClipboardList aria-hidden="true"/>سفارش‌های در حال آماده‌سازی{queueCounts.orders!==undefined&&<b>{queueCounts.orders.toLocaleString("fa-IR")}</b>}<ArrowUpLeft aria-hidden="true"/></Link>}
+      {permissions.includes("returns.read") && <Link href="/admin/returns?status=requested">مرجوعی‌های در انتظار بررسی{queueCounts.returns!==undefined&&<b>{queueCounts.returns.toLocaleString("fa-IR")}</b>}<ArrowUpLeft aria-hidden="true"/></Link>}
       {permissions.includes("catalog.read") && <Link href="/admin/products"><Layers3 aria-hidden="true"/>مدیریت کالاها<ArrowUpLeft aria-hidden="true"/></Link>}
-      {permissions.includes("catalog.read") && <Link href="/admin/inventory"><Box aria-hidden="true"/>بررسی موجودی<ArrowUpLeft aria-hidden="true"/></Link>}
+      {permissions.includes("catalog.read") && <Link href="/admin/inventory?low_stock=true"><Box aria-hidden="true"/>کالاهای کم‌موجودی{queueCounts.inventory!==undefined&&<b>{queueCounts.inventory.toLocaleString("fa-IR")}</b>}<ArrowUpLeft aria-hidden="true"/></Link>}
     </nav>
   </section>;
 }

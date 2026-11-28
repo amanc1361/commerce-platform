@@ -8,7 +8,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/dysonkala/platform/backend/internal/auth"
+	"commerce-platform/backend/internal/auth"
+	"commerce-platform/backend/internal/changehistory"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 )
@@ -26,16 +27,29 @@ func (s *Server) myAdminPermissions(w http.ResponseWriter, r *http.Request) {
 	problem(w, 500, "permissions_failed", "دریافت مجوزها انجام نشد.")
 }
 
+type bulkCatalogExpected struct {
+	Price     *int64 `json:"price_rial"`
+	CompareAt *int64 `json:"compare_at_rial"`
+	State     string `json:"state"`
+}
+type bulkCatalogInput struct {
+	Expected map[string]bulkCatalogExpected `json:"expected,omitempty"`
+	IDs      []string                       `json:"ids"`
+	Price    *int64                         `json:"price_rial"`
+	State    string                         `json:"state"`
+}
+
+func (body bulkCatalogInput) valid() bool {
+	return len(body.IDs) > 0 && len(body.IDs) <= 100 && (body.Price != nil) != (body.State != "") &&
+		(body.Price == nil || *body.Price > 0) && (body.State == "" || body.State == "draft" || body.State == "archived")
+}
+
 func (s *Server) bulkCatalog(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		IDs   []string `json:"ids"`
-		Price *int64   `json:"price_rial"`
-		State string   `json:"state"`
-	}
+	var body bulkCatalogInput
 	if decodeJSON(w, r, &body) != nil {
 		return
 	}
-	if len(body.IDs) == 0 || len(body.IDs) > 100 || (body.Price != nil) == (body.State != "") || (body.Price != nil && *body.Price <= 0) || (body.State != "" && body.State != "draft" && body.State != "archived") {
+	if !body.valid() {
 		problem(w, 422, "invalid_bulk", "قیمت مثبت یا وضعیت معتبر و حداکثر ۱۰۰ انتخاب لازم است.")
 		return
 	}
@@ -46,13 +60,36 @@ func (s *Server) bulkCatalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(ctx)
+	if err := changehistory.SetActor(ctx, tx); err != nil {
+		problem(w, 500, "transaction_failed", "ثبت تغییرات انجام نشد.")
+		return
+	}
 	sort.Strings(body.IDs)
 	for index, id := range body.IDs {
 		if index > 0 && body.IDs[index-1] == id {
 			continue
 		}
 		var changed int64
+		expected, checkExpected := body.Expected[id]
 		if body.Price != nil {
+			// Lock the variant before its price, matching quick-edit lock order.
+			if _, err = tx.Exec(ctx, `SELECT id FROM product_variants WHERE id=$1 FOR UPDATE`, id); err != nil {
+				problem(w, 409, "bulk_conflict", "انتخاب‌ها را بررسی کنید.")
+				return
+			}
+			if _, err = tx.Exec(ctx, `SELECT variant_id FROM variant_prices WHERE variant_id=$1 FOR UPDATE`, id); err != nil {
+				problem(w, 409, "bulk_conflict", "انتخاب‌ها را بررسی کنید.")
+				return
+			}
+			if checkExpected {
+				var matches bool
+				err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM product_variants v LEFT JOIN variant_prices vp ON vp.variant_id=v.id
+                    WHERE v.id=$1 AND vp.price_rial IS NOT DISTINCT FROM $2::bigint AND vp.compare_at_rial IS NOT DISTINCT FROM $3::bigint)`, id, expected.Price, expected.CompareAt).Scan(&matches)
+				if err != nil || !matches {
+					problem(w, 409, "bulk_stale", "قیمت یکی از انتخاب‌ها پس از پیش‌نمایش تغییر کرده است. پیش‌نمایش را دوباره بگیرید.")
+					return
+				}
+			}
 			err = tx.QueryRow(ctx, `WITH saved AS (
      INSERT INTO variant_prices(variant_id,price_rial) SELECT id,$2 FROM product_variants WHERE id=$1
      ON CONFLICT(variant_id) DO UPDATE SET price_rial=excluded.price_rial,updated_at=now()
@@ -61,7 +98,7 @@ func (s *Server) bulkCatalog(w http.ResponseWriter, r *http.Request) {
      SELECT variant_id,price_rial,compare_at_rial FROM saved RETURNING 1)
    SELECT count(*) FROM recorded`, id, *body.Price).Scan(&changed)
 		} else {
-			tag, e := tx.Exec(ctx, `UPDATE products SET state=$2,updated_at=now() WHERE id=$1`, id, body.State)
+			tag, e := tx.Exec(ctx, `UPDATE products SET state=$2,updated_at=now() WHERE id=$1 AND (NOT $3 OR state::text=$4)`, id, body.State, checkExpected, expected.State)
 			err = e
 			changed = tag.RowsAffected()
 		}

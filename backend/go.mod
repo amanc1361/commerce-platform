@@ -1,4 +1,4 @@
-module github.com/dysonkala/platform/backend
+module commerce-platform/backend
 
 go 1.27.0
 

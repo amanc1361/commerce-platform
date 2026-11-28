@@ -2,23 +2,26 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"os"
+	"regexp"
 	"time"
 
-	"github.com/dysonkala/platform/backend/internal/auth"
+	"commerce-platform/backend/internal/auth"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
 	mobile := flag.String("phone", "", "verified Iranian mobile number of the initial administrator")
+	username := flag.String("username", "", "username for a new password-only initial administrator")
 	flag.Parse()
-	phone, err := auth.NormalizeIranianMobile(*mobile)
-	if err != nil {
-		log.Fatal("pass a valid Iranian mobile number with --phone")
+	if (*mobile == "") == (*username == "") {
+		log.Fatal("pass exactly one of --phone or --username")
 	}
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
@@ -31,6 +34,21 @@ func main() {
 		log.Fatal("cannot configure database connection")
 	}
 	defer db.Close()
+	if *username != "" {
+		if !regexp.MustCompile("^[a-z0-9_.-]{3,64}$").MatchString(*username) {
+			log.Fatal("username must be 3-64 lowercase letters, digits, dots, underscores or hyphens")
+		}
+		password := rand.Text()
+		if err := bootstrapPassword(ctx, db, *username, password); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(password)
+		return
+	}
+	phone, err := auth.NormalizeIranianMobile(*mobile)
+	if err != nil {
+		log.Fatal("pass a valid Iranian mobile number with --phone")
+	}
 	if err := bootstrap(ctx, db, phone); err != nil {
 		log.Fatal(err)
 	}
@@ -82,4 +100,30 @@ func bootstrap(ctx context.Context, db *pgxpool.Pool, phone string) error {
 		return errors.New("cannot commit administrator assignment")
 	}
 	return nil
+}
+
+func bootstrapPassword(ctx context.Context, db *pgxpool.Pool, username, password string) error {
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		return errors.New("cannot start database transaction")
+	}
+	defer tx.Rollback(ctx)
+	var roleID, userID string
+	if err := tx.QueryRow(ctx, "SELECT id::text FROM roles WHERE code='administrator' FOR UPDATE").Scan(&roleID); err != nil {
+		return errors.New("administrator role unavailable")
+	}
+	var assigned bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM user_roles WHERE role_id=$1)", roleID).Scan(&assigned); err != nil {
+		return errors.New("cannot read administrator assignments")
+	}
+	if assigned {
+		return errors.New("an administrator already exists")
+	}
+	if err := tx.QueryRow(ctx, "INSERT INTO users(username,password_hash) VALUES($1,crypt($2,gen_salt('bf',12))) RETURNING id::text", username, password).Scan(&userID); err != nil {
+		return errors.New("cannot create password account; check migrations and username availability")
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO user_roles(user_id,role_id) VALUES($1,$2)", userID, roleID); err != nil {
+		return errors.New("cannot assign administrator role")
+	}
+	return tx.Commit(ctx)
 }

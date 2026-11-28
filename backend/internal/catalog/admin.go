@@ -5,7 +5,8 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/dysonkala/platform/backend/internal/domain"
+	"commerce-platform/backend/internal/changehistory"
+	"commerce-platform/backend/internal/domain"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -63,6 +64,7 @@ type AdminVariant struct {
 type AdminMedia struct {
 	ID        string `json:"id"`
 	VariantID string `json:"variant_id"`
+	OptionID  string `json:"option_id"`
 	Kind      string `json:"kind"`
 	URL       string `json:"url"`
 	Alt       string `json:"alt"`
@@ -160,13 +162,13 @@ func (s *AdminService) Product(ctx context.Context, id string) (AdminProduct, er
 	}
 	rows.Close()
 	p.Media = []AdminMedia{}
-	rows, err = s.db.Query(ctx, `SELECT id::text,COALESCE(variant_id::text,''),kind,url,alt,COALESCE(mime_type,''),position,is_primary FROM product_media WHERE product_id=$1 ORDER BY position,id`, id)
+	rows, err = s.db.Query(ctx, `SELECT id::text,COALESCE(variant_id::text,''),COALESCE(option_id::text,''),kind,url,alt,COALESCE(mime_type,''),position,is_primary FROM product_media WHERE product_id=$1 ORDER BY position,id`, id)
 	if err != nil {
 		return p, err
 	}
 	for rows.Next() {
 		var media AdminMedia
-		if err = rows.Scan(&media.ID, &media.VariantID, &media.Kind, &media.URL, &media.Alt, &media.MIMEType, &media.Position, &media.IsPrimary); err != nil {
+		if err = rows.Scan(&media.ID, &media.VariantID, &media.OptionID, &media.Kind, &media.URL, &media.Alt, &media.MIMEType, &media.Position, &media.IsPrimary); err != nil {
 			rows.Close()
 			return p, err
 		}
@@ -195,6 +197,9 @@ func (s *AdminService) UpdateProduct(ctx context.Context, id string, in ProductU
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := changehistory.SetActor(ctx, tx); err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `UPDATE products SET slug=$2,name=$3,model=NULLIF($4,''),brand_id=$5,primary_category_id=$6,short_description=NULLIF($7,''),description=NULLIF($8,''),state=$9::product_state,published_at=CASE WHEN $9::text='active' THEN COALESCE(published_at,now()) ELSE published_at END,updated_at=now() WHERE id=$1`, id, in.Slug, in.Name, in.Model, in.BrandID, in.PrimaryCategoryID, in.ShortDescription, in.Description, in.State)
 	if err != nil {
 		return err
@@ -219,6 +224,9 @@ func (s *AdminService) CreateVariant(ctx context.Context, productID string, in V
 		return "", err
 	}
 	defer tx.Rollback(ctx)
+	if err := changehistory.SetActor(ctx, tx); err != nil {
+		return "", err
+	}
 	var id string
 	id, err = insertVariant(ctx, tx, productID, in)
 	if err != nil {
@@ -257,9 +265,18 @@ func (s *AdminService) UpdateVariant(ctx context.Context, id string, in VariantI
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := changehistory.SetActor(ctx, tx); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `SELECT id FROM product_variants WHERE id=$1 FOR UPDATE`, id); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `SELECT variant_id FROM inventory WHERE variant_id=$1 FOR UPDATE`, id); err != nil {
+		return err
+	}
 	var oldOnHand, reserved int
 	var oldPrice, oldCompare *int64
-	err = tx.QueryRow(ctx, `SELECT COALESCE(i.on_hand,0),COALESCE(i.reserved,0),vp.price_rial,vp.compare_at_rial FROM product_variants v LEFT JOIN inventory i ON i.variant_id=v.id LEFT JOIN variant_prices vp ON vp.variant_id=v.id WHERE v.id=$1 FOR UPDATE OF v`, id).Scan(&oldOnHand, &reserved, &oldPrice, &oldCompare)
+	err = tx.QueryRow(ctx, `SELECT COALESCE(i.on_hand,0),COALESCE(i.reserved,0),vp.price_rial,vp.compare_at_rial FROM product_variants v LEFT JOIN inventory i ON i.variant_id=v.id LEFT JOIN variant_prices vp ON vp.variant_id=v.id WHERE v.id=$1`, id).Scan(&oldOnHand, &reserved, &oldPrice, &oldCompare)
 	if err != nil {
 		return err
 	}
@@ -284,6 +301,56 @@ func (s *AdminService) UpdateVariant(ctx context.Context, id string, in VariantI
 	}
 	if err != nil {
 		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *AdminService) QuickUpdateVariant(ctx context.Context, id string, price *int64, onHand *int) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := changehistory.SetActor(ctx, tx); err != nil {
+		return err
+	}
+	var oldOnHand, reserved int
+	var oldPrice, compareAt *int64
+	err = tx.QueryRow(ctx, `SELECT COALESCE(i.on_hand,0),COALESCE(i.reserved,0),vp.price_rial,vp.compare_at_rial
+		FROM product_variants v
+		LEFT JOIN inventory i ON i.variant_id=v.id
+		LEFT JOIN variant_prices vp ON vp.variant_id=v.id
+		WHERE v.id=$1 FOR UPDATE OF v`, id).Scan(&oldOnHand, &reserved, &oldPrice, &compareAt)
+	if err != nil {
+		return err
+	}
+	if onHand != nil && *onHand < reserved {
+		return ErrInventoryBelowReserved
+	}
+	if price != nil {
+		if compareAt != nil && *compareAt < *price {
+			compareAt = nil
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO variant_prices(variant_id,price_rial,compare_at_rial) VALUES($1,$2,$3)
+			ON CONFLICT(variant_id) DO UPDATE SET price_rial=excluded.price_rial,compare_at_rial=excluded.compare_at_rial,updated_at=now()`, id, *price, compareAt); err != nil {
+			return err
+		}
+		if oldPrice == nil || *oldPrice != *price {
+			if _, err = tx.Exec(ctx, `INSERT INTO price_history(variant_id,price_rial,compare_at_rial) VALUES($1,$2,$3)`, id, *price, compareAt); err != nil {
+				return err
+			}
+		}
+	}
+	if onHand != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO inventory(variant_id,on_hand) VALUES($1,$2)
+            ON CONFLICT(variant_id) DO UPDATE SET on_hand=excluded.on_hand,updated_at=now()`, id, *onHand); err != nil {
+			return err
+		}
+		if oldOnHand != *onHand {
+			if _, err = tx.Exec(ctx, `INSERT INTO inventory_movements(variant_id,delta,reason) VALUES($1,$2,'admin_stock_adjustment')`, id, *onHand-oldOnHand); err != nil {
+				return err
+			}
+		}
 	}
 	return tx.Commit(ctx)
 }
@@ -422,9 +489,31 @@ func (s *AdminService) AddMedia(ctx context.Context, productID string, media Adm
 		return "", err
 	}
 	defer tx.Rollback(ctx)
+	if err := changehistory.SetActor(ctx, tx); err != nil {
+		return "", err
+	}
 	var variant any
+	var option any
 	if strings.TrimSpace(media.VariantID) != "" {
 		variant = strings.TrimSpace(media.VariantID)
+	}
+	if strings.TrimSpace(media.OptionID) != "" {
+		option = strings.TrimSpace(media.OptionID)
+	}
+	if variant != nil && option != nil {
+		return "", errors.New("media can only use one binding")
+	}
+	if variant != nil {
+		var valid bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM product_variants WHERE id=$1 AND product_id=$2)`, variant, productID).Scan(&valid); err != nil || !valid {
+			return "", pgx.ErrNoRows
+		}
+	}
+	if option != nil {
+		var valid bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM variant_attribute_values vv JOIN product_variants v ON v.id=vv.variant_id WHERE v.product_id=$1 AND vv.option_id=$2)`, productID, option).Scan(&valid); err != nil || !valid {
+			return "", pgx.ErrNoRows
+		}
 	}
 	if media.IsPrimary && variant == nil && media.Kind == "image" {
 		if _, err = tx.Exec(ctx, `UPDATE product_media SET is_primary=false WHERE product_id=$1 AND variant_id IS NULL AND kind='image'`, productID); err != nil {
@@ -432,7 +521,7 @@ func (s *AdminService) AddMedia(ctx context.Context, productID string, media Adm
 		}
 	}
 	var id string
-	err = tx.QueryRow(ctx, `INSERT INTO product_media(product_id,variant_id,kind,url,alt,mime_type,position,is_primary) VALUES($1,$2,$3,$4,$5,NULLIF($6,''),$7,$8) RETURNING id::text`, productID, variant, media.Kind, media.URL, media.Alt, media.MIMEType, media.Position, media.IsPrimary).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO product_media(product_id,variant_id,option_id,kind,url,alt,mime_type,position,is_primary) VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,''),$8,$9) RETURNING id::text`, productID, variant, option, media.Kind, media.URL, media.Alt, media.MIMEType, media.Position, media.IsPrimary).Scan(&id)
 	if err != nil {
 		return "", err
 	}
@@ -445,6 +534,9 @@ func (s *AdminService) DeleteMedia(ctx context.Context, id string) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := changehistory.SetActor(ctx, tx); err != nil {
+		return err
+	}
 	var productID string
 	var isPrimary, productIsActive bool
 	err = tx.QueryRow(ctx, `SELECT m.product_id::text,m.is_primary,p.state='active' FROM product_media m JOIN products p ON p.id=m.product_id WHERE m.id=$1 FOR UPDATE OF m,p`, id).Scan(&productID, &isPrimary, &productIsActive)

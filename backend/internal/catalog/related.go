@@ -3,7 +3,7 @@ package catalog
 import (
 	"context"
 
-	"github.com/dysonkala/platform/backend/internal/domain"
+	"commerce-platform/backend/internal/domain"
 )
 
 type RelatedProduct struct {

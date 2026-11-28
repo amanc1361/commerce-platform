@@ -1,12 +1,14 @@
 "use client";
 
+import {AdminSettingsLastChange} from "./admin-settings-last-change";
+
 import { useEffect, useState, type FormEvent } from "react";
 import { Palette } from "lucide-react";
 import { api } from "@/lib/api";
 import { createStorefrontClient } from "@/lib/storefront-client";
+import { basePalette, editablePalette, isPeriwinkleMist, matchesPalette, paletteFields, palettePresets, paletteStyle, validPalette } from "@/lib/palettes";
 
 const storefront = createStorefrontClient(api);
-import { editablePalette, paletteFields, palettePresets, paletteStyle, validPalette } from "@/lib/palettes";
 
 export function AdminPalette() {
   const [colors, setColors] = useState(() => [...palettePresets[0].colors]);
@@ -44,12 +46,16 @@ export function AdminPalette() {
   return (
     <form className="content-admin-card palette-editor" onSubmit={publish}>
       <div className="admin-section-title"><div><h2>پالت فروشگاه</h2><p>یک پالت انتخاب کنید یا رنگ‌ها را تغییر دهید. با انتشار، پالت برای همه کاربران سایت فعال می‌شود.</p></div><Palette aria-hidden="true"/></div>
+      <AdminSettingsLastChange section="appearance"/><div className="palette-preview" style={paletteStyle(colors)} data-palette={isPeriwinkleMist(colors) ? "periwinkle-mist" : undefined}>
+        <header>پیش‌نمایش منو</header>
+        <div><strong>کارت محصول</strong><span className="palette-preview-stock">موجود</span><span className="palette-preview-cart">افزودن به سبد</span></div>
+      </div>
       <fieldset disabled={!ready || busy}>
         <legend>پالت‌های آماده</legend>
         <div className="palette-presets">
           {palettePresets.map(preset => (
             <button type="button" key={preset.name} style={paletteStyle(preset.colors)}
-              aria-pressed={preset.colors.every((color, index) => color.toLowerCase() === colors[index].toLowerCase())}
+              aria-pressed={matchesPalette(colors, preset.colors) || (preset.colors.length === paletteFields.length && matchesPalette(editable, preset.colors))}
               onClick={() => setColors([...preset.colors])}>
               {preset.name}
             </button>
@@ -63,7 +69,7 @@ export function AdminPalette() {
             <label key={key}>{label}
               <input type="color" value={editable[index]} onChange={event => {
                 const value = event.currentTarget.value;
-                setColors(current => (index < 7 ? current : editablePalette(current))
+                setColors(current => (index < 7 ? current : index < 12 && !isPeriwinkleMist(current) ? basePalette(current) : editablePalette(current))
                   .map((color, i) => i === index ? value : color));
               }} />
               <bdi>{editable[index].toUpperCase()}</bdi>
@@ -71,10 +77,6 @@ export function AdminPalette() {
           ))}
         </div>
       </fieldset>
-      <div className="palette-preview" style={paletteStyle(colors)}>
-        <header>پیش‌نمایش منو</header>
-        <div><strong>کارت محصول</strong><span>دکمه خرید</span></div>
-      </div>
       <button disabled={!ready || busy}>{busy ? "در حال انتشار…" : "انتشار پالت در سایت"}</button>
       <p role="status">{message}</p>
     </form>

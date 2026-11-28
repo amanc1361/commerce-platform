@@ -5,6 +5,10 @@ export type StoreLink = { label: string; href: string };
 export type StoreProfile = {
   name: string;
   logo_url: string;
+  gallery_image_url?: string;
+  guide_image_url?: string;
+  enamad_id?: string;
+  enamad_code?: string;
   favicon_url: string;
   phone: string;
   email: string;
@@ -13,6 +17,12 @@ export type StoreProfile = {
   seo_title: string;
   seo_description: string;
   menu_links?: StoreLink[] | null;
+  announcement_text?: string;
+  announcement_link_label?: string;
+  announcement_link_href?: string;
+  footer_mobile?: string;
+  footer_landline?: string;
+  footer_address?: string;
   footer_links?: StoreLink[] | null;
 };
 
@@ -37,6 +47,7 @@ export function createStorefrontAuth(base: string, fetcher: typeof fetch = fetch
     return body as T;
   }
   return {
+    passwordLogin: (username: string, password: string) => post<StorefrontSession>("password", { username, password }),
     requestOTP: (phone: string) => post<OTPChallenge>("otp/request", { phone }),
     verifyOTP: (phone: string, code: string) => post<StorefrontSession>("otp/verify", { phone, code }),
     refresh: () => post<StorefrontSession>("refresh"),

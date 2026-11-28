@@ -4,16 +4,49 @@ export const paletteFields = [
   ["cream-light", "پس‌زمینه روشن و متن روی رنگ تیره"],
   ["olive-dark", "منو و بخش‌های تیره"],
   ["olive-strong", "دکمه اصلی"],
-  ["olive-medium", "تأکید و کنترل‌ها"],
+  ["olive-medium", "رنگ تأکیدی (تزئینی در Periwinkle Mist)"],
   ["cream-warm", "سطح کارت‌ها"],
   ["brown-dark", "متن و سایه"],
   ["olive-earth", "پنل، حاشیه و اسکرول"],
   ["announcement", "پس‌زمینه نوار بالای سایت"],
-  ["navigation", "پس‌زمینه منوی اصلی"],
+  ["navigation", "پس‌زمینه منوی اصلی (و ویترین Periwinkle Mist)"],
   ["selected-border", "حاشیه کارت انتخاب‌شده"],
   ["controls", "جست‌وجو و دکمه‌های فلش"],
   ["showcase-panel", "پنل پشت کارت‌ها"],
+  ["stock-background", "پس‌زمینه برچسب موجود"],
+  ["stock-text", "متن برچسب موجود"],
+  ["cart-background", "پس‌زمینه دکمه افزودن به سبد"],
+  ["cart-text", "متن دکمه افزودن به سبد"],
+  ["cart-hover", "رنگ دکمه افزودن به سبد هنگام اشاره"],
 ] as const;
+
+const navigationIndex = 8;
+const accentIndex = 3;
+const mistAccent = "#637BA9";
+const baseRoleCount = 12;
+const mistNavigation = "#414F78";
+const mistCommerce = ["#B8C8DD", "#283B59", "#4C668A", "#FFFFFF", "#3F5778"];
+
+const mutedCopperCommerce = ["#E8D0C3", "#633C2B", "#965B3D", "#FFFFFF", "#794831"];
+
+const periwinkleMist = {
+  name: "Periwinkle Mist",
+  colors: [
+    "#EDF1F8", // Page
+    "#263A4A", // Dark sections and footer
+    "#4C668A", // Primary action
+    mistAccent, // Accent
+    "#ECF3FB", // Surfaces
+    "#26364C", // Body text
+    "#8296BB", // Outlines
+    "#E4EBF5", // Announcement and alternate sections
+    mistNavigation, // Navigation and homepage hero
+    "#B8C8DD", // Selection
+    "#ECF3FB", // Controls
+    "#E7EDFA", // Carousel glass base
+    ...mistCommerce,
+  ],
+};
 
 export const palettePresets = [
   { name: "زیتونی گرم", colors: ["#F6E6CD", "#494F1F", "#485110", "#6B6A27", "#F2E1C7", "#443425", "#857D4F"] },
@@ -32,27 +65,67 @@ export const palettePresets = [
   { name: "استخوانی، یشمی و خردلی", colors: ["#FBFAF4", "#20251C", "#34513D", "#A36208", "#F8F2DD", "#28271D", "#D9D3AE", "#20251C", "#FBFAF4", "#D7A72C", "#E8EFE0", "#F0EEE3"] },
   { name: "ماسه‌ای، نفتی و آجری", colors: ["#FAF8F3", "#222422", "#25484D", "#AF4D32", "#F6EEE4", "#292522", "#D8CCC3", "#222422", "#FAF8F3", "#D58A67", "#E4EEEB", "#F1EBE5"] },
   { name: "مرواریدی، آلویی و کهربایی", colors: ["#FAF8F7", "#241D29", "#573B55", "#B45A13", "#F7EEED", "#2A2029", "#D9CDD5", "#241D29", "#FAF8F7", "#E5A348", "#EEE7EF", "#F0E9ED"] },
+  periwinkleMist,
+  {
+    name: "Periwinkle Mist · Muted Copper",
+    colors: periwinkleMist.colors.map((color, index) =>
+      index === accentIndex ? "#965B3D" :
+        index >= baseRoleCount ? mutedCopperCommerce[index - baseRoleCount] : color,
+    ),
+  },
 ];
 
+export function matchesPalette(colors: string[], preset: string[]) {
+  return colors.length === preset.length &&
+    preset.every((color, index) => color.toLowerCase() === colors[index].toLowerCase());
+}
+
+export function isPeriwinkleMist(colors: string[]) {
+  // Keep the preset's imagery and treatments when its header, accent, or commerce colors change.
+  return colors.length >= baseRoleCount && periwinkleMist.colors.slice(0, baseRoleCount)
+    .every((color, index) => index === navigationIndex || index === accentIndex ||
+      color.toLowerCase() === colors[index].toLowerCase());
+}
+
+export function hasCustomPeriwinkleAccent(colors: string[]) {
+  return isPeriwinkleMist(colors) && colors[accentIndex].toUpperCase() !== mistAccent;
+}
+
 export function validPalette(value: unknown): value is string[] {
-  return Array.isArray(value) && (value.length === 7 || value.length === paletteFields.length) &&
+  return Array.isArray(value) && [7, baseRoleCount, paletteFields.length].includes(value.length) &&
     value.every(color => typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color));
 }
 
 export function paletteStyle(colors: string[]): CSSProperties {
-  const variables = Object.fromEntries(colors.map((color, index) =>
+  const mist = isPeriwinkleMist(colors);
+  const applied = mist ? editablePalette(colors) : colors;
+  const variables = Object.fromEntries(applied.map((color, index) =>
     [`--palette-${paletteFields[index][0]}`, color],
   ));
-  if (colors.length === paletteFields.length) {
-    variables["--palette-navigation-text"] = contrastText(colors[8], colors[0], colors[5]);
-    variables["--palette-announcement-text"] = contrastText(colors[7], colors[0], colors[5]);
+  if (applied.length >= baseRoleCount) {
+    variables["--palette-navigation-text"] = contrastText(applied[navigationIndex], mist ? "#FFFFFF" : applied[0], applied[5]);
+    variables["--palette-announcement-text"] = contrastText(applied[7], applied[0], applied[5]);
+    if (mist) {
+      variables["--palette-hero-supporting-text"] = contrastText(applied[navigationIndex], "#EAF2FF", applied[5]);
+      variables["--palette-decorative-accent"] = applied[accentIndex];
+      variables["--palette-olive-medium"] = mistAccent;
+    }
   }
   return variables as CSSProperties;
 }
 
 export function editablePalette(colors: string[]) {
   if (colors.length === paletteFields.length) return [...colors];
-  return [...colors, colors[0], colors[1], colors[3], colors[4], colors[6]];
+  const expanded = basePalette(colors);
+  if (isPeriwinkleMist(colors)) {
+    if (expanded[navigationIndex].toUpperCase() === "#E3ECF7") expanded[navigationIndex] = mistNavigation;
+    return [...expanded, ...mistCommerce];
+  }
+  return [...expanded, colors[0], colors[3], colors[5], colors[0], colors[2]];
+}
+
+export function basePalette(colors: string[]) {
+  return colors.length === 7 ? [...colors, colors[0], colors[1], colors[3], colors[4], colors[6]] : [...colors];
 }
 
 function luminance(color: string) {

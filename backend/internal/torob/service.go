@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dysonkala/platform/backend/internal/integrations"
+	"commerce-platform/backend/internal/integrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

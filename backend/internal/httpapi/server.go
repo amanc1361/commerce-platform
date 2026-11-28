@@ -9,19 +9,19 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dysonkala/platform/backend/internal/aftersales"
-	"github.com/dysonkala/platform/backend/internal/analytics"
-	"github.com/dysonkala/platform/backend/internal/auth"
-	basalamintegration "github.com/dysonkala/platform/backend/internal/basalam"
-	"github.com/dysonkala/platform/backend/internal/catalog"
-	"github.com/dysonkala/platform/backend/internal/commerce"
-	"github.com/dysonkala/platform/backend/internal/importer"
-	"github.com/dysonkala/platform/backend/internal/integrations"
-	"github.com/dysonkala/platform/backend/internal/operations"
-	"github.com/dysonkala/platform/backend/internal/promotions"
-	"github.com/dysonkala/platform/backend/internal/reviews"
-	"github.com/dysonkala/platform/backend/internal/storage"
-	torobintegration "github.com/dysonkala/platform/backend/internal/torob"
+	"commerce-platform/backend/internal/aftersales"
+	"commerce-platform/backend/internal/analytics"
+	"commerce-platform/backend/internal/auth"
+	basalamintegration "commerce-platform/backend/internal/basalam"
+	"commerce-platform/backend/internal/catalog"
+	"commerce-platform/backend/internal/commerce"
+	"commerce-platform/backend/internal/importer"
+	"commerce-platform/backend/internal/integrations"
+	"commerce-platform/backend/internal/operations"
+	"commerce-platform/backend/internal/promotions"
+	"commerce-platform/backend/internal/reviews"
+	"commerce-platform/backend/internal/storage"
+	torobintegration "commerce-platform/backend/internal/torob"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
@@ -69,6 +69,7 @@ func (s *Server) Router(origin string) http.Handler {
 	r.Post("/torob_api/v3/products", s.torobProducts)
 	r.Get("/torob/v1/orders", s.torobOrders)
 	r.Route("/api/v1", func(r chi.Router) {
+		s.storefrontPublicRoutes(r)
 		r.Get("/integrations/basalam/callback", s.basalamOAuthCallback)
 		r.Post("/integrations/basalam/webhook", s.basalamWebhook)
 		r.Get("/storefront-palette", s.storefrontPalette)
@@ -87,10 +88,13 @@ func (s *Server) Router(origin string) http.Handler {
 		r.Get("/categories/{slug}/facets", s.categoryFacets)
 		r.Get("/categories/{slug}/brands", s.categoryBrands)
 		r.Get("/shipping-methods", s.shippingMethods)
+		r.Get("/order-payment-links/{id}/{token}", s.publicManualOrder)
+		r.Post("/order-payment-links/{id}/{token}", s.publicManualOrder)
 		r.Get("/guest/cart", s.guestCart)
 		r.Post("/guest/cart/items", s.guestCart)
 		r.Patch("/guest/cart/items/{variantID}", s.guestCart)
 		r.Delete("/guest/cart/items/{variantID}", s.guestCart)
+		r.Post("/auth/password", s.passwordLogin)
 		r.Post("/auth/otp/request", s.requestOTP)
 		r.Post("/auth/otp/verify", s.verifyOTP)
 		r.Post("/auth/refresh", s.refresh)
@@ -133,15 +137,30 @@ func (s *Server) Router(origin string) http.Handler {
 		r.Route("/admin", func(r chi.Router) {
 			r.Use(s.authenticate)
 			r.Use(s.auditAdminMutations)
+			s.storefrontAdminRoutes(r)
+			s.seoRoutes(r)
 			r.With(s.requireAnyPermission("analytics.read")).Get("/catalog/activity", s.catalogActivity)
 			r.With(s.requireAnyPermission("catalog.read")).Get("/catalog/issues", s.catalogIssues)
 			r.With(s.requireAnyPermission("catalog.read")).Get("/catalog/aliases", s.searchAliases)
 			r.With(s.requireAnyPermission("catalog.write")).Put("/catalog/aliases", s.searchAliases)
 			r.With(s.requireAnyPermission("catalog.write")).Delete("/catalog/aliases", s.searchAliases)
 			r.Get("/permissions", s.myAdminPermissions)
+			r.With(s.requireAnyPermission("analytics.read")).Get("/operations/outbox", s.adminOutbox)
+			r.With(s.requireAnyPermission("settings.write")).Post("/operations/outbox/{id}/retry", s.retryOutbox)
+			r.Get("/views/{section}", s.adminSavedViews)
+			r.Post("/views/{section}", s.adminSavedViews)
+			r.Delete("/views/{section}/{id}", s.adminSavedViews)
+			r.With(s.requireAnyPermission("orders.read", "returns.read", "catalog.read")).Get("/queue-counts", s.adminQueueCounts)
+			r.With(s.requireAnyPermission(
+				"analytics.read", "customers.read", "orders.read", "catalog.read", "promotions.read",
+				"returns.read", "reviews.read", "content.read", "imports.read", "users.read",
+				"roles.read", "settings.read", "settings.write",
+			)).Get("/history", s.adminEntityHistory)
+			r.With(s.requireAnyPermission("users.read")).Get("/history/staff-daily", s.adminStaffDailyHistory)
 			r.With(s.requireAnyPermission("settings.read")).Get("/settings/external-keys/{provider}", s.externalCatalogKey)
 			r.With(s.requireAnyPermission("settings.write")).Put("/settings/external-keys/{provider}", s.externalCatalogKey)
 			r.With(s.requireAnyPermission("catalog.write")).Post("/catalog/bulk", s.bulkCatalog)
+			r.With(s.requireAnyPermission("catalog.write")).Get("/catalog/bulk/preview", s.previewBulkCatalog)
 			r.With(s.requireAnyPermission("catalog.read", "catalog.write")).Get("/inventory/{id}/codes", s.stockCodeList)
 			r.With(s.requireAnyPermission("catalog.write")).Post("/inventory/{id}/receipts", s.receiveStock)
 			r.With(s.requireAnyPermission("orders.read")).Get("/stock-trace", s.traceSearch)
@@ -154,7 +173,9 @@ func (s *Server) Router(origin string) http.Handler {
 			r.With(s.requireAnyPermission("customers.read")).Get("/customers/{id}/wallet", s.wallet)
 			r.With(s.requireAnyPermission("customers.read")).Get("/customers/{id}/summary", s.customerSummary)
 			r.With(s.requireAnyPermission("customers.read")).Get("/customers/{id}/history", s.customerHistory)
+			r.With(s.requireAnyPermission("settings.read")).Get("/settings/last-change/{section}", s.adminSettingsLastChange)
 			r.With(s.requireAnyPermission("settings.write")).Put("/store-profile", s.updateStoreProfile)
+			r.With(s.requireAnyPermission("settings.write")).Post("/store-profile/media", s.uploadMedia)
 			r.With(s.requireAnyPermission("settings.read")).Get("/shipping-methods", s.listManagedShipping)
 			r.With(s.requireAnyPermission("settings.write")).Post("/shipping-methods", s.saveManagedShipping)
 			r.With(s.requireAnyPermission("settings.write")).Put("/shipping-methods", s.saveManagedShipping)
@@ -169,8 +190,10 @@ func (s *Server) Router(origin string) http.Handler {
 			r.With(s.requireAnyPermission("catalog.write")).Put("/products/{id}/related", s.adminSetRelatedProducts)
 			r.With(s.requireAnyPermission("catalog.write")).Post("/products/{id}/variants", s.adminCreateVariant)
 			r.With(s.requireAnyPermission("catalog.write")).Post("/products/{id}/variants/matrix", s.adminVariantMatrix)
+			r.With(s.requireAnyPermission("catalog.write")).Post("/products/{id}/stop-sales", s.adminStopProductSales)
 			r.With(s.requireAnyPermission("catalog.write")).Put("/products/{id}/attributes", s.adminSetProductAttributes)
 			r.With(s.requireAnyPermission("catalog.write")).Patch("/variants/{id}", s.adminUpdateVariant)
+			r.With(s.requireAnyPermission("catalog.write")).Patch("/variants/{id}/quick", s.adminQuickUpdateVariant)
 			r.With(s.requireAnyPermission("catalog.write")).Post("/products/{id}/media", s.adminAddProductMedia)
 			r.With(s.requireAnyPermission("catalog.write")).Put("/products/{id}/media/order", s.adminReorderProductMedia)
 			r.With(s.requireAnyPermission("catalog.write")).Delete("/media/{id}", s.adminDeleteProductMedia)
@@ -192,6 +215,9 @@ func (s *Server) Router(origin string) http.Handler {
 			r.With(s.requireAnyPermission("imports.read")).Get("/imports", s.adminImports)
 			r.With(s.requireAnyPermission("imports.write")).Post("/imports", s.adminCreateImport)
 			r.With(s.requireAnyPermission("orders.read")).Get("/orders", s.adminOrders)
+			r.With(s.requireAnyPermission("orders.write")).Post("/orders", s.adminCreateManualOrder)
+			r.With(s.requireAnyPermission("orders.write")).Get("/order-products", s.adminOrderProducts)
+			r.With(s.requireAnyPermission("orders.write")).Get("/orders/{id}/payment-link", s.adminManualOrderLink)
 			r.With(s.requireAnyPermission("orders.read")).Get("/orders/{id}", s.adminOrder)
 			r.With(s.requireAnyPermission("orders.write")).Patch("/orders/{id}", s.adminSetOrderStatus)
 			r.With(s.requireAnyPermission("orders.write")).Put("/orders/{id}/shipment", s.adminSetShipment)
@@ -200,11 +226,13 @@ func (s *Server) Router(origin string) http.Handler {
 			r.With(s.requireAnyPermission("catalog.write")).Post("/inventory/{variantID}/adjustments", s.adminAdjustInventory)
 			r.With(s.requireAnyPermission("customers.read")).Get("/customers", s.adminCustomers)
 			r.With(s.requireAnyPermission("users.read")).Get("/access/users", s.adminAccessUsers)
-			r.With(s.requireAnyPermission("users.write")).Put("/access/users/{id}", s.adminSetUserAccess)
+			r.With(s.requireAnyPermission("users.write"), s.requireAccessAdministrator).Post("/access/users", s.adminSaveStaff)
+			r.With(s.requireAnyPermission("users.write"), s.requireAccessAdministrator).Patch("/access/users/{id}", s.adminSaveStaff)
+			r.With(s.requireAnyPermission("users.write"), s.requireAccessAdministrator).Put("/access/users/{id}", s.adminSetUserAccess)
 			r.With(s.requireAnyPermission("roles.read")).Get("/access/roles", s.adminAccessRoles)
-			r.With(s.requireAnyPermission("roles.write")).Post("/access/roles", s.adminCreateRole)
-			r.With(s.requireAnyPermission("roles.write")).Put("/access/roles/{id}", s.adminUpdateRole)
-			r.With(s.requireAnyPermission("roles.write")).Delete("/access/roles/{id}", s.adminDeleteRole)
+			r.With(s.requireAnyPermission("roles.write"), s.requireAccessAdministrator).Post("/access/roles", s.adminCreateRole)
+			r.With(s.requireAnyPermission("roles.write"), s.requireAccessAdministrator).Put("/access/roles/{id}", s.adminUpdateRole)
+			r.With(s.requireAnyPermission("roles.write"), s.requireAccessAdministrator).Delete("/access/roles/{id}", s.adminDeleteRole)
 			r.With(s.requireAnyPermission("analytics.read")).Get("/analytics", s.adminAnalytics)
 			r.With(s.requireAnyPermission("promotions.read")).Get("/promotions", s.adminPromotions)
 			r.With(s.requireAnyPermission("promotions.write")).Post("/promotions", s.adminCreatePromotion)
@@ -225,6 +253,10 @@ func (s *Server) Router(origin string) http.Handler {
 			r.With(s.requireAnyPermission("content.write")).Put("/content/hero-slides/{id}", s.adminSaveHeroSlide)
 			r.With(s.requireAnyPermission("content.write")).Delete("/content/hero-slides/{id}", s.adminDeleteHeroSlide)
 			r.With(s.requireAnyPermission("content.write")).Post("/content/media", s.uploadMedia)
+			r.With(s.requireAnyPermission("content.read", "catalog.write", "settings.write")).Get("/content/media-library", s.adminEditorialMedia)
+			r.With(s.requireAnyPermission("content.read")).Get("/content/versions/{kind}/{id}", s.adminEditorialVersions)
+			r.With(s.requireAnyPermission("content.write")).Get("/content/drafts/{kind}/{key}", s.adminEditorialDraft)
+			r.With(s.requireAnyPermission("content.write")).Put("/content/drafts/{kind}/{key}", s.adminEditorialDraft)
 			r.With(s.requireAnyPermission("content.write")).Post("/content/collections", s.adminCreateCollection)
 			r.With(s.requireAnyPermission("content.write")).Put("/content/collections/{id}", s.adminUpdateCollection)
 			r.With(s.requireAnyPermission("content.write")).Delete("/content/collections/{id}", s.adminDeleteCollection)
@@ -361,7 +393,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if raw == "" {
-			if cookie, err := r.Cookie("dysonkala_access"); err == nil {
+			if cookie, err := r.Cookie("commerce_access"); err == nil {
 				raw = cookie.Value
 			}
 		}
@@ -471,6 +503,10 @@ func (s *Server) verifyOTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, 500, "internal_error", "ورود انجام نشد.")
 		return
 	}
+	s.startSession(w, r, userID, role)
+}
+
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, userID, role string) {
 	access, refresh, err := s.tokens.Pair(userID, role)
 	if err != nil {
 		problem(w, 500, "internal_error", "ورود انجام نشد.")
@@ -493,7 +529,7 @@ func (s *Server) verifyOTP(w http.ResponseWriter, r *http.Request) {
 	write(w, 200, map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": 900, "guest_cart_merged": guestMerged})
 }
 func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
-	cookie, err := r.Cookie("dysonkala_refresh")
+	cookie, err := r.Cookie("commerce_refresh")
 	if err != nil {
 		problem(w, 401, "unauthorized", "نشست معتبر نیست.")
 		return
@@ -521,16 +557,16 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 	write(w, 200, map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": 900})
 }
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	if cookie, err := r.Cookie("dysonkala_refresh"); err == nil {
+	if cookie, err := r.Cookie("commerce_refresh"); err == nil {
 		_, _ = s.db.Exec(r.Context(), `UPDATE user_sessions SET revoked_at=now() WHERE refresh_token_hash=$1 AND revoked_at IS NULL`, auth.HashToken(cookie.Value))
 	}
-	http.SetCookie(w, &http.Cookie{Name: "dysonkala_refresh", Value: "", Path: "/api/v1/auth", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: -1})
-	http.SetCookie(w, &http.Cookie{Name: "dysonkala_access", Value: "", Path: "/", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: "commerce_refresh", Value: "", Path: "/api/v1/auth", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: "commerce_access", Value: "", Path: "/", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	w.WriteHeader(http.StatusNoContent)
 }
 func (s *Server) setSessionCookies(w http.ResponseWriter, access, refresh string) {
-	http.SetCookie(w, &http.Cookie{Name: "dysonkala_refresh", Value: refresh, Path: "/api/v1/auth", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: 2592000})
-	http.SetCookie(w, &http.Cookie{Name: "dysonkala_access", Value: access, Path: "/", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: 900})
+	http.SetCookie(w, &http.Cookie{Name: "commerce_refresh", Value: refresh, Path: "/api/v1/auth", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: 2592000})
+	http.SetCookie(w, &http.Cookie{Name: "commerce_access", Value: access, Path: "/", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: 900})
 }
 func intParam(r *http.Request, key string, fallback, min, max int) int {
 	value, err := strconv.Atoi(r.URL.Query().Get(key))

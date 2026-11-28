@@ -1,0 +1,69 @@
+.admin-shell .sf-builder{container-type:inline-size;margin:0;padding:0;min-width:0;display:grid;gap:18px}
+.admin-shell .sf-builder-toolbar{display:flex;align-items:end;flex-wrap:wrap;gap:10px;padding:16px;border:1px solid var(--admin-border);border-radius:10px;background:var(--admin-surface)}
+.admin-shell .sf-builder-toolbar label{display:grid;gap:6px;font-size:.76rem;min-width:200px}
+.admin-shell .sf-builder-toolbar select{min-width:220px}
+.admin-shell .sf-builder-toolbar button,.admin-shell .sf-builder-confirm button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;font-size:.76rem;padding:8px 12px}
+.admin-shell .sf-builder-status{margin-inline-end:auto;align-self:center;font-size:.72rem;color:var(--admin-secondary)}
+.admin-shell .sf-builder-feedback{margin:0;padding:12px 16px;background:var(--admin-bg);border-radius:8px;font-size:.8rem}
+.admin-shell .sf-builder-confirm{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1px solid var(--admin-border);padding:14px;border-radius:8px;background:var(--admin-surface)}
+.admin-shell .sf-builder-confirm p{margin:0;margin-inline-end:auto;font-size:.8rem}
+.admin-shell .sf-builder-grid{display:grid;grid-template-columns:200px minmax(240px,1fr) 280px;min-width:0;height:min(760px,calc(100dvh - 310px));min-height:360px;border:1px solid var(--admin-border);border-radius:10px;overflow:hidden;background:var(--admin-surface)}
+.admin-shell .sf-builder-pane{min-width:0;min-height:0;overflow-y:auto}
+.admin-shell .sf-builder-pane-title{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px;border-bottom:1px solid var(--admin-border);font-size:.8rem}
+.admin-shell .sf-builder-pane-title small{color:var(--admin-secondary);font-size:.7rem}
+.admin-shell .sf-builder-tree{border-inline-end:1px solid var(--admin-border)}
+.admin-shell .sf-builder-section-list{display:grid;gap:5px;padding:10px}
+.admin-shell .sf-builder-section-row{border:1px solid transparent;border-radius:7px;padding:6px 8px}
+.admin-shell .sf-builder-section-row[data-selected=true]{background:var(--admin-selected);border-color:var(--admin-border)}
+.admin-shell .sf-builder-select{display:flex;align-items:center;gap:7px;width:100%;border:0;background:transparent;text-align:start;color:var(--admin-text);padding:4px 0;font-size:.76rem}
+.admin-shell .sf-builder-select>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.admin-shell .sf-builder-select svg{flex:none}
+.admin-shell .sf-builder-row-actions{display:flex;justify-content:end;gap:4px}
+.admin-shell .sf-builder-row-actions button{display:grid;place-items:center;border:0;background:transparent;color:var(--admin-secondary);padding:4px}
+.admin-shell .sf-builder-add{padding:12px;border-top:1px solid var(--admin-border);display:grid;gap:8px}
+.admin-shell .sf-builder-add select{width:100%;font-size:.75rem}
+.admin-shell .sf-builder-add button{display:flex;justify-content:center;align-items:center;gap:6px}
+.admin-shell .sf-builder-history{margin:8px 12px;font-size:.73rem}
+.admin-shell .sf-builder-history>div{display:grid;gap:6px;padding:12px 0;border-bottom:1px solid var(--admin-border)}
+.admin-shell .sf-builder-history button{display:flex;align-items:center;justify-content:center;gap:6px;font-size:.7rem}
+.admin-shell .sf-builder-history p{font-size:.72rem;color:var(--admin-secondary)}
+.admin-shell .sf-builder-preview{display:flex;flex-direction:column;background:var(--admin-bg);overflow:hidden}
+.admin-shell .sf-builder-preview-toolbar{display:flex;align-items:center;justify-content:center;gap:10px;padding:10px;border-bottom:1px solid var(--admin-border);background:var(--admin-surface)}
+.admin-shell .sf-builder-preview-toolbar>div{display:flex;gap:4px;flex:none}
+.admin-shell .sf-builder-preview-toolbar button{display:grid;place-items:center;padding:7px;background:transparent;color:var(--admin-secondary);border:1px solid transparent;border-radius:6px}
+.admin-shell .sf-builder-preview-toolbar button[aria-pressed=true]{color:var(--admin-primary-color);background:var(--admin-selected)}
+.admin-shell .sf-builder-preview-toolbar input{min-width:0;max-width:240px;width:100%;font-size:.72rem;min-height:34px}
+.admin-shell .sf-builder-canvas{display:flex;justify-content:center;flex:1;min-height:0;padding:12px;overflow:hidden}
+.admin-shell .sf-builder-canvas iframe{display:block;width:100%;height:100%;border:1px solid var(--admin-border);border-radius:8px;background:white}
+.admin-shell .sf-builder-canvas[data-device=mobile] iframe{width:min(100%,390px)}
+.admin-shell .sf-builder-preview-empty{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;text-align:center;max-width:360px;padding:24px;color:var(--admin-secondary)}
+.admin-shell .sf-builder-preview-empty h3{font-size:.95rem;margin:0;color:var(--admin-text)}
+.admin-shell .sf-builder-preview-empty p,.admin-shell .sf-builder-preview-empty small{font-size:.76rem;margin:0;line-height:1.9}
+.admin-shell .sf-builder-properties{border-inline-start:1px solid var(--admin-border)}
+.admin-shell .sf-builder-properties fieldset{border:0;padding:16px;margin:0;min-width:0;display:grid;gap:16px}
+.admin-shell .sf-builder-properties label,.admin-shell .sf-builder-create label{display:grid;gap:6px;font-size:.76rem;min-width:0;align-items:start}
+.admin-shell .sf-builder-properties :is(input,select,textarea){width:100%;min-width:0;max-width:100%;font-size:.76rem;margin:0}
+.admin-shell .sf-builder-properties textarea{resize:vertical;min-height:80px}
+.admin-shell .sf-builder-section-actions{display:flex;gap:6px}
+.admin-shell .sf-builder-section-actions button{display:inline-flex;gap:5px;align-items:center;justify-content:center;font-size:.72rem;padding:6px 9px}
+.admin-shell .sf-builder-page-settings{padding-top:16px;border-top:1px solid var(--admin-border);font-size:.76rem}
+.admin-shell .sf-builder-page-settings>label{margin-top:14px}
+.admin-shell .sf-builder-properties .sf-builder-checkbox{display:flex;align-items:center;gap:6px;font-size:.72rem}
+.admin-shell .sf-builder-checkbox input{width:auto}
+.admin-shell .sf-builder-assignment{padding:16px;font-size:.76rem;border-top:1px solid var(--admin-border)}
+.admin-shell .sf-builder-assignment form{display:grid;gap:10px;margin-top:14px}
+.admin-shell .sf-builder-assignment small{font-size:.7rem;color:var(--admin-secondary)}
+.admin-shell .sf-builder-blocks{display:grid;gap:12px}
+.admin-shell .sf-builder-blocks>div{display:grid;gap:8px;padding:12px;background:var(--admin-bg);border-radius:8px}
+.admin-shell .sf-builder-pane-tabs{display:none}
+.admin-shell .sf-builder-create{width:min(440px,calc(100vw - 32px));border:1px solid var(--admin-border);border-radius:12px;padding:24px;background:var(--admin-surface);color:var(--admin-text)}
+.admin-shell .sf-builder-create::backdrop{background:#14213166}
+.admin-shell .sf-builder-create form{display:grid;gap:16px}
+.admin-shell .sf-builder-create form>div{display:flex;align-items:center;justify-content:space-between}
+.admin-shell .sf-builder-create h3{margin:0;font-size:1rem}
+.admin-shell .sf-builder-create p{margin:0;font-size:.76rem;color:var(--admin-secondary)}
+@container(max-width:900px){.admin-shell .sf-builder-pane-tabs{display:flex;gap:6px}.admin-shell .sf-builder-pane-tabs button{flex:1;padding:10px;border:1px solid var(--admin-border);border-radius:7px;background:var(--admin-surface);font-size:.76rem;color:var(--admin-secondary)}.admin-shell .sf-builder-pane-tabs button[aria-pressed=true]{background:var(--admin-selected);color:var(--admin-primary-color)}.admin-shell .sf-builder-grid{grid-template-columns:minmax(0,1fr);max-height:none;height:600px}.admin-shell .sf-builder-grid .sf-builder-pane{display:none;border:0}.admin-shell .sf-builder-grid[data-pane=sections] [data-panel=sections],.admin-shell .sf-builder-grid[data-pane=settings] [data-panel=settings]{display:block}.admin-shell .sf-builder-grid[data-pane=preview] [data-panel=preview]{display:flex}.admin-shell .sf-builder-toolbar label{flex:1;min-width:0}.admin-shell .sf-builder-toolbar select{min-width:0;width:100%}.admin-shell .sf-builder-status{flex-basis:100%;order:2}}
+
+.admin-shell .sf-builder-image-actions{display:grid;gap:8px}.admin-shell .sf-builder-image-actions .sf-builder-upload{position:relative;display:flex;align-items:center;justify-content:center;border:1px solid var(--admin-border);border-radius:7px;padding:9px;cursor:pointer;font-size:.74rem;background:var(--admin-bg)}.admin-shell .sf-builder-upload input{position:absolute;inset:0;opacity:0;cursor:pointer}.admin-shell .sf-builder-upload:focus-within{outline:2px solid var(--admin-primary-color);outline-offset:2px}
+
+.admin-shell .sf-builder-field{display:grid;gap:7px;min-width:0}

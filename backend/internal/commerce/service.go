@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/dysonkala/platform/backend/internal/stocktrace"
+	"commerce-platform/backend/internal/changehistory"
+	"commerce-platform/backend/internal/stocktrace"
+	"math"
 	"strings"
 	"time"
 
-	"github.com/dysonkala/platform/backend/internal/payment"
-	"github.com/dysonkala/platform/backend/internal/promotions"
+	"commerce-platform/backend/internal/payment"
+	"commerce-platform/backend/internal/promotions"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -102,7 +104,7 @@ type Profile struct {
 
 func (s *Service) Profile(ctx context.Context, userID string) (Profile, error) {
 	var p Profile
-	err := s.DB.QueryRow(ctx, `SELECT u.id::text,u.phone,COALESCE(u.first_name,''),COALESCE(u.last_name,''),COALESCE((SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id ORDER BY CASE r.code WHEN 'administrator' THEN 1 WHEN 'catalog_manager' THEN 2 WHEN 'order_manager' THEN 3 ELSE 4 END LIMIT 1),'customer') FROM users u WHERE u.id=$1 AND u.is_active`, userID).Scan(&p.ID, &p.Phone, &p.FirstName, &p.LastName, &p.Role)
+	err := s.DB.QueryRow(ctx, `SELECT u.id::text,COALESCE(u.phone,''),COALESCE(u.first_name,''),COALESCE(u.last_name,''),COALESCE((SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id ORDER BY CASE r.code WHEN 'administrator' THEN 1 WHEN 'catalog_manager' THEN 2 WHEN 'order_manager' THEN 3 ELSE 4 END LIMIT 1),'customer') FROM users u WHERE u.id=$1 AND u.is_active`, userID).Scan(&p.ID, &p.Phone, &p.FirstName, &p.LastName, &p.Role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, ErrNotFound
 	}
@@ -339,41 +341,73 @@ func (s *Service) CreateOrder(ctx context.Context, userID, addressID, shippingCo
 }
 
 func (s *Service) CreateOrderWithAttribution(ctx context.Context, userID, addressID, shippingCode, promotionCode, note, idempotency, torobClickID string, walletAmounts ...int64) (Order, error) {
+	return s.createOrder(ctx, userID, addressID, shippingCode, promotionCode, note, idempotency, torobClickID, nil, walletAmounts...)
+}
+
+func (s *Service) createOrder(ctx context.Context, userID, addressID, shippingCode, promotionCode, note, idempotency, torobClickID string, manual *manualOrderRequest, walletAmounts ...int64) (Order, error) {
 	if idempotency == "" {
 		return Order{}, ErrConflict
 	}
-	if existing, err := s.orderByKey(ctx, userID, idempotency); err == nil {
-		return existing, nil
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return Order{}, err
+	if manual == nil {
+		if existing, err := s.orderByKey(ctx, userID, idempotency); err == nil {
+			return existing, nil
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return Order{}, err
+		}
 	}
+
 	tx, err := s.DB.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 	if err != nil {
 		return Order{}, err
 	}
 	defer tx.Rollback(ctx)
 	var a Address
-	if err = tx.QueryRow(ctx, `SELECT id::text,COALESCE(title,''),recipient_name,phone,province,city,street_address,COALESCE(postal_code,'') FROM addresses WHERE id=$1 AND user_id=$2`, addressID, userID).Scan(&a.ID, &a.Title, &a.RecipientName, &a.Phone, &a.Province, &a.City, &a.Address, &a.PostalCode); errors.Is(err, pgx.ErrNoRows) {
-		return Order{}, ErrNotFound
+	if manual != nil {
+		ctx = changehistory.WithActor(ctx, manual.actorID)
+		if err = changehistory.SetActor(ctx, tx); err != nil {
+			return Order{}, err
+		}
+		userID, err = manualCustomer(ctx, tx, manual.input.Phone, manual.input.Address.RecipientName)
+		if err != nil {
+			return Order{}, err
+		}
+		a = manual.input.Address
+	} else {
+		if err = tx.QueryRow(ctx, `SELECT id::text,COALESCE(title,''),recipient_name,phone,province,city,street_address,COALESCE(postal_code,'') FROM addresses WHERE id=$1 AND user_id=$2`, addressID, userID).Scan(&a.ID, &a.Title, &a.RecipientName, &a.Phone, &a.Province, &a.City, &a.Address, &a.PostalCode); errors.Is(err, pgx.ErrNoRows) {
+			return Order{}, ErrNotFound
+		}
+		if err != nil {
+			return Order{}, err
+		}
 	}
-	if err != nil {
-		return Order{}, err
-	}
+
 	snapshot, _ := json.Marshal(a)
 	var cartID string
-	if err = tx.QueryRow(ctx, `SELECT id::text FROM carts WHERE user_id=$1 AND status='active' FOR UPDATE`, userID).Scan(&cartID); errors.Is(err, pgx.ErrNoRows) {
-		return Order{}, ErrEmptyCart
+	if manual == nil {
+		if err = tx.QueryRow(ctx, `SELECT id::text FROM carts WHERE user_id=$1 AND status='active' FOR UPDATE`, userID).Scan(&cartID); errors.Is(err, pgx.ErrNoRows) {
+			return Order{}, ErrEmptyCart
+		}
+		if err != nil {
+			return Order{}, err
+		}
 	}
-	if err != nil {
-		return Order{}, err
-	}
+
 	type line struct {
 		variant, product, name, title, sku string
 		qty                                int
 		price                              int64
 	}
 	lines := []line{}
-	rows, err := tx.Query(ctx, `SELECT v.id::text,p.id::text,p.name,CASE WHEN v.sale_step_grams IS NULL THEN v.title ELSE concat(v.title,' · ',v.sale_step_grams,' گرم') END,v.sku,ci.quantity,vp.price_rial,i.on_hand-i.reserved FROM cart_items ci JOIN product_variants v ON v.id=ci.variant_id JOIN products p ON p.id=v.product_id JOIN variant_prices vp ON vp.variant_id=v.id JOIN inventory i ON i.variant_id=v.id WHERE ci.cart_id=$1 AND p.state='active' AND v.is_active ORDER BY v.id FOR UPDATE OF i`, cartID)
+	source := "cart_items ci"
+	condition := "ci.cart_id=$1"
+	var sourceValue any = cartID
+	if manual != nil {
+		source = "jsonb_to_recordset($1::jsonb) AS ci(variant_id uuid,quantity int)"
+		condition = "true"
+		items, _ := json.Marshal(manual.input.Items)
+		sourceValue = items
+	}
+	rows, err := tx.Query(ctx, `SELECT v.id::text,p.id::text,p.name,CASE WHEN v.sale_step_grams IS NULL THEN v.title ELSE concat(v.title,' · ',v.sale_step_grams,' گرم') END,v.sku,ci.quantity,vp.price_rial,i.on_hand-i.reserved FROM `+source+` JOIN product_variants v ON v.id=ci.variant_id JOIN products p ON p.id=v.product_id JOIN variant_prices vp ON vp.variant_id=v.id JOIN inventory i ON i.variant_id=v.id WHERE `+condition+` AND p.state='active' AND v.is_active ORDER BY v.id FOR UPDATE OF i`, sourceValue)
 	if err != nil {
 		return Order{}, err
 	}
@@ -389,12 +423,19 @@ func (s *Service) CreateOrderWithAttribution(ctx context.Context, userID, addres
 			rows.Close()
 			return Order{}, ErrOutOfStock
 		}
+		if l.qty < 1 || l.price > math.MaxInt64/int64(l.qty) || subtotal > math.MaxInt64-l.price*int64(l.qty) {
+			rows.Close()
+			return Order{}, ErrConflict
+		}
 		subtotal += l.price * int64(l.qty)
 		lines = append(lines, l)
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
 		return Order{}, err
+	}
+	if manual != nil && len(lines) != len(manual.input.Items) {
+		return Order{}, ErrOutOfStock
 	}
 	if len(lines) == 0 {
 		return Order{}, ErrEmptyCart
@@ -410,6 +451,12 @@ func (s *Service) CreateOrderWithAttribution(ctx context.Context, userID, addres
 		return Order{}, err
 	}
 	shipping = shippingPrice(shipping, freeFrom, subtotal)
+	if manual != nil && manual.input.ShippingRial != nil {
+		shipping = *manual.input.ShippingRial
+	}
+	if subtotal > math.MaxInt64-shipping {
+		return Order{}, ErrConflict
+	}
 	var promotionQuote promotions.Quote
 	if strings.TrimSpace(promotionCode) != "" {
 		if s.Promotions == nil {
@@ -423,6 +470,12 @@ func (s *Service) CreateOrderWithAttribution(ctx context.Context, userID, addres
 		if err != nil {
 			return Order{}, err
 		}
+	}
+	if manual != nil {
+		if manual.input.DiscountRial >= subtotal+shipping {
+			return Order{}, ErrConflict
+		}
+		promotionQuote.AmountRial = manual.input.DiscountRial
 	}
 	var o Order
 	if err = tx.QueryRow(ctx, `INSERT INTO orders(user_id,address_snapshot,shipping_method_id,subtotal_rial,shipping_rial,discount_rial,idempotency_key,customer_note,torob_clid,torob_attributed_at)VALUES($1,$2,$3,$4,$5,$6,$7,NULLIF($8,''),NULLIF($9,''),CASE WHEN NULLIF($9,'') IS NULL THEN NULL ELSE now() END)RETURNING id::text,number,status,total_rial,created_at`, userID, snapshot, shippingID, subtotal, shipping, promotionQuote.AmountRial, idempotency, note, torobClickID).Scan(&o.ID, &o.Number, &o.Status, &o.TotalRial, &o.CreatedAt); err != nil {
@@ -450,7 +503,13 @@ func (s *Service) CreateOrderWithAttribution(ctx context.Context, userID, addres
 			return Order{}, err
 		}
 	}
-	_, _ = tx.Exec(ctx, `INSERT INTO order_status_history(order_id,to_status,actor_id,reason)VALUES($1,'pending_payment',$2,'checkout')`, o.ID, userID)
+	actor, reason := userID, "checkout"
+	if manual != nil {
+		actor, reason = manual.actorID, "admin_order"
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO order_status_history(order_id,to_status,actor_id,reason)VALUES($1,'pending_payment',$2,$3)`, o.ID, actor, reason); err != nil {
+		return Order{}, err
+	}
 	o.WalletRial = walletAmount
 	o.SubtotalRial = subtotal
 	o.ShippingRial = shipping
@@ -482,10 +541,13 @@ func (s *Service) CreateOrderWithAttribution(ctx context.Context, userID, addres
 			return Order{}, err
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE carts SET status='converted',updated_at=now()WHERE id=$1`, cartID)
-	if err != nil {
-		return Order{}, err
+	if manual == nil {
+		_, err = tx.Exec(ctx, `UPDATE carts SET status='converted',updated_at=now()WHERE id=$1`, cartID)
+		if err != nil {
+			return Order{}, err
+		}
 	}
+
 	if walletAmount > 0 && walletAmount == o.TotalRial {
 		var payID string
 		if err = tx.QueryRow(ctx, `INSERT INTO payments(order_id,provider_id,amount_rial,status,idempotency_key) SELECT $1,id,$2,'initiated',$3 FROM payment_providers WHERE code='wallet' RETURNING id::text`, o.ID, walletAmount, "wallet:"+o.ID).Scan(&payID); err != nil {
@@ -496,10 +558,31 @@ func (s *Service) CreateOrderWithAttribution(ctx context.Context, userID, addres
 		}
 		o.Status = "paid"
 	}
+	name := strings.Fields(a.RecipientName)
+	if len(name) > 1 && manual == nil {
+		first, last := name[0], strings.Join(name[1:], " ")
+		if len([]rune(first)) <= 80 && len([]rune(last)) <= 80 {
+			_, err = tx.Exec(ctx, `UPDATE users u
+				SET first_name=COALESCE(NULLIF(trim(u.first_name),''),$3),
+				    last_name=COALESCE(NULLIF(trim(u.last_name),''),$4),updated_at=now()
+				WHERE id=$1 AND phone=$2 AND phone_verified_at IS NOT NULL
+				  AND (NULLIF(trim(first_name),'') IS NULL OR NULLIF(trim(last_name),'') IS NULL)
+				  AND NOT EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.code<>'customer')`,
+				userID, a.Phone, first, last)
+			if err != nil {
+				return Order{}, err
+			}
+		}
+	}
+	if manual != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO manual_orders(order_id,actor_id,request_hash) VALUES($1,$2,$3)`, o.ID, manual.actorID, manual.hash); err != nil {
+			return Order{}, err
+		}
+	}
 	if err = tx.Commit(ctx); err != nil {
 		return Order{}, err
 	}
-	if o.Status == "paid" {
+	if o.Status == "paid" || manual != nil {
 		return o, nil
 	}
 	o.PaymentURL, err = s.startPayment(ctx, o, "payment:"+idempotency)
@@ -512,36 +595,67 @@ func (s *Service) CreateOrderWithAttribution(ctx context.Context, userID, addres
 	return o, nil
 }
 
+type paymentStore interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}
+type resolvedPayment struct {
+	provider payment.Provider
+	name     string
+}
+
+func (s *Service) resolvePayment(ctx context.Context) (*resolvedPayment, error) {
+	if resolver, ok := s.Payment.(interface {
+		ResolvePaymentProvider(context.Context) (payment.Provider, string, error)
+	}); ok {
+		provider, name, err := resolver.ResolvePaymentProvider(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &resolvedPayment{provider: provider, name: name}, nil
+	}
+	name := s.PaymentName
+	if dynamic, ok := s.Payment.(interface{ PaymentProviderName(context.Context) string }); ok {
+		name = dynamic.PaymentProviderName(ctx)
+	}
+	return &resolvedPayment{provider: s.Payment, name: name}, nil
+}
 func (s *Service) startPayment(ctx context.Context, o Order, key string) (string, error) {
+	return s.startPaymentUsing(ctx, s.DB, o, key, nil)
+}
+func (s *Service) startPaymentUsing(ctx context.Context, store paymentStore, o Order, key string, resolved *resolvedPayment) (string, error) {
 	var existing string
-	err := s.DB.QueryRow(ctx, `SELECT COALESCE(provider_response->>'payment_url','') FROM payments WHERE idempotency_key=$1 AND order_id=$2`, key, o.ID).Scan(&existing)
+	err := store.QueryRow(ctx, `SELECT COALESCE(provider_response->>'payment_url','') FROM payments WHERE idempotency_key=$1 AND order_id=$2`, key, o.ID).Scan(&existing)
 	if err == nil {
 		return existing, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
-	providerName := s.PaymentName
-	if dynamic, ok := s.Payment.(interface{ PaymentProviderName(context.Context) string }); ok {
-		providerName = dynamic.PaymentProviderName(ctx)
+	if resolved == nil {
+		resolved, err = s.resolvePayment(ctx)
+		if err != nil {
+			return "", err
+		}
 	}
+	providerName := resolved.name
 	var payable int64
-	if err = s.DB.QueryRow(ctx, `SELECT total_rial-wallet_rial FROM orders WHERE id=$1`, o.ID).Scan(&payable); err != nil {
+	if err = store.QueryRow(ctx, `SELECT total_rial-wallet_rial FROM orders WHERE id=$1`, o.ID).Scan(&payable); err != nil {
 		return "", err
 	}
-	result, err := s.Payment.Create(ctx, payment.Request{OrderID: o.ID, CallbackURL: strings.TrimRight(s.PublicAPIURL, "/") + "/api/v1/payments/callback", Description: fmt.Sprintf("سفارش %d", o.Number), IdempotencyKey: key, AmountRial: payable})
+	result, err := resolved.provider.Create(ctx, payment.Request{OrderID: o.ID, CallbackURL: strings.TrimRight(s.PublicAPIURL, "/") + "/api/v1/payments/callback", Description: fmt.Sprintf("سفارش %d", o.Number), IdempotencyKey: key, AmountRial: payable})
 	if err != nil {
 		return "", err
 	}
 	var paymentID string
-	err = s.DB.QueryRow(ctx, `INSERT INTO payments(order_id,provider_id,authority,amount_rial,status,idempotency_key,provider_response)SELECT $1,id,$2,$3,'initiated',$4,jsonb_build_object('payment_url',$5::text) FROM payment_providers WHERE code=$6 AND is_active RETURNING id::text`, o.ID, result.Authority, payable, key, result.PaymentURL, providerName).Scan(&paymentID)
+	err = store.QueryRow(ctx, `INSERT INTO payments(order_id,provider_id,authority,amount_rial,status,idempotency_key,provider_response)SELECT $1,id,$2,$3,'initiated',$4,jsonb_build_object('payment_url',$5::text) FROM payment_providers WHERE code=$6 AND is_active RETURNING id::text`, o.ID, result.Authority, payable, key, result.PaymentURL, providerName).Scan(&paymentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrConflict
 	}
 	if err != nil {
 		return "", err
 	}
-	_, _ = s.DB.Exec(ctx, `INSERT INTO payment_events(payment_id,event_type,payload)VALUES($1,'initiated',jsonb_build_object('authority',$2::text))`, paymentID, result.Authority)
+	_, _ = store.Exec(ctx, `INSERT INTO payment_events(payment_id,event_type,payload)VALUES($1,'initiated',jsonb_build_object('authority',$2::text))`, paymentID, result.Authority)
 	return result.PaymentURL, nil
 }
 
@@ -552,6 +666,15 @@ func (s *Service) RetryPayment(ctx context.Context, userID, orderID, idempotency
 	o, err := s.Order(ctx, userID, orderID)
 	if err != nil {
 		return Order{}, err
+	}
+	var manual bool
+	if err = s.DB.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM manual_orders WHERE order_id=$1)`, orderID).Scan(&manual); err != nil {
+		return Order{}, err
+	}
+	if manual {
+		payment, err := s.StartManualPayment(ctx, orderID, idempotency)
+		o.PaymentURL = payment.PaymentURL
+		return o, err
 	}
 	if o.Status != "pending_payment" {
 		return Order{}, ErrConflict

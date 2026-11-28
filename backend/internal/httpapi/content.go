@@ -1,12 +1,13 @@
 package httpapi
 
 import (
+	"commerce-platform/backend/internal/auth"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 
-	"github.com/dysonkala/platform/backend/internal/domain"
+	"commerce-platform/backend/internal/domain"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -206,7 +207,7 @@ func (s *Server) adminCreateContentPage(w http.ResponseWriter, r *http.Request) 
 		problem(w, 409, "conflict", "صفحه با این نشانی وجود دارد یا اطلاعات SEO معتبر نیست.")
 		return
 	}
-	if err = tx.Commit(r.Context()); err != nil {
+	if err = commitPageEditorialDraft(r,tx,"page:new"); err != nil {
 		problem(w, 500, "internal_error", "ایجاد صفحه انجام نشد.")
 		return
 	}
@@ -241,7 +242,7 @@ func (s *Server) adminUpdateContentPage(w http.ResponseWriter, r *http.Request) 
 		problem(w, 409, "conflict", "ویرایش صفحه انجام نشد.")
 		return
 	}
-	if err = tx.Commit(r.Context()); err != nil {
+	if err = commitPageEditorialDraft(r,tx,"page:"+id); err != nil {
 		problem(w, 500, "internal_error", "ویرایش صفحه انجام نشد.")
 		return
 	}
@@ -395,4 +396,12 @@ func (s *Server) adminDeleteRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(204)
+}
+
+func commitPageEditorialDraft(r *http.Request, tx pgx.Tx, key string) error {
+	claims, ok := r.Context().Value(authContextKey{}).(auth.Claims)
+	if ok {
+		if _,err:=tx.Exec(r.Context(),`DELETE FROM hero_editor_drafts WHERE actor_id=$1 AND editor_key=$2`,claims.UserID,key);err!=nil {return err}
+	}
+	return tx.Commit(r.Context())
 }

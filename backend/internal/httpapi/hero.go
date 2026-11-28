@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"commerce-platform/backend/internal/auth"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 )
@@ -99,8 +100,31 @@ func (s *Server) adminSaveHeroSlide(w http.ResponseWriter,r *http.Request){
 	var body heroSlide;if decodeJSON(w,r,&body)!=nil{return};if !validHeroSlide(&body){problem(w,422,"invalid_hero_slide","عنوان، تصویر، دسته‌های انتخابی و بازه نمایش را بررسی کنید.");return}
 	tx,err:=s.db.Begin(r.Context());if err!=nil{problem(w,500,"internal_error","ذخیره ویترین انجام نشد.");return};defer tx.Rollback(r.Context())
 	id:=chi.URLParam(r,"id");editing:=id!=""
+	if editing {
+		var locked string
+		err = tx.QueryRow(r.Context(), "SELECT id::text FROM hero_slides WHERE id=$1 FOR UPDATE", id).Scan(&locked)
+		if err == nil {
+			_, err = tx.Exec(r.Context(), `
+				INSERT INTO hero_editor_versions(slide_id,payload)
+				SELECT s.id, (to_jsonb(s)-'created_at'-'updated_at')||jsonb_build_object('category_ids',COALESCE(
+					(SELECT jsonb_agg(c.category_id ORDER BY c.position) FROM hero_slide_categories c WHERE c.hero_slide_id=s.id),'[]'::jsonb))
+				FROM hero_slides s WHERE s.id=$1`, id)
+		}
+		if err != nil {
+			problem(w,409,"conflict","ثبت نسخه قبلی ویترین انجام نشد.")
+			return
+		}
+	}
+
 	if id=="" {err=tx.QueryRow(r.Context(),`INSERT INTO hero_slides(title,eyebrow,description,desktop_image_url,mobile_image_url,image_alt,cta_label,cta_href,is_active,position,starts_at,ends_at) VALUES($1,NULLIF($2,''),NULLIF($3,''),$4,NULLIF($5,''),$6,NULLIF($7,''),NULLIF($8,''),$9,$10,$11,$12) RETURNING id::text`,body.Title,body.Eyebrow,body.Description,body.DesktopImageURL,body.MobileImageURL,body.ImageAlt,body.CTALabel,body.CTAHref,body.IsActive,body.Position,body.StartsAt,body.EndsAt).Scan(&id)} else {result,updateErr:=tx.Exec(r.Context(),`UPDATE hero_slides SET title=$2,eyebrow=NULLIF($3,''),description=NULLIF($4,''),desktop_image_url=$5,mobile_image_url=NULLIF($6,''),image_alt=$7,cta_label=NULLIF($8,''),cta_href=NULLIF($9,''),is_active=$10,position=$11,starts_at=$12,ends_at=$13,updated_at=now() WHERE id=$1`,id,body.Title,body.Eyebrow,body.Description,body.DesktopImageURL,body.MobileImageURL,body.ImageAlt,body.CTALabel,body.CTAHref,body.IsActive,body.Position,body.StartsAt,body.EndsAt);err=updateErr;if err==nil&&result.RowsAffected()!=1{err=pgx.ErrNoRows}}
-	if err==nil{err=saveHeroCategories(r.Context(),tx,id,body.CategoryIDs)};if err==nil{err=tx.Commit(r.Context())};if err!=nil{problem(w,409,"conflict","ذخیره ویترین و دسته‌های آن انجام نشد.");return};status:=http.StatusCreated;if editing{status=http.StatusOK};write(w,status,map[string]any{"data":map[string]string{"id":id}})
+	if err==nil{err=saveHeroCategories(r.Context(),tx,id,body.CategoryIDs)};if err==nil {
+		key:=id
+		if !editing { key="new" }
+		if claims,ok:=r.Context().Value(authContextKey{}).(auth.Claims);ok {
+			_,err=tx.Exec(r.Context(),`DELETE FROM hero_editor_drafts WHERE actor_id=$1 AND editor_key=$2`,claims.UserID,key)
+		}
+	}
+	if err==nil{err=tx.Commit(r.Context())};if err!=nil{problem(w,409,"conflict","ذخیره ویترین و دسته‌های آن انجام نشد.");return};status:=http.StatusCreated;if editing{status=http.StatusOK};write(w,status,map[string]any{"data":map[string]string{"id":id}})
 }
 
 func (s *Server) adminDeleteHeroSlide(w http.ResponseWriter,r *http.Request){tag,err:=s.db.Exec(r.Context(),`DELETE FROM hero_slides WHERE id=$1`,chi.URLParam(r,"id"));if err!=nil||tag.RowsAffected()!=1{problem(w,404,"not_found","ویترین پیدا نشد.");return};w.WriteHeader(http.StatusNoContent)}

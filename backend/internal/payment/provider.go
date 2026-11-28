@@ -12,6 +12,9 @@ import (
 	"time"
 )
 
+var ErrUnavailable = errors.New("payment gateway is unavailable")
+var ErrStartFailed = errors.New("payment gateway could not initiate payment")
+
 type Request struct {
 	OrderID, CallbackURL, Description, IdempotencyKey string
 	AmountRial                                        int64
@@ -37,10 +40,10 @@ func (z Zibal) Create(ctx context.Context, in Request) (Result, error) {
 	}
 	err := z.call(ctx, "https://gateway.zibal.ir/v1/request", map[string]any{"merchant": z.Merchant, "amount": in.AmountRial, "callbackUrl": in.CallbackURL, "orderId": in.OrderID, "description": in.Description}, &out)
 	if err != nil {
-		return Result{}, err
+		return Result{}, fmt.Errorf("%w: %w", ErrStartFailed, err)
 	}
-	if out.Result != 100 {
-		return Result{}, fmt.Errorf("zibal request failed: %d", out.Result)
+	if out.Result != 100 || out.TrackID <= 0 {
+		return Result{}, fmt.Errorf("%w: zibal result %d", ErrStartFailed, out.Result)
 	}
 	authority := fmt.Sprint(out.TrackID)
 	return Result{Authority: authority, PaymentURL: "https://gateway.zibal.ir/start/" + authority}, nil
@@ -106,7 +109,7 @@ func (Mock) Verify(_ context.Context, authority string, amountRial int64) error 
 type Disabled struct{}
 
 func (Disabled) Create(context.Context, Request) (Result, error) {
-	return Result{}, errors.New("payment provider is disabled")
+	return Result{}, ErrUnavailable
 }
 func (Disabled) Verify(context.Context, string, int64) error {
 	return errors.New("payment provider is disabled")

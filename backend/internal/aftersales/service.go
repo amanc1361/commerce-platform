@@ -3,7 +3,7 @@ package aftersales
 import (
 	"context"
 	"errors"
-	"github.com/dysonkala/platform/backend/internal/stocktrace"
+	"commerce-platform/backend/internal/stocktrace"
 	"strings"
 	"time"
 
@@ -193,7 +193,7 @@ func (s *Service) AdminReturn(ctx context.Context, id string) (Return, error) {
 
 func (s *Service) returnDetail(ctx context.Context, id, userID string) (Return, error) {
 	var out Return
-	err := s.DB.QueryRow(ctx, `SELECT r.id::text,r.order_id::text,o.number,r.user_id::text,trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,'')),u.phone,r.status,COALESCE(r.reason,''),r.created_at FROM returns r JOIN orders o ON o.id=r.order_id JOIN users u ON u.id=r.user_id WHERE r.id=$1 AND ($2='' OR r.user_id::text=$2)`, id, userID).Scan(&out.ID, &out.OrderID, &out.OrderNumber, &out.UserID, &out.CustomerName, &out.CustomerPhone, &out.Status, &out.Reason, &out.CreatedAt)
+	err := s.DB.QueryRow(ctx, `SELECT r.id::text,r.order_id::text,o.number,r.user_id::text,trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,'')),COALESCE(u.phone,''),r.status,COALESCE(r.reason,''),r.created_at FROM returns r JOIN orders o ON o.id=r.order_id JOIN users u ON u.id=r.user_id WHERE r.id=$1 AND ($2='' OR r.user_id::text=$2)`, id, userID).Scan(&out.ID, &out.OrderID, &out.OrderNumber, &out.UserID, &out.CustomerName, &out.CustomerPhone, &out.Status, &out.Reason, &out.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrNotFound
 	}

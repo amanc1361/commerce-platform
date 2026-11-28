@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-export async function proxy(request:NextRequest){
+async function routeRequest(request:NextRequest){
   let path: string;
   try {
     path = decodeURIComponent(request.nextUrl.pathname);
@@ -17,7 +17,7 @@ export async function proxy(request:NextRequest){
   }
   if(path==="/admin-login")return NextResponse.next();
   if(path==="/admin"||path.startsWith("/admin/")){
-    if(!request.cookies.has("dysonkala_access")){
+    if(!request.cookies.has("commerce_access")){
       return NextResponse.redirect(new URL(`/admin-login?return=${encodeURIComponent(path)}`,request.url));
     }
     return NextResponse.next();
@@ -36,3 +36,11 @@ export async function proxy(request:NextRequest){
   }
 }
 export const config={matcher:["/((?!_next/static|_next/image|favicon.ico).*)"]};
+
+export async function proxy(request:NextRequest){
+ const response=await routeRequest(request);
+ let storefront="";try{storefront=new URL(process.env.ADMIN_STOREFRONT_URL||"").origin}catch{}
+ const dev=process.env.NODE_ENV==="development";
+ response.headers.set("Content-Security-Policy",[`default-src 'self'`,`script-src 'self' 'unsafe-inline'${dev?" 'unsafe-eval'":""}`,`style-src 'self' 'unsafe-inline'`,`img-src 'self' data: blob: http: https:`,`font-src 'self' data:`,`connect-src 'self' http: https:`,`media-src 'self' blob: http: https:`,`frame-src 'self' ${storefront}`,`object-src 'none'`,`base-uri 'self'`,`form-action 'self'`,`frame-ancestors 'none'`].join('; '));
+ return response;
+}

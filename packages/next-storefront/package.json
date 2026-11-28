@@ -1,0 +1,1 @@
+{"name":"@commerce/next-storefront","version":"0.1.0","private":true,"type":"module","exports":{"./server":"./server.ts","./render":"./render.tsx","./preview":"./preview.tsx"},"files":["*.ts","*.tsx"],"dependencies":{"@commerce/storefront-contract":"0.1.0","server-only":"0.0.1"},"peerDependencies":{"next":"^16.4.6","react":"^19.3.1"}}

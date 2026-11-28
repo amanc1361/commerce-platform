@@ -27,7 +27,7 @@ func (s *Server) saveStorefrontPalette(w http.ResponseWriter, r *http.Request) {
 	if decodeJSON(w, r, &body) != nil {
 		return
 	}
-	valid := len(body.Colors) == 7 || len(body.Colors) == 12
+	valid := len(body.Colors) == 7 || len(body.Colors) == 12 || len(body.Colors) == 17
 	for _, color := range body.Colors {
 		valid = valid && paletteHex.MatchString(color)
 	}

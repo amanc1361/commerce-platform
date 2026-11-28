@@ -6,7 +6,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/dysonkala/platform/backend/internal/operations"
+	"commerce-platform/backend/internal/changehistory"
+	"commerce-platform/backend/internal/operations"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -160,6 +161,10 @@ func (s *Server) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	if err := changehistory.SetActor(r.Context(), tx); err != nil {
+		problem(w, 500, "internal_error", "ایجاد محصول انجام نشد.")
+		return
+	}
 	var brand, category any
 	if body.BrandID != nil && strings.TrimSpace(*body.BrandID) != "" {
 		brand = strings.TrimSpace(*body.BrandID)
@@ -214,7 +219,60 @@ func (s *Server) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) adminProducts(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(r.Context(), `SELECT v.id::text,p.id::text,p.name,v.sku,p.state,v.is_active,vp.price_rial,COALESCE(i.on_hand,0),COALESCE(i.reserved,0),p.updated_at FROM product_variants v JOIN products p ON p.id=v.product_id LEFT JOIN variant_prices vp ON vp.variant_id=v.id LEFT JOIN inventory i ON i.variant_id=v.id WHERE ($3 = '' OR strpos(lower(p.name),lower($3))>0 OR strpos(lower(v.sku),lower($3))>0) AND ($4 = '' OR p.state::text=$4) ORDER BY p.updated_at DESC,v.created_at,v.id LIMIT $1 OFFSET $2`, intParam(r, "limit", 50, 1, 100), intParam(r, "offset", 0, 0, 100000000), strings.TrimSpace(r.URL.Query().Get("q")), r.URL.Query().Get("state"))
+	rows, err := s.db.Query(r.Context(), `WITH query AS (
+		SELECT lower(translate($3, 'يك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', 'یک01234567890123456789')) AS term
+	), matches AS (
+		SELECT p.id AS product_id, v.id AS variant_id,
+			CASE WHEN q.term <> '' AND regexp_replace(q.term, '[[:space:]‌-]', '', 'g') <> ''
+				AND EXISTS (SELECT 1 FROM unnest(fields.identifiers) AS identifier
+					WHERE regexp_replace(identifier, '[[:space:]‌-]', '', 'g') = regexp_replace(q.term, '[[:space:]‌-]', '', 'g'))
+				THEN 0 ELSE 1 END AS rank,
+			p.updated_at, v.created_at
+		FROM products p
+		LEFT JOIN product_variants v ON v.product_id=p.id
+		LEFT JOIN brands b ON b.id=p.brand_id
+		CROSS JOIN query q
+		CROSS JOIN LATERAL (
+			SELECT ARRAY(SELECT lower(translate(value, 'يك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', 'یک01234567890123456789'))
+				FROM unnest(ARRAY[v.sku,v.barcode,p.model]) AS value) AS identifiers
+		) fields
+		WHERE ($4 = '' OR p.state::text=$4)
+			AND ($5::boolean OR ($7::boolean AND p.state::text='draft') OR v.id IS NOT NULL)
+			AND ($6 = '' OR p.id::text = ANY(string_to_array($6, ',')))
+			AND ($8 = '' OR p.primary_category_id::text=$8 OR EXISTS (
+				SELECT 1 FROM product_categories pc WHERE pc.product_id=p.id AND pc.category_id::text=$8
+			))
+			AND (q.term = ''
+				OR lower(translate(p.name, 'يك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', 'یک01234567890123456789')) LIKE '%'||q.term||'%'
+				OR lower(translate(COALESCE(b.name,''), 'يك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', 'یک01234567890123456789')) LIKE '%'||q.term||'%'
+				OR lower(translate(COALESCE(v.title,''), 'يك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', 'یک01234567890123456789')) LIKE '%'||q.term||'%'
+				OR EXISTS (
+				SELECT 1 FROM unnest(fields.identifiers) AS identifier
+				WHERE identifier LIKE '%'||q.term||'%' OR (
+					regexp_replace(q.term, '[[:space:]‌-]', '', 'g') <> '' AND
+					regexp_replace(identifier, '[[:space:]‌-]', '', 'g') LIKE '%'||regexp_replace(q.term, '[[:space:]‌-]', '', 'g')||'%'
+				)
+			))
+	), candidates AS (
+		SELECT *, row_number() OVER (PARTITION BY product_id ORDER BY rank,created_at,variant_id) AS product_row
+		FROM matches
+	), page AS (
+		SELECT * FROM candidates WHERE NOT $5::boolean OR product_row=1
+		ORDER BY rank,updated_at DESC,created_at,variant_id,product_id LIMIT $1 OFFSET $2
+	)
+	SELECT COALESCE(v.id::text,''),p.id::text,p.name,COALESCE(v.sku,''),p.state,COALESCE(v.is_active,false),
+		vp.price_rial,COALESCE(i.on_hand,0),COALESCE(i.reserved,0),COALESCE(media.url,''),p.updated_at,COALESCE(v.title,'')
+	FROM page
+	JOIN products p ON p.id=page.product_id
+	LEFT JOIN product_variants v ON v.id=page.variant_id
+	LEFT JOIN variant_prices vp ON vp.variant_id=v.id
+	LEFT JOIN inventory i ON i.variant_id=v.id
+	LEFT JOIN LATERAL (
+		SELECT pm.url FROM product_media pm
+		WHERE pm.product_id=p.id AND pm.kind='image' AND (pm.variant_id=v.id OR pm.variant_id IS NULL)
+		ORDER BY (pm.variant_id=v.id) DESC,pm.is_primary DESC,pm.position,pm.id LIMIT 1
+	) media ON true
+	ORDER BY page.rank,page.updated_at DESC,page.created_at,page.variant_id,page.product_id`, intParam(r, "limit", 50, 1, 100), intParam(r, "offset", 0, 0, 100000000), strings.TrimSpace(r.URL.Query().Get("q")), r.URL.Query().Get("state"), r.URL.Query().Get("group") == "product", r.URL.Query().Get("ids"), r.URL.Query().Get("include_drafts") == "true", strings.TrimSpace(r.URL.Query().Get("category_id")))
 	if err != nil {
 		problem(w, 500, "internal_error", "دریافت محصولات انجام نشد.")
 		return
@@ -222,16 +280,16 @@ func (s *Server) adminProducts(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	items := []map[string]any{}
 	for rows.Next() {
-		var id, productID, name, sku, state string
+		var id, productID, name, sku, state, image, title string
 		var price *int64
 		var active bool
 		var onHand, reserved int
 		var updated any
-		if err = rows.Scan(&id, &productID, &name, &sku, &state, &active, &price, &onHand, &reserved, &updated); err != nil {
+		if err = rows.Scan(&id, &productID, &name, &sku, &state, &active, &price, &onHand, &reserved, &image, &updated, &title); err != nil {
 			problem(w, 500, "internal_error", "دریافت محصولات انجام نشد.")
 			return
 		}
-		items = append(items, map[string]any{"id": id, "product_id": productID, "name": name, "sku": sku, "state": state, "is_active": active, "price_rial": price, "on_hand": onHand, "reserved": reserved, "updated_at": updated})
+		items = append(items, map[string]any{"id": id, "product_id": productID, "name": name, "sku": sku, "title": title, "state": state, "is_active": active, "price_rial": price, "on_hand": onHand, "reserved": reserved, "image_url": image, "updated_at": updated})
 	}
 	write(w, 200, map[string]any{"data": items})
 }
@@ -337,7 +395,7 @@ func (s *Server) adminOrders(w http.ResponseWriter, r *http.Request) {
 	write(w, http.StatusOK, map[string]any{"data": page})
 }
 func (s *Server) adminCustomers(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(r.Context(), `SELECT u.id::text,u.phone,COALESCE(u.first_name,''),COALESCE(u.last_name,''),COALESCE(string_agg(DISTINCT r.code,','),'customer'),u.is_active,count(DISTINCT o.id),u.created_at FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id LEFT JOIN orders o ON o.user_id=u.id WHERE $2 = '' OR strpos(lower(concat_ws(' ',u.first_name,u.last_name,u.phone)),lower($2))>0 GROUP BY u.id HAVING (NOT $4 OR count(DISTINCT o.id) FILTER (WHERE o.status IN ('paid','processing','shipped','delivered','partially_refunded','refunded'))>0) ORDER BY u.created_at DESC,u.id LIMIT $1 OFFSET $3`, intParam(r, "limit", 50, 1, 100), strings.TrimSpace(r.URL.Query().Get("q")), intParam(r, "offset", 0, 0, 100000000), r.URL.Query().Get("buyers") == "true")
+	rows, err := s.db.Query(r.Context(), `SELECT u.id::text,COALESCE(u.phone,''),COALESCE(u.first_name,''),COALESCE(u.last_name,''),COALESCE(string_agg(DISTINCT r.code,','),'customer'),u.is_active,count(DISTINCT o.id),u.created_at FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id LEFT JOIN orders o ON o.user_id=u.id WHERE $2 = '' OR strpos(lower(concat_ws(' ',u.first_name,u.last_name,u.phone)),lower($2))>0 GROUP BY u.id HAVING (NOT $4 OR count(DISTINCT o.id) FILTER (WHERE o.status IN ('paid','processing','shipped','delivered','partially_refunded','refunded'))>0) ORDER BY u.created_at DESC,u.id LIMIT $1 OFFSET $3`, intParam(r, "limit", 50, 1, 100), strings.TrimSpace(r.URL.Query().Get("q")), intParam(r, "offset", 0, 0, 100000000), r.URL.Query().Get("buyers") == "true")
 	if err != nil {
 		problem(w, 500, "internal_error", "دریافت مشتریان انجام نشد.")
 		return

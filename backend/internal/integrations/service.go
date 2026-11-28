@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/dysonkala/platform/backend/internal/auth"
-	"github.com/dysonkala/platform/backend/internal/payment"
+	"commerce-platform/backend/internal/auth"
+	"commerce-platform/backend/internal/payment"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -137,6 +137,15 @@ func (s *Service) Save(ctx context.Context, kind, userID string, input Update) (
 	if err != nil {
 		return View{}, err
 	}
+	if kind == "payment" && input.Enabled {
+		command, providerErr := s.DB.Exec(ctx, `UPDATE payment_providers SET is_active=true WHERE code=$1`, input.Provider)
+		if providerErr != nil {
+			return View{}, providerErr
+		}
+		if command.RowsAffected() != 1 {
+			return View{}, errors.New("درگاه انتخاب‌شده در سامانه ثبت نشده است")
+		}
+	}
 	return s.Get(ctx, kind)
 }
 func validate(kind string, input Update) error {
@@ -160,6 +169,9 @@ func validate(kind string, input Update) error {
 			}
 		}
 	case "payment":
+		if input.Enabled && input.Provider == "disabled" {
+			return errors.New("برای فعال‌سازی درگاه، ارائه‌دهنده پرداخت را انتخاب کنید")
+		}
 		if input.Provider != "zibal" && input.Provider != "disabled" && input.Provider != "mock" {
 			return errors.New("درگاه پرداخت انتخاب‌شده پشتیبانی نمی‌شود")
 		}
@@ -365,25 +377,34 @@ func (s *Service) PaymentProviderName(ctx context.Context) string {
 	}
 	return v.Provider
 }
-func (s *Service) Create(ctx context.Context, in payment.Request) (payment.Result, error) {
+
+// ResolvePaymentProvider snapshots configuration before an order transaction locks rows.
+func (s *Service) ResolvePaymentProvider(ctx context.Context) (payment.Provider, string, error) {
 	v, err := s.Get(ctx, "payment")
 	if err != nil {
-		return payment.Result{}, err
+		return nil, "", err
 	}
-	if !v.Enabled {
-		return payment.Result{}, errors.New("payment service is disabled")
+	if !v.Enabled || v.Provider == "disabled" {
+		return nil, "", payment.ErrUnavailable
 	}
 	if v.Provider == "mock" {
-		return payment.Mock{BaseURL: s.defaults.PublicAPIURL}.Create(ctx, in)
+		return payment.Mock{BaseURL: s.defaults.PublicAPIURL}, "mock", nil
 	}
 	secret, err := s.secret(ctx, "payment")
 	if err != nil || secret == "" {
-		return payment.Result{}, errors.New("payment credentials are not configured")
+		return nil, "", payment.ErrUnavailable
 	}
 	if v.Provider == "zibal" {
-		return payment.Zibal{Merchant: secret}.Create(ctx, in)
+		return payment.Zibal{Merchant: secret}, "zibal", nil
 	}
-	return payment.Result{}, fmt.Errorf("unsupported runtime payment provider %s", v.Provider)
+	return nil, "", fmt.Errorf("unsupported runtime payment provider %s", v.Provider)
+}
+func (s *Service) Create(ctx context.Context, in payment.Request) (payment.Result, error) {
+	provider, _, err := s.ResolvePaymentProvider(ctx)
+	if err != nil {
+		return payment.Result{}, err
+	}
+	return provider.Create(ctx, in)
 }
 func (s *Service) Verify(ctx context.Context, authority string, amount int64) error {
 	v, err := s.Get(ctx, "payment")

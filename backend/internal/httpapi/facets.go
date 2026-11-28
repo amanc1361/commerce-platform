@@ -1,7 +1,7 @@
 package httpapi
 
 import (
-	"github.com/dysonkala/platform/backend/internal/catalog"
+	"commerce-platform/backend/internal/catalog"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"net/http"

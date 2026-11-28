@@ -8,8 +8,8 @@ import {publicMediaUrl} from "@/lib/media-url";
 
 type Category={id:string;slug:string;name:string;description:string;image_url:string;is_featured:boolean;position:number;parent_id:string;product_count:number};
 
-export function AdminCategories(){
- const[items,setItems]=useState<Category[]>([]),[selectedId,setSelectedId]=useState(""),[query,setQuery]=useState(""),[creating,setCreating]=useState(false),[message,setMessage]=useState("");
+export function AdminCategories({ initialCategory = "" }: { initialCategory?: string }){
+ const[items,setItems]=useState<Category[]>([]),[selectedId,setSelectedId]=useState(initialCategory),[query,setQuery]=useState(""),[creating,setCreating]=useState(false),[message,setMessage]=useState("");
  const load=useCallback(async(preferred?:string)=>{try{const result=await api<Category[]>("/admin/categories");setItems(result);setSelectedId(current=>preferred||current&&result.some(item=>item.id===current)?preferred||current:result[0]?.id||"")}catch(error){setMessage(error instanceof Error?error.message:"دریافت دسته‌بندی‌ها انجام نشد.")}},[]);
  useEffect(()=>{void load()},[load]);
  const visible=useMemo(()=>{const term=query.trim().toLocaleLowerCase("fa");return term?items.filter(item=>`${item.name} ${item.slug}`.toLocaleLowerCase("fa").includes(term)):items},[items,query]);

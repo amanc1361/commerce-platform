@@ -3,12 +3,13 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"github.com/dysonkala/platform/backend/internal/domain"
+	"commerce-platform/backend/internal/domain"
 	"net/http"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/dysonkala/platform/backend/internal/catalog"
+	"commerce-platform/backend/internal/catalog"
+	"commerce-platform/backend/internal/changehistory"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 )
@@ -200,6 +201,34 @@ func (s *Server) adminCreateVariant(w http.ResponseWriter, r *http.Request) {
 	write(w, http.StatusCreated, map[string]any{"data": map[string]string{"id": id}})
 }
 
+func (s *Server) adminStopProductSales(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id := chi.URLParam(r, "id")
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := changehistory.SetActor(ctx, tx); err != nil {
+			return err
+		}
+		var productID string
+		if err := tx.QueryRow(ctx, `SELECT id::text FROM products WHERE id=$1 FOR UPDATE`, id).Scan(&productID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE product_variants SET is_active=false WHERE product_id=$1 AND is_active`, productID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `SELECT refresh_catalog_listing($1)`, productID)
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, http.StatusNotFound, "not_found", "محصول پیدا نشد.")
+		return
+	}
+	if err != nil {
+		problem(w, http.StatusConflict, "stop_sales_failed", "توقف فروش محصول انجام نشد.")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) adminVariantMatrix(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Rows []catalog.MatrixRow `json:"rows"`
@@ -245,6 +274,46 @@ func (s *Server) adminUpdateVariant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) adminQuickUpdateVariant(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		PriceRial *int64 `json:"price_rial"`
+		OnHand    *int   `json:"on_hand"`
+	}
+	if decodeJSON(w, r, &body) != nil {
+		return
+	}
+	if (body.OnHand == nil && body.PriceRial == nil) || (body.OnHand != nil && *body.OnHand < 0) || (body.PriceRial != nil && *body.PriceRial < 0) {
+		problem(w, http.StatusUnprocessableEntity, "invalid_variant", "قیمت یا موجودی معتبر نیست.")
+		return
+	}
+	err := s.catalogAdmin.QuickUpdateVariant(r.Context(), chi.URLParam(r, "id"), body.PriceRial, body.OnHand)
+	if errors.Is(err, catalog.ErrInventoryBelowReserved) {
+		problem(w, http.StatusUnprocessableEntity, "inventory_below_reserved", "موجودی نمی‌تواند از تعداد رزروشده کمتر باشد.")
+		return
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, http.StatusNotFound, "not_found", "تنوع پیدا نشد.")
+		return
+	}
+	if err != nil {
+		problem(w, http.StatusConflict, "conflict", "ذخیره سریع قیمت و موجودی انجام نشد.")
+		return
+	}
+	var saved struct {
+		PriceRial *int64 `json:"price_rial"`
+		OnHand    int    `json:"on_hand"`
+		Reserved  int    `json:"reserved"`
+	}
+	err = s.db.QueryRow(r.Context(), `SELECT vp.price_rial,COALESCE(i.on_hand,0),COALESCE(i.reserved,0)
+        FROM product_variants v LEFT JOIN variant_prices vp ON vp.variant_id=v.id
+        LEFT JOIN inventory i ON i.variant_id=v.id WHERE v.id=$1`, chi.URLParam(r, "id")).Scan(&saved.PriceRial, &saved.OnHand, &saved.Reserved)
+	if err != nil {
+		problem(w, http.StatusInternalServerError, "refresh_failed", "ذخیره انجام شد، اما دریافت مقدار جدید ممکن نشد. فهرست را تازه کنید.")
+		return
+	}
+	write(w, http.StatusOK, map[string]any{"ok": true, "data": saved})
 }
 
 func (s *Server) adminAttributes(w http.ResponseWriter, r *http.Request) {
@@ -331,7 +400,8 @@ func (s *Server) adminAddProductMedia(w http.ResponseWriter, r *http.Request) {
 	body.URL = strings.TrimSpace(body.URL)
 	body.Alt = strings.TrimSpace(body.Alt)
 	body.VariantID = strings.TrimSpace(body.VariantID)
-	if !contains([]string{"image", "video", "document"}, body.Kind) || body.URL == "" || body.Position < 0 || (body.IsPrimary && (body.Kind != "image" || body.VariantID != "")) {
+	body.OptionID = strings.TrimSpace(body.OptionID)
+	if !contains([]string{"image", "video", "document"}, body.Kind) || body.URL == "" || body.Position < 0 || (body.VariantID != "" && body.OptionID != "") || (body.IsPrimary && (body.Kind != "image" || body.VariantID != "" || body.OptionID != "")) {
 		problem(w, http.StatusUnprocessableEntity, "invalid_media", "نوع، نشانی یا ترتیب رسانه معتبر نیست.")
 		return
 	}
@@ -368,6 +438,10 @@ func (s *Server) adminSetPrimaryMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	if err := changehistory.SetActor(r.Context(), tx); err != nil {
+		problem(w, 500, "internal_error", "ثبت تغییر رسانه انجام نشد.")
+		return
+	}
 	var productID string
 	err = tx.QueryRow(r.Context(), `SELECT product_id::text FROM product_media WHERE id=$1 AND kind='image' AND variant_id IS NULL FOR UPDATE`, id).Scan(&productID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -392,8 +466,10 @@ func (s *Server) adminSetPrimaryMedia(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminUpdateProductMedia(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Alt      string `json:"alt"`
-		Position int    `json:"position"`
+		Alt       string `json:"alt"`
+		Position  int    `json:"position"`
+		VariantID string `json:"variant_id"`
+		OptionID  string `json:"option_id"`
 	}
 	if decodeJSON(w, r, &body) != nil {
 		return
@@ -402,12 +478,26 @@ func (s *Server) adminUpdateProductMedia(w http.ResponseWriter, r *http.Request)
 		problem(w, http.StatusUnprocessableEntity, "invalid_media", "ترتیب تصویر معتبر نیست.")
 		return
 	}
-	tag, err := s.db.Exec(r.Context(), `UPDATE product_media SET alt=$2,position=$3 WHERE id=$1`, chi.URLParam(r, "id"), strings.TrimSpace(body.Alt), body.Position)
+	body.VariantID = strings.TrimSpace(body.VariantID)
+	body.OptionID = strings.TrimSpace(body.OptionID)
+	if body.VariantID != "" && body.OptionID != "" {
+		problem(w, http.StatusUnprocessableEntity, "invalid_media", "هر تصویر فقط می‌تواند یک ارتباط داشته باشد.")
+		return
+	}
+	var found bool
+	err := pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
+		if err := changehistory.SetActor(r.Context(), tx); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(r.Context(), `UPDATE product_media m SET alt=$2,position=$3,variant_id=NULLIF($4,'')::uuid,option_id=NULLIF($5,'')::uuid WHERE m.id=$1 AND (NOT m.is_primary OR ($4='' AND $5='')) AND (NULLIF($4,'') IS NULL OR EXISTS(SELECT 1 FROM product_variants v WHERE v.id=NULLIF($4,'')::uuid AND v.product_id=m.product_id)) AND (NULLIF($5,'') IS NULL OR EXISTS(SELECT 1 FROM variant_attribute_values vv JOIN product_variants v ON v.id=vv.variant_id WHERE vv.option_id=NULLIF($5,'')::uuid AND v.product_id=m.product_id))`, chi.URLParam(r, "id"), strings.TrimSpace(body.Alt), body.Position, body.VariantID, body.OptionID)
+		found = tag.RowsAffected() != 0
+		return err
+	})
 	if err != nil {
 		problem(w, http.StatusInternalServerError, "internal_error", "ویرایش تصویر انجام نشد.")
 		return
 	}
-	if tag.RowsAffected() == 0 {
+	if !found {
 		problem(w, http.StatusNotFound, "not_found", "رسانه پیدا نشد.")
 		return
 	}
@@ -440,6 +530,10 @@ func (s *Server) adminReorderProductMedia(w http.ResponseWriter, r *http.Request
 		return
 	}
 	defer tx.Rollback(r.Context())
+	if err := changehistory.SetActor(r.Context(), tx); err != nil {
+		problem(w, 500, "internal_error", "ثبت تغییر رسانه انجام نشد.")
+		return
+	}
 	productID := chi.URLParam(r, "id")
 	var mediaCount int
 	if err = tx.QueryRow(r.Context(), `SELECT count(*) FROM product_media WHERE product_id=$1`, productID).Scan(&mediaCount); err != nil || mediaCount != len(body.MediaIDs) {

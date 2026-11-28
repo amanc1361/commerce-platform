@@ -159,7 +159,7 @@ func (s *Service) Admin(ctx context.Context, status, query string, limit, offset
 	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM reviews r JOIN products p ON p.id=r.product_id `+where, status, query).Scan(&page.Total); err != nil {
 		return page, err
 	}
-	rows, err := s.DB.Query(ctx, `SELECT r.id::text,r.product_id::text,p.slug,p.name,r.rating,COALESCE(r.title,''),COALESCE(r.body,''),r.status,COALESCE(r.admin_reply,''),CASE WHEN trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,''))='' THEN u.phone ELSE trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,'')) END,r.created_at,r.updated_at FROM reviews r JOIN products p ON p.id=r.product_id JOIN users u ON u.id=r.user_id `+where+` ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END,r.created_at DESC,r.id LIMIT $3 OFFSET $4`, status, query, limit, offset)
+	rows, err := s.DB.Query(ctx, `SELECT r.id::text,r.product_id::text,p.slug,p.name,r.rating,COALESCE(r.title,''),COALESCE(r.body,''),r.status,COALESCE(r.admin_reply,''),CASE WHEN trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,''))='' THEN COALESCE(u.phone,'') ELSE trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,'')) END,r.created_at,r.updated_at FROM reviews r JOIN products p ON p.id=r.product_id JOIN users u ON u.id=r.user_id `+where+` ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END,r.created_at DESC,r.id LIMIT $3 OFFSET $4`, status, query, limit, offset)
 	if err != nil {
 		return page, err
 	}

@@ -16,6 +16,7 @@ import (
 )
 
 var (
+	ErrJobUnavailable  = errors.New("import job is locked or already finished")
 	ErrAlreadyImported = errors.New("file checksum already imported for this source")
 	sourcePattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,63}$`)
 	slugPattern        = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
@@ -112,36 +113,86 @@ func (s *Service) CreateJob(ctx context.Context, in CreateJobInput) (Job, error)
 	return job, err
 }
 
+// Run holds the job lock until catalog writes and the final report commit together.
+// A lost connection rolls back both, leaving the job available to the worker.
 func (s *Service) Run(ctx context.Context, job Job) (Job, error) {
 	started := time.Now()
-	if _, err := s.db.Exec(ctx, `UPDATE import_jobs SET status='running',started_at=now(),error_message=NULL WHERE id=$1`, job.ID); err != nil {
+	// Publish progress separately. A restart can recover this running marker,
+	// while the transaction below owns execution and the final catalog commit.
+	tag, err := s.db.Exec(ctx, `UPDATE import_jobs SET status='running',started_at=COALESCE(started_at,now())
+        WHERE id=(SELECT id FROM import_jobs WHERE id=$1 AND status IN ('pending','running') FOR UPDATE SKIP LOCKED)`, job.ID)
+	if err != nil {
 		return job, err
 	}
-	file, err := s.staging.Open(job.StorageKey)
-	if err != nil {
-		return s.fail(ctx, job, Report{DryRun: job.DryRun, Counts: map[string]Count{}, Issues: []Issue{}}, err)
-	}
-	defer file.Close()
-	var records []Record
-	var issues []Issue
-	if job.Format == "json" {
-		records, issues, err = ParseJSON(file)
-	} else {
-		records, issues, err = ParseCSV(job.Domain, file)
-	}
-	report := Report{DryRun: job.DryRun, Counts: map[string]Count{}, Issues: issues}
-	if err != nil {
-		return s.fail(ctx, job, report, err)
-	}
-	if hasErrors(issues) {
-		report.Duration = time.Since(started).Milliseconds()
-		return s.finish(ctx, job, "failed", report, "validation failed")
+	if tag.RowsAffected() == 0 {
+		return job, ErrJobUnavailable
 	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return s.fail(ctx, job, report, err)
+		return job, err
 	}
-	defer tx.Rollback(ctx)
+	defer tx.Rollback(context.Background())
+	err = tx.QueryRow(ctx, `SELECT source,format,COALESCE(domain,''),storage_key,dry_run,checksum_sha256
+        FROM import_jobs WHERE id=$1 AND status IN ('pending','running')
+        FOR UPDATE SKIP LOCKED`, job.ID).Scan(&job.Source, &job.Format, &job.Domain, &job.StorageKey, &job.DryRun, &job.ChecksumSHA256)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return job, ErrJobUnavailable
+	}
+	if err != nil {
+		return job, err
+	}
+	// Serialize imports of a source, including CLI invocations and duplicate files.
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('import:' || $1,0))`, job.Source); err != nil {
+		return job, err
+	}
+	report := Report{DryRun: job.DryRun, Counts: map[string]Count{}, Issues: []Issue{}}
+	finish := func(status, message string) (Job, error) {
+		report.Duration = time.Since(started).Milliseconds()
+		encoded, err := json.Marshal(report)
+		if err != nil {
+			return job, err
+		}
+		err = tx.QueryRow(ctx, `UPDATE import_jobs SET status=$2,report=$3,error_message=NULLIF($4,''),started_at=COALESCE(started_at,$5),finished_at=now() WHERE id=$1 RETURNING finished_at`, job.ID, status, json.RawMessage(encoded), message, started).Scan(&job.FinishedAt)
+		if err != nil {
+			return job, err
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return job, err
+		}
+		job.Status, job.Report, job.ErrorMessage = status, report, message
+		return job, nil
+	}
+	if !job.DryRun {
+		var exists bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_jobs WHERE source=$1 AND checksum_sha256=$2 AND NOT dry_run AND status='completed')`, job.Source, job.ChecksumSHA256).Scan(&exists); err != nil {
+			return job, err
+		}
+		if exists {
+			return finish("failed", ErrAlreadyImported.Error())
+		}
+	}
+	file, err := s.staging.Open(job.StorageKey)
+	if err != nil {
+		updated, finishErr := finish("failed", err.Error())
+		return updated, errors.Join(err, finishErr)
+	}
+	defer file.Close()
+	var records []Record
+	if job.Format == "json" {
+		records, report.Issues, err = ParseJSON(file)
+	} else {
+		records, report.Issues, err = ParseCSV(job.Domain, file)
+	}
+	if err != nil {
+		updated, finishErr := finish("failed", err.Error())
+		return updated, errors.Join(err, finishErr)
+	}
+	if hasErrors(report.Issues) {
+		return finish("failed", "validation failed")
+	}
+	if _, err = tx.Exec(ctx, "SAVEPOINT import_data"); err != nil {
+		return job, err
+	}
 	for _, record := range records {
 		created, applyErr := s.apply(ctx, tx, job.Source, record)
 		count := report.Counts[record.Domain]
@@ -154,20 +205,18 @@ func (s *Service) Run(ctx context.Context, job Job) (Job, error) {
 		report.Counts[record.Domain] = count
 		if applyErr != nil {
 			report.Issues = append(report.Issues, Issue{Level: "error", Domain: record.Domain, Row: record.Row, Message: applyErr.Error()})
-			report.Duration = time.Since(started).Milliseconds()
-			_ = tx.Rollback(ctx)
-			return s.finish(ctx, job, "failed", report, "import transaction rolled back")
+			if _, err = tx.Exec(ctx, "ROLLBACK TO SAVEPOINT import_data"); err != nil {
+				return job, err
+			}
+			return finish("failed", "import transaction rolled back")
 		}
 	}
 	if job.DryRun {
-		if err = tx.Rollback(ctx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
-			return s.fail(ctx, job, report, err)
+		if _, err = tx.Exec(ctx, "ROLLBACK TO SAVEPOINT import_data"); err != nil {
+			return job, err
 		}
-	} else if err = tx.Commit(ctx); err != nil {
-		return s.fail(ctx, job, report, err)
 	}
-	report.Duration = time.Since(started).Milliseconds()
-	return s.finish(ctx, job, "completed", report, "")
+	return finish("completed", "")
 }
 
 func (s *Service) ListJobs(ctx context.Context, limit int) ([]Job, error) {
@@ -191,22 +240,6 @@ func (s *Service) ListJobs(ctx context.Context, limit int) ([]Job, error) {
 		jobs = append(jobs, job)
 	}
 	return jobs, rows.Err()
-}
-
-func (s *Service) finish(ctx context.Context, job Job, status string, report Report, message string) (Job, error) {
-	encoded, _ := json.Marshal(report)
-	err := s.db.QueryRow(ctx, `UPDATE import_jobs SET status=$2,report=$3,error_message=NULLIF($4,''),finished_at=now() WHERE id=$1 RETURNING finished_at`, job.ID, status, json.RawMessage(encoded), message).Scan(&job.FinishedAt)
-	job.Status, job.Report, job.ErrorMessage = status, report, message
-	return job, err
-}
-
-func (s *Service) fail(ctx context.Context, job Job, report Report, cause error) (Job, error) {
-	report.Duration = max(report.Duration, 0)
-	updated, updateErr := s.finish(ctx, job, "failed", report, cause.Error())
-	if updateErr != nil {
-		return updated, fmt.Errorf("%v; update job: %w", cause, updateErr)
-	}
-	return updated, cause
 }
 
 func (s *Service) apply(ctx context.Context, tx pgx.Tx, source string, record Record) (bool, error) {

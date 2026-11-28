@@ -10,11 +10,15 @@ type Specification struct {
 	Value string `json:"value"`
 }
 type ProductImage struct {
-	URL      string `json:"url"`
-	Alt      string `json:"alt"`
-	Position int    `json:"position"`
-	Kind     string `json:"kind"`
-	Primary  bool   `json:"primary"`
+	URL           string `json:"url"`
+	Alt           string `json:"alt"`
+	Position      int    `json:"position"`
+	Kind          string `json:"kind"`
+	Primary       bool   `json:"primary"`
+	VariantID     string `json:"variantId,omitempty"`
+	OptionID      string `json:"optionId,omitempty"`
+	AttributeName string `json:"attributeName,omitempty"`
+	OptionLabel   string `json:"optionLabel,omitempty"`
 }
 type ProductCategory struct {
 	ID         string `json:"id"`

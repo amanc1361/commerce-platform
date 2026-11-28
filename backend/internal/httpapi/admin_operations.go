@@ -2,11 +2,11 @@ package httpapi
 
 import (
 	"errors"
-	"github.com/dysonkala/platform/backend/internal/stocktrace"
+	"commerce-platform/backend/internal/stocktrace"
 	"net/http"
 	"strings"
 
-	"github.com/dysonkala/platform/backend/internal/operations"
+	"commerce-platform/backend/internal/operations"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -61,7 +61,7 @@ func (s *Server) adminSetShipment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) adminInventory(w http.ResponseWriter, r *http.Request) {
-	filter := operations.InventoryFilter{Query: r.URL.Query().Get("q"), LowStock: r.URL.Query().Get("low_stock") == "true", Limit: intParam(r, "limit", 50, 1, 100), Offset: intParam(r, "offset", 0, 0, 100000)}
+	filter := operations.InventoryFilter{Query: r.URL.Query().Get("q"), LowStock: r.URL.Query().Get("low_stock") == "true", OutOfStock: r.URL.Query().Get("out_of_stock") == "true", Limit: intParam(r, "limit", 50, 1, 100), Offset: intParam(r, "offset", 0, 0, 100000)}
 	page, err := s.operations.Inventory(r.Context(), filter)
 	if handleOperationsError(w, err) {
 		return
@@ -109,4 +109,32 @@ func handleOperationsError(w http.ResponseWriter, err error) bool {
 		problem(w, 500, "internal_error", "عملیات مدیریتی انجام نشد.")
 	}
 	return true
+}
+
+// adminQueueCounts returns only the queues the current operator may read.
+func (s *Server) adminQueueCounts(w http.ResponseWriter, r *http.Request) {
+	claims, _ := s.currentUser(r)
+	counts := map[string]int64{}
+	queues := []struct{ key, permission, query string }{
+		{"orders", "orders.read", "SELECT count(*) FROM orders WHERE status='processing'"},
+		{"returns", "returns.read", "SELECT count(*) FROM returns WHERE status='requested'"},
+		{"inventory", "catalog.read", "SELECT count(*) FROM inventory i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id WHERE i.on_hand-i.reserved<=3"},
+	}
+	for _, queue := range queues {
+		allowed, err := s.permissions.HasAny(r.Context(), claims.UserID, queue.permission)
+		if err != nil {
+			problem(w, 500, "internal_error", "بررسی دسترسی انجام نشد.")
+			return
+		}
+		if !allowed {
+			continue
+		}
+		var count int64
+		if err := s.db.QueryRow(r.Context(), queue.query).Scan(&count); err != nil {
+			problem(w, 500, "internal_error", "دریافت آمار صف‌ها انجام نشد.")
+			return
+		}
+		counts[queue.key] = count
+	}
+	write(w, http.StatusOK, map[string]any{"data": counts})
 }

@@ -4,10 +4,27 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/dysonkala/platform/backend/internal/auth"
+	"commerce-platform/backend/internal/auth"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 )
+
+func (s *Server) requireAccessAdministrator(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		claims, _ := s.currentUser(r)
+		var allowed bool
+		err := s.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.id=$1 AND u.is_active AND r.code='administrator')`, claims.UserID).Scan(&allowed)
+		if err != nil {
+			problem(w, 500, "internal_error", "بررسی دسترسی انجام نشد.")
+			return
+		}
+		if !allowed {
+			handleAccessError(w, auth.ErrStaffPermission)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 func (s *Server) adminAccessUsers(w http.ResponseWriter, r *http.Request) {
 	page, err := s.access.Users(r.Context(), r.URL.Query().Get("q"), intParam(r, "limit", 50, 1, 100), intParam(r, "offset", 0, 0, 100000))
@@ -16,6 +33,27 @@ func (s *Server) adminAccessUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write(w, http.StatusOK, map[string]any{"data": page})
+}
+
+func (s *Server) adminSaveStaff(w http.ResponseWriter, r *http.Request) {
+	var body auth.StaffInput
+	if decodeJSON(w, r, &body) != nil {
+		return
+	}
+	claims, _ := s.currentUser(r)
+	id, err := s.access.SaveStaff(r.Context(), claims.UserID, chi.URLParam(r, "id"), body)
+	if errors.Is(err, auth.ErrInvalidAccess) {
+		problem(w, 422, "invalid_staff", "نام، نام خانوادگی، نام کاربری معتبر، نقش و رمز ۱۰ تا ۷۲ بایتی را بررسی کنید.")
+		return
+	}
+	if handleAccessError(w, err) {
+		return
+	}
+	status := http.StatusOK
+	if r.Method == http.MethodPost {
+		status = http.StatusCreated
+	}
+	write(w, status, map[string]any{"data": map[string]string{"id": id}})
 }
 
 func (s *Server) adminSetUserAccess(w http.ResponseWriter, r *http.Request) {
@@ -94,6 +132,10 @@ func handleAccessError(w http.ResponseWriter, err error) bool {
 		return false
 	}
 	switch {
+	case errors.Is(err, auth.ErrStaffPermission):
+		problem(w, 403, "forbidden", "مدیریت اطلاعات ورود فقط برای مدیر سامانه مجاز است.")
+	case errors.Is(err, auth.ErrUsernameTaken):
+		problem(w, 409, "username_taken", "این نام کاربری قبلاً ثبت شده است.")
 	case errors.Is(err, pgx.ErrNoRows):
 		problem(w, http.StatusNotFound, "not_found", "کاربر یا نقش پیدا نشد.")
 	case errors.Is(err, auth.ErrSelfLockout):

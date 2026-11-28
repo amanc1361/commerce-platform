@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dysonkala/platform/backend/internal/payment"
-	"github.com/dysonkala/platform/backend/internal/promotions"
+	"commerce-platform/backend/internal/payment"
+	"commerce-platform/backend/internal/promotions"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

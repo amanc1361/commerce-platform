@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	basalamintegration "github.com/dysonkala/platform/backend/internal/basalam"
+	basalamintegration "commerce-platform/backend/internal/basalam"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 )

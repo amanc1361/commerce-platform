@@ -22,7 +22,7 @@ export type Product = {
   description?: string;
   specifications?: { code?:string; name: string; value: string }[];
   availableUnits?: number;
-  images?: { url:string; alt:string; position:number; kind?:"image"|"video"|"document"; primary?:boolean }[];
+  images?: { url:string; alt:string; position:number; kind?:"image"|"video"|"document"; primary?:boolean; variantId?:string; optionId?:string; attributeName?:string; optionLabel?:string }[];
   categories?: { id:string; slug:string; name:string; parentSlug?:string }[];
   attributes?: { slug:string; name:string; values:string[]; forVariation:boolean }[];
   variants?: { id:string; sku:string; title:string; attributes:Record<string,string>; saleStepGrams?:number; weightGrams?:number; availableUnits:number; purchasable:boolean; stockStatus:string; price:Money|null; regularPrice?:Money|null; image?:string }[];
@@ -69,3 +69,11 @@ export type RedirectRule = { source_path:string; target_path:string; status_code
 export type WishlistItem = { id:string; slug:string; name:string; model:string; image:string; price_rial:number|null; available:boolean };
 export type RelatedProduct = { relation_type:"related"|"accessory"|"alternative"|"upsell"; product:Product };
 
+
+export type ManualPaymentPage = {
+  id: string; number: number; status: string;
+  subtotal_rial: number; shipping_rial: number; discount_rial: number; total_rial: number;
+  expires_at: string; can_pay: boolean;
+  items: Array<{ id: string; product_name: string; variant_title: string; sku: string; quantity: number; unit_price_rial: number; line_total_rial: number }>;
+};
+export type ManualOrderResult = { order: ManualPaymentPage; payment_link: string };

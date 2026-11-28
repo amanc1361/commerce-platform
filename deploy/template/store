@@ -42,7 +42,8 @@ validate(){
 check(){
   local shop admin
   shop=$(cfg SHOP_DOMAIN store.env); admin=$(cfg ADMIN_DOMAIN store.env)
-  for url in "https://$shop/" "https://$shop/api/v1/store-profile" "https://$admin/admin-login" "https://$admin/api/v1/store-profile"; do
+  # A new store has draft-only home/product templates until the owner publishes.
+  for url in "https://$shop/shop" "https://$shop/api/v1/store-profile" "https://$admin/admin-login" "https://$admin/api/v1/store-profile"; do
     curl --location --max-redirs 4 --fail --silent --show-error --output /dev/null --connect-timeout 5 --max-time 12 --retry 5 --retry-all-errors "$url" || return 1
   done
 }

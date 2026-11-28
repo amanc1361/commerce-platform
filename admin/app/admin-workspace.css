@@ -820,3 +820,16 @@
   .inventory-filters { padding-inline: 10px; }
   .inventory-search { flex-basis: 100%; }
 }
+
+@media (max-width: 600px) {
+  .admin-shell .palette-editor .palette-presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .admin-shell .palette-editor .palette-presets button {
+    min-width: 0;
+    padding-inline: 8px;
+    overflow-wrap: anywhere;
+    font-size: .8125rem;
+  }
+}

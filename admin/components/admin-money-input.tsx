@@ -14,11 +14,13 @@ export function AdminMoneyInput({
   defaultValue,
   required = false,
   placeholder = "۰",
+  onValueChange,
 }: {
   name: string;
   defaultValue?: number | null;
   required?: boolean;
   placeholder?: string;
+  onValueChange?: (value: string) => void;
 }) {
   const id = useId();
   const [raw, setRaw] = useState(defaultValue == null ? "" : String(defaultValue));
@@ -37,7 +39,7 @@ export function AdminMoneyInput({
         placeholder={placeholder}
         aria-label="مبلغ به ریال"
         aria-required={required}
-        onChange={event => setRaw(normalizeMoney(event.target.value))}
+        onChange={event => { const value = normalizeMoney(event.target.value); setRaw(value); onValueChange?.(value); }}
       />
       <span>ریال</span>
     </div>

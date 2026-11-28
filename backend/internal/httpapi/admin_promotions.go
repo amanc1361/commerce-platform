@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/dysonkala/platform/backend/internal/promotions"
+	"commerce-platform/backend/internal/promotions"
 	"github.com/go-chi/chi/v5"
 )
 

@@ -5,11 +5,11 @@ import (
 	"encoding/hex"
 	"net/http"
 
-	"github.com/dysonkala/platform/backend/internal/auth"
+	"commerce-platform/backend/internal/auth"
 	"github.com/go-chi/chi/v5"
 )
 
-const guestCookie = "dysonkala_guest_cart"
+const guestCookie = "commerce_guest_cart"
 
 func guestHash(r *http.Request) string {
 	c, err := r.Cookie(guestCookie)

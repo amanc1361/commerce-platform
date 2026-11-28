@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"commerce-platform/backend/internal/domain"
 )
 
 const pageSize = 100
@@ -100,12 +102,12 @@ func (request ProductRequest) Validate() error {
 }
 
 type productRow struct {
-	variantID, productID, slug, title, subtitle, category, shortDesc, guarantee string
-	priceRial, compareAtRial                                                    int64
-	compareAtValid, available                                                   bool
-	images                                                                      []string
-	spec                                                                        map[string]any
-	addedAt, updatedAt                                                          time.Time
+	variantID, productID, slug, title, subtitle, brand, model, category, shortDesc, guarantee string
+	priceRial, compareAtRial                                                                  int64
+	compareAtValid, available                                                                 bool
+	images                                                                                    []string
+	spec                                                                                      map[string]any
+	addedAt, updatedAt                                                                        time.Time
 }
 
 func (s *Service) Products(ctx context.Context, request ProductRequest) (ProductResponse, error) {
@@ -165,6 +167,7 @@ func (s *Service) Products(ctx context.Context, request ProductRequest) (Product
 	base := ` FROM products p JOIN product_variants v ON v.product_id=p.id
 		LEFT JOIN variant_prices vp ON vp.variant_id=v.id
 		LEFT JOIN inventory i ON i.variant_id=v.id
+		LEFT JOIN brands b ON b.id=p.brand_id
 		LEFT JOIN categories c ON c.id=p.primary_category_id
 		LEFT JOIN LATERAL (
 			SELECT COALESCE(array_agg(pm.url ORDER BY (pm.variant_id=v.id) DESC,pm.is_primary DESC,pm.position,pm.id),'{}'::text[]) images
@@ -194,7 +197,7 @@ func (s *Service) Products(ctx context.Context, request ProductRequest) (Product
 		maxPages = &pages
 	}
 
-	query := `SELECT v.id::text,p.id::text,p.slug,p.name,CASE WHEN v.title='پیش‌فرض' THEN COALESCE(p.model,'') ELSE v.title END,
+	query := `SELECT v.id::text,p.id::text,p.slug,p.name,CASE WHEN v.title='پیش‌فرض' THEN '' ELSE v.title END,COALESCE(b.name,''),COALESCE(p.model,''),
 		COALESCE(c.name,''),COALESCE(p.short_description,''),concat_ws(' - ',NULLIF(p.service_info->>'warranty_provider',''),CASE WHEN p.service_info ? 'warranty_months' THEN p.service_info->>'warranty_months'||' ماه' END),
 		COALESCE(vp.price_rial,0),COALESCE(vp.compare_at_rial,0),vp.compare_at_rial IS NOT NULL,
 		(COALESCE(vp.price_rial,0)>0 AND COALESCE(i.on_hand-i.reserved,0)>0),media.images,attrs.spec,
@@ -213,7 +216,7 @@ func (s *Service) Products(ctx context.Context, request ProductRequest) (Product
 	items := make([]productRow, 0, pageSize+1)
 	for rows.Next() {
 		var row productRow
-		if err := rows.Scan(&row.variantID, &row.productID, &row.slug, &row.title, &row.subtitle, &row.category, &row.shortDesc, &row.guarantee, &row.priceRial, &row.compareAtRial, &row.compareAtValid, &row.available, &row.images, &row.spec, &row.addedAt, &row.updatedAt); err != nil {
+		if err := rows.Scan(&row.variantID, &row.productID, &row.slug, &row.title, &row.subtitle, &row.brand, &row.model, &row.category, &row.shortDesc, &row.guarantee, &row.priceRial, &row.compareAtRial, &row.compareAtValid, &row.available, &row.images, &row.spec, &row.addedAt, &row.updatedAt); err != nil {
 			return ProductResponse{}, err
 		}
 		items = append(items, row)
@@ -242,6 +245,16 @@ func (s *Service) Products(ctx context.Context, request ProductRequest) (Product
 		if row.compareAtValid && row.compareAtRial > row.priceRial {
 			value := toman(row.compareAtRial)
 			oldPrice = &value
+		}
+		model := domain.StorefrontModel(row.title, row.model)
+		if row.brand != "" {
+			row.spec["برند"] = row.brand
+		}
+		if model != "" {
+			row.spec["مدل"] = model
+			if row.subtitle == "" {
+				row.subtitle = model
+			}
 		}
 		products = append(products, Product{PageUnique: row.variantID, PageURL: truncate(settings.ProductURL(row.slug, row.variantID), 1500), ProductGroup: row.productID, Title: truncate(row.title, 500), Subtitle: truncate(row.subtitle, 500), CurrentPrice: price, OldPrice: oldPrice, Availability: row.available, CategoryName: truncate(row.category, 200), ImageLinks: images, Spec: row.spec, Guarantee: truncate(row.guarantee, 200), ShortDesc: truncate(row.shortDesc, 500), DateAdded: row.addedAt, DateUpdated: row.updatedAt})
 	}

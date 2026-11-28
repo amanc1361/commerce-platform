@@ -3,16 +3,18 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, Boxes, PackageSearch, ShoppingCart, Tags, Upload, RotateCcw, MessageSquareText, FileText, UsersRound, Menu, X, ArrowUpLeft, Settings2 } from "lucide-react";
+import { BarChart3, Boxes, PackageSearch, ShoppingCart, Tags, Upload, RotateCcw, MessageSquareText, FileText, UsersRound, Menu, X, ArrowUpLeft, Settings2, History } from "lucide-react";
 import { adminNavigation } from "@/lib/admin-navigation";
-import { api, storefrontAuth } from "@/lib/api";
+import { api, APIError, storefrontAuth } from "@/lib/api";
 import { LogOut, ChevronLeft } from "lucide-react";
 
 const PermissionContext = createContext<string[]>([]);
 export function useAdminPermissions() { return useContext(PermissionContext); }
 
 const required = {
-  dashboard: ["analytics.read"], customers: ["customers.read"], orders: ["orders.read"],
+  seo: ["catalog.read","content.read"],
+  builder: ["content.read"],
+  history: [], dashboard: ["analytics.read"], customers: ["customers.read"], orders: ["orders.read"],
   inventory: ["catalog.read"], products: ["catalog.read"], promotions: ["promotions.read"],
   returns: ["returns.read"], reviews: ["reviews.read"], content: ["content.read"],
   imports: ["imports.read"], access: ["users.read","roles.read"], settings: ["settings.read"],
@@ -20,7 +22,9 @@ const required = {
 } satisfies Record<keyof typeof adminNavigation,string[]>;
 
 const icons = {
-  customers: UsersRound, dashboard: BarChart3, orders: ShoppingCart, products: PackageSearch, inventory: Boxes,
+  seo: FileText,
+  builder: Settings2,
+  history: History, customers: UsersRound, dashboard: BarChart3, orders: ShoppingCart, products: PackageSearch, inventory: Boxes,
   promotions: Tags, returns: RotateCcw, reviews: MessageSquareText, content: FileText,
   access: UsersRound, imports: Upload, settings: Settings2, store: Settings2, appearance: Settings2,
 } satisfies Record<keyof typeof adminNavigation, typeof Settings2>;
@@ -31,14 +35,15 @@ const navigation = (Object.keys(adminNavigation) as Array<keyof typeof adminNavi
 
 const groups = [
   { label: "عملیات فروش", keys: ["dashboard", "orders", "inventory", "returns","customers"] },
-  { label: "کاتالوگ و محتوا", keys: ["products", "promotions", "reviews", "content", "imports"] },
-  { label: "مدیریت و تنظیمات", keys: ["store", "appearance", "settings", "access"] },
+  { label: "کاتالوگ و محتوا", keys: ["products", "builder", "seo", "promotions", "reviews", "content", "imports"] },
+  { label: "مدیریت و تنظیمات", keys: ["store", "appearance", "settings", "access", "history"] },
 ];
 
-export function AdminShell({ children, storeName, storefrontHref }: {
+export function AdminShell({ children, storeName, storefrontHref, customerDestination }: {
   children: ReactNode;
   storeName: string;
   storefrontHref?: string;
+  customerDestination: string;
 }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -59,18 +64,39 @@ export function AdminShell({ children, storeName, storefrontHref }: {
     const controller = new AbortController();
     api<string[]>("/admin/permissions",{signal:controller.signal}).then(items => {
       if (!controller.signal.aborted) { setPermissions(items ?? []); setPermissionState("ready"); }
-    }).catch(() => { if (!controller.signal.aborted) setPermissionState("error"); });
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      if (error instanceof APIError && error.status === 401) {
+        location.replace(`/admin-login?return=${encodeURIComponent(location.pathname)}`);
+      } else if (error instanceof APIError && error.status === 403) {
+        location.replace(customerDestination);
+      } else {
+        setPermissionState("error");
+      }
+    });
     return () => controller.abort();
-  }, []);
-  const available = navigation.filter(item => required[item.key].every(code => permissions.includes(code)));
-  const current = navigation.find((item) => item.href === pathname) ?? navigation[0];
+  }, [customerDestination]);
+  const hasAdminPage = navigation.some(item => item.key !== "history" && (item.key==="seo" ? required[item.key].some(code => permissions.includes(code)) : required[item.key].every(code => permissions.includes(code))));
+  const available = navigation.filter(item => item.key === "history" ? hasAdminPage : (item.key==="seo" ? required[item.key].some(code => permissions.includes(code)) : required[item.key].every(code => permissions.includes(code))));
+  const current = navigation.find((item) => item.href === pathname) ?? navigation.find(item => item.key === "dashboard")!;
+
+  useEffect(() => {
+    if (permissionState === "ready" && available.length === 0) {
+      location.replace(customerDestination);
+    }
+  }, [permissionState, available.length, customerDestination]);
+
+  if (permissionState === "error") {
+    return <main id="main"><p role="alert">بررسی دسترسی انجام نشد. <button onClick={() => location.reload()}>تلاش دوباره</button></p></main>;
+  }
+  if (permissionState !== "ready" || available.length === 0) return null;
 
   async function logout() {
     setLeaving(true);
     setLogoutError("");
     try {
       await storefrontAuth.logout();
-      sessionStorage.removeItem("dysonkala_access");
+      sessionStorage.removeItem("commerce_access");
       location.replace("/admin-login");
     } catch {
       setLeaving(false);
@@ -109,9 +135,7 @@ export function AdminShell({ children, storeName, storefrontHref }: {
           {pathname !== "/admin" && pathname !== "/admin/products" &&
             <div className="admin-page-heading"><div><h1>{current.label}</h1><span>{current.description}</span></div></div>}
           <div className="admin-page-content"><PermissionContext.Provider value={permissions}>
-            {permissionState === "loading" ? <p role="status">در حال دریافت فضای کاری…</p> :
-             permissionState === "error" ? <p role="alert">مجوزها دریافت نشد. <button onClick={() => location.reload()}>تلاش دوباره</button></p> :
-             available.some(item => item.key === current.key) ? children :
+            {available.some(item => item.key === current.key) ? children :
              <div className="content-admin-card"><p>این بخش در دسترسی حساب شما نیست.</p>{available[0] && <Link href={available[0].href}>ورود به {available[0].label}</Link>}</div>}
           </PermissionContext.Provider></div>
         </main>

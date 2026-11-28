@@ -1,0 +1,85 @@
+name: ${PILOT_NAME:-commerce-pilot}
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: commerce
+      POSTGRES_USER: commerce
+      POSTGRES_PASSWORD: ${PILOT_DB_PASSWORD:?}
+    volumes: [pilot-postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U commerce -d commerce']
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:8.4-alpine
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    build: ./backend
+    image: ${PILOT_NAME:-commerce-pilot}-backend:local
+    entrypoint: [/app/migrate]
+    environment:
+      DATABASE_URL: postgres://commerce:${PILOT_DB_PASSWORD}@postgres:5432/commerce?sslmode=disable
+    depends_on:
+      postgres: {condition: service_healthy}
+  seed:
+    image: ${PILOT_NAME:-commerce-pilot}-backend:local
+    pull_policy: never
+    entrypoint: [/app/pilot-seed]
+    environment:
+      APP_ENV: test
+      DATABASE_URL: postgres://commerce:${PILOT_DB_PASSWORD}@postgres:5432/commerce?sslmode=disable
+      PILOT_ADMIN_PASSWORD: ${PILOT_ADMIN_PASSWORD:?}
+      PILOT_VERTICAL: ${PILOT_VERTICAL:-apparel}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  backend:
+    image: ${PILOT_NAME:-commerce-pilot}-backend:local
+    pull_policy: never
+    environment:
+      APP_ENV: test
+      DATABASE_URL: postgres://commerce:${PILOT_DB_PASSWORD}@postgres:5432/commerce?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      JWT_ACCESS_SECRET: ${PILOT_ACCESS_SECRET:?}
+      JWT_REFRESH_SECRET: ${PILOT_REFRESH_SECRET:?}
+      SETTINGS_ENCRYPTION_KEY: ${PILOT_ENCRYPTION_KEY:?}
+      APP_ORIGIN: http://localhost:${PILOT_STOREFRONT_PORT:-3021}
+      PUBLIC_API_URL: http://localhost:${PILOT_STOREFRONT_PORT:-3021}
+      MEDIA_BASE_URL: http://localhost:${PILOT_STOREFRONT_PORT:-3021}/media
+      PAYMENT_PROVIDER: mock
+      SMS_PROVIDER: console
+    volumes: [pilot-media:/data/media, pilot-imports:/data/imports]
+    depends_on:
+      seed: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  admin:
+    build: ./admin
+    image: ${PILOT_NAME:-commerce-pilot}-admin:local
+    environment:
+      INTERNAL_API_URL: http://backend:8080/api/v1
+      ADMIN_STOREFRONT_URL: http://localhost:${PILOT_STOREFRONT_PORT:-3021}
+    ports: ['127.0.0.1:${PILOT_ADMIN_PORT:-3020}:3000']
+    depends_on:
+      backend: {condition: service_healthy}
+  storefront:
+    build:
+      context: .
+      dockerfile: storefront-runtime/Dockerfile
+    image: ${PILOT_NAME:-commerce-pilot}-storefront:local
+    environment:
+      INTERNAL_API_URL: http://backend:8080/api/v1
+      PUBLIC_URL: http://localhost:${PILOT_STOREFRONT_PORT:-3021}
+      ADMIN_ORIGIN: http://localhost:${PILOT_ADMIN_PORT:-3020}
+      STOREFRONT_THEME: ${PILOT_THEME:-classic}
+    ports: ['127.0.0.1:${PILOT_STOREFRONT_PORT:-3021}:3000']
+    depends_on:
+      backend: {condition: service_healthy}
+volumes:
+  pilot-postgres:
+  pilot-media:
+  pilot-imports:

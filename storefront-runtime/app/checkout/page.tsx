@@ -1,0 +1,2 @@
+import {Header} from "@/components/header";import {Footer} from "@/components/footer";import {CheckoutClient} from "@/components/checkout-client";
+export const metadata={title:"تسویه‌حساب",robots:{index:false,follow:false}};export default function CheckoutPage(){return <><Header/><main id="main" className="page-width inner-page commerce-page"><p className="eyebrow"><i/> پرداخت و ارسال در ایران</p><h1>تسویه‌حساب</h1><CheckoutClient/></main><Footer/></>}

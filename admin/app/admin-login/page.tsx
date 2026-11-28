@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { OTPForm } from "@/components/otp-form";
-import { Box, ShieldCheck } from "lucide-react";
+import { LoginMethods } from "./login-methods";
+import styles from "./login.module.css";
+import Link from "next/link";
+import { Box, ArrowLeft } from "lucide-react";
 import { getStoreProfile } from "@/lib/store-profile";
 
 export const metadata: Metadata = {
@@ -19,25 +21,19 @@ export default async function AdminLoginPage({ searchParams }: {
     : "/admin";
 
   return (
-    <main id="main" className="admin-login-page">
-      <section className="admin-login-brand" aria-label="فروشگاه">
-        <div className="admin-login-identity">
-          <span className="admin-login-mark"><Box size={24} aria-hidden="true"/></span>
-          <strong>{profile?.name || "مدیریت فروشگاه"}</strong>
-        </div>
-        <div className="admin-login-art" aria-hidden="true"><i/><i/><i/><i/></div>
-        <div className="admin-login-caption">فضای مدیریت فروشگاه</div>
-      </section>
-      <section className="admin-login-workspace" aria-labelledby="admin-login-title">
-        <div className="admin-login-card">
-          <span className="admin-login-card-icon"><ShieldCheck size={23} aria-hidden="true"/></span>
+    <main id="main" className={`admin-login-page ${styles.page}`}>
+      <div className={styles.frame}>
+        <aside className={styles.photo} aria-label="فروشگاه">
+          <div className={styles.brand}><Box size={22} aria-hidden="true"/>{profile?.name || "مدیریت فروشگاه"}</div>
+          <Link href={process.env.ADMIN_STOREFRONT_URL || "/admin"} className={styles.storeLink}>بازگشت به فروشگاه <ArrowLeft size={16}/></Link>
+        </aside>
+        <section className={styles.panel} aria-labelledby="admin-login-title">
           <h1 id="admin-login-title">ورود به پنل مدیریت</h1>
-          <p>کد یک‌بارمصرف به شماره موبایل حساب مدیریتی ارسال می‌شود.</p>
           <Suspense fallback={<p role="status">در حال آماده‌سازی فرم ورود…</p>}>
-            <OTPForm redirectTo={destination}/>
+            <LoginMethods destination={destination}/>
           </Suspense>
-        </div>
-      </section>
+        </section>
+      </div>
     </main>
   );
 }

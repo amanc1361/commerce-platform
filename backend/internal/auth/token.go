@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -26,8 +27,12 @@ func (s *TokenService) Pair(userID, role string) (string, string, error) {
 	return a, r, err
 }
 func (s *TokenService) sign(id, role, kind string, ttl time.Duration, key []byte) (string, error) {
+	nonce := make([]byte, 16)
+	if _, err := rand.Read(nonce); err != nil {
+		return "", err
+	}
 	now := time.Now()
-	claims := jwt.MapClaims{"sub": id, "role": role, "typ": kind, "iat": now.Unix(), "exp": now.Add(ttl).Unix()}
+	claims := jwt.MapClaims{"sub": id, "role": role, "typ": kind, "iat": now.Unix(), "exp": now.Add(ttl).Unix(), "jti": hex.EncodeToString(nonce)}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(key)
 }
 func (s *TokenService) VerifyAccess(raw string) (Claims, error) {

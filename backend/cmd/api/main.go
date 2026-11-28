@@ -10,19 +10,19 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dysonkala/platform/backend/internal/auth"
-	basalamintegration "github.com/dysonkala/platform/backend/internal/basalam"
-	"github.com/dysonkala/platform/backend/internal/catalog"
-	"github.com/dysonkala/platform/backend/internal/commerce"
-	"github.com/dysonkala/platform/backend/internal/config"
-	"github.com/dysonkala/platform/backend/internal/httpapi"
-	"github.com/dysonkala/platform/backend/internal/importer"
-	"github.com/dysonkala/platform/backend/internal/integrations"
-	"github.com/dysonkala/platform/backend/internal/jobs"
-	"github.com/dysonkala/platform/backend/internal/payment"
-	"github.com/dysonkala/platform/backend/internal/promotions"
-	mediastore "github.com/dysonkala/platform/backend/internal/storage"
-	torobintegration "github.com/dysonkala/platform/backend/internal/torob"
+	"commerce-platform/backend/internal/auth"
+	basalamintegration "commerce-platform/backend/internal/basalam"
+	"commerce-platform/backend/internal/catalog"
+	"commerce-platform/backend/internal/commerce"
+	"commerce-platform/backend/internal/config"
+	"commerce-platform/backend/internal/httpapi"
+	"commerce-platform/backend/internal/importer"
+	"commerce-platform/backend/internal/integrations"
+	"commerce-platform/backend/internal/jobs"
+	"commerce-platform/backend/internal/payment"
+	"commerce-platform/backend/internal/promotions"
+	mediastore "commerce-platform/backend/internal/storage"
+	torobintegration "commerce-platform/backend/internal/torob"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 )
@@ -94,6 +94,7 @@ func main() {
 		return basalamService.QueueProduct(ctx, *event.AggregateID)
 	})
 	go outbox.Run(workerContext)
+	go importService.RunWorker(workerContext)
 	go func() {
 		ticker := time.NewTicker(torobintegration.WebhookInterval)
 		defer ticker.Stop()

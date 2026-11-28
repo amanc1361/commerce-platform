@@ -12,3 +12,54 @@
 .variant-matrix td input:not([type="checkbox"]) { min-inline-size: 7rem; width: 100%; }
 .variant-matrix small { display: block; font-weight: normal; }
 .variant-matrix button { justify-self: start; }
+.variant-row-photos {display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:88px;max-width:180px}
+.variant-row-photos>span {position:relative;display:inline-flex}
+.variant-row-photos img,.variant-row-photos .variant-photo-add {width:38px;height:38px;border-radius:6px;border:1px solid #ccc;background:white;object-fit:contain}
+.variant-row-photos .variant-photo-add {display:grid;place-items:center;border-style:dashed;padding:0;color:#444}
+.variant-row-photos>span>button {position:absolute;inset-block-start:-4px;inset-inline-end:-4px;display:grid;place-items:center;width:17px;height:17px;min-height:0;padding:0;border:1px solid #aaa;border-radius:50%;background:white;color:#333}
+.variant-row-photos input[hidden]{display:none}
+
+.variant-matrix .variant-option-picker {display:grid;gap:10px;max-width:34rem;padding:12px;border:1px solid var(--theme-border);border-radius:10px}
+.variant-matrix .variant-option-results {display:flex;flex-wrap:wrap;gap:6px}
+.variant-matrix .variant-option-results button {border:1px solid var(--theme-border);border-radius:7px;padding:3px 9px;background:#f6f6f6}
+.variant-matrix .variant-option-results button[aria-pressed=true] {background:#def2ef}
+
+.variant-matrix .variant-option-bar {display:flex;align-items:end;gap:8px;min-width:0}
+.variant-matrix .variant-option-bar > button,.variant-matrix .variant-option-add {white-space:nowrap;min-height:32px}
+.variant-matrix .variant-option-picker {display:flex;align-items:end;gap:8px;flex:1;min-width:0;max-width:none;padding:0;border:0}
+.variant-matrix .variant-option-field {position:relative;flex:0 1 165px;min-width:90px}
+.variant-matrix .variant-option-field label {display:grid;gap:3px;font-size:12px}
+.variant-matrix .variant-option-field input {width:100%;min-height:32px;padding:4px 8px}
+.variant-matrix .variant-suggestions {display:none;position:absolute;inset:100% 0 auto auto;z-index:6;width:max-content;max-width:min(260px,65vw);max-height:170px;overflow:auto;padding:5px;background:white;border:1px solid #ddd;border-radius:8px;box-shadow:0 4px 10px #0002}
+.variant-matrix .variant-option-field:focus-within .variant-suggestions:not(:empty) {display:grid}
+.variant-matrix .variant-suggestions button {text-align:start;overflow-wrap:anywhere}
+.variant-matrix .variant-picked {min-width:0;flex:1;flex-wrap:nowrap;overflow-x:auto}
+.variant-matrix .variant-picked button {flex:none;white-space:nowrap;font-size:12px}
+@media(max-width:650px){
+  .variant-matrix .variant-option-bar,.variant-matrix .variant-option-picker {flex-wrap:wrap}
+  .variant-matrix .variant-option-picker {flex-basis:100%}
+  .variant-matrix .variant-option-field {flex:1 1 90px}
+  .variant-matrix .variant-picked:not(:empty) {flex-basis:100%}
+}
+
+.product-workbench #variant-matrix {border:1px solid #dce4e5;border-radius:12px;box-shadow:none;background:white;padding:14px;min-width:0}
+.product-workbench #variant-matrix::before {display:none}
+.variant-matrix .variant-option-bar {padding:9px;background:#f4f7f7;border-radius:8px}
+.variant-matrix .variant-option-bar > button,.variant-matrix .variant-option-add {border:1px solid #cddcdb;padding:4px 10px;border-radius:7px;background:#fff;color:#185650;font-size:12px}
+.variant-matrix .variant-option-add:not(:disabled) {background:#17665c;color:white;border-color:#17665c}
+.variant-matrix .variant-option-add:disabled {opacity:.55}
+.variant-matrix .matrix-scroll {border:1px solid #dde5e6;border-radius:9px}
+.variant-matrix .matrix-scroll thead th {background:#f2f6f6;font-size:12px;white-space:nowrap}
+.variant-matrix .matrix-scroll tbody th {background:white;min-width:90px}
+.variant-matrix .matrix-scroll tbody tr:hover :is(th,td) {background:#f8fbfa}
+.variant-matrix .matrix-scroll :is(th,td) {padding:7px}
+.variant-matrix .matrix-scroll tbody tr:last-child :is(th,td) {border-block-end:0}
+.variant-matrix .matrix-scroll td input:not([type=checkbox],[type=file]) {min-inline-size:6rem;min-height:34px;padding:4px 8px;border:1px solid #d1dbdc;border-radius:7px;font-size:13px}
+.variant-matrix > fieldset > p:empty {display:none}
+
+.product-workbench #variant-matrix {overflow:visible}
+.variant-matrix .variant-axis-list {display:grid;gap:8px;min-width:0}
+.variant-matrix .variant-axis-row {align-items:center}
+.variant-matrix .variant-axis-row > strong {min-width:65px;font-size:13px}
+.variant-matrix .variant-axis-row .variant-option-picker {flex:0 1 auto}
+.variant-matrix .variant-new-axis {justify-self:start;color:#17665c;padding:5px 10px;border:1px solid #cddcdb;border-radius:7px}

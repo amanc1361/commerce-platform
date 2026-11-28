@@ -1,0 +1,188 @@
+// Package storefront defines the versioned, theme-independent page contract.
+package storefront
+
+import (
+	"fmt"
+	"net/url"
+	"regexp"
+	"strings"
+)
+
+type Field struct {
+	Key      string   `json:"key"`
+	Label    string   `json:"label"`
+	Type     string   `json:"type"`
+	Required bool     `json:"required,omitempty"`
+	Options  []string `json:"options,omitempty"`
+	Min      *int     `json:"min,omitempty"`
+	Max      *int     `json:"max,omitempty"`
+}
+type Definition struct {
+	Type   string   `json:"type"`
+	Label  string   `json:"label"`
+	Fields []Field  `json:"fields"`
+	Blocks bool     `json:"blocks"`
+	Kinds  []string `json:"kinds,omitempty"`
+	Data   string   `json:"data,omitempty"`
+}
+type SEO struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Noindex     bool   `json:"noindex,omitempty"`
+}
+type Block struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Text  string `json:"text"`
+}
+type Section struct {
+	ID       string            `json:"id"`
+	Type     string            `json:"type"`
+	Hidden   bool              `json:"hidden,omitempty"`
+	Settings map[string]string `json:"settings"`
+	Blocks   []Block           `json:"blocks,omitempty"`
+}
+type Document struct {
+	Version      int       `json:"version"`
+	Theme        string    `json:"theme"`
+	ThemeVersion string    `json:"theme_version,omitempty"`
+	SEO          SEO       `json:"seo"`
+	Sections     []Section `json:"sections"`
+}
+
+func Definitions() []Definition {
+	return []Definition{
+		{Type: "hero", Label: "بنر معرفی", Fields: []Field{{Key: "title", Label: "عنوان", Type: "text"}, {Key: "text", Label: "توضیح", Type: "textarea"}, {Key: "image", Label: "تصویر", Type: "image"}, {Key: "label", Label: "متن دکمه", Type: "text"}, {Key: "href", Label: "نشانی دکمه", Type: "url"}}},
+		{Type: "text", Label: "تصویر و متن", Fields: []Field{{Key: "title", Label: "عنوان", Type: "text"}, {Key: "text", Label: "متن", Type: "textarea"}, {Key: "image", Label: "تصویر", Type: "image"}}},
+		{Type: "product-grid", Label: "فهرست محصولات", Data: "products", Fields: []Field{{Key: "title", Label: "عنوان", Type: "text"}, {Key: "category", Label: "شناسه دسته برای فیلتر", Type: "text"}, {Key: "limit", Label: "تعداد محصولات (۱ تا ۲۴)", Type: "number"}}},
+		{Type: "product-main", Label: "اطلاعات و خرید محصول", Kinds: []string{"product"}, Fields: []Field{}},
+		{Type: "specifications", Label: "مشخصات محصول", Kinds: []string{"product"}, Fields: []Field{{Key: "title", Label: "عنوان", Type: "text"}}},
+		{Type: "features", Label: "مزیت‌ها", Fields: []Field{{Key: "title", Label: "عنوان", Type: "text"}}, Blocks: true},
+		{Type: "faq", Label: "پرسش‌های متداول", Fields: []Field{{Key: "title", Label: "عنوان", Type: "text"}}, Blocks: true},
+	}
+}
+
+var identifier = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,80}$`)
+var bindings = map[string]bool{"store.name": true, "store.seo_description": true, "product.name": true, "product.description": true, "product.shortDescription": true, "product.brand": true, "product.image": true, "category.name": true, "category.description": true}
+
+func ValidKey(key string) bool { return identifier.MatchString(key) }
+func ValidKind(kind string) bool {
+	return kind == "home" || kind == "product" || kind == "category" || kind == "page"
+}
+func SafeURL(value string) bool {
+	if value == "" {
+		return true
+	}
+	if strings.ContainsAny(value, "\\\r\n\t") {
+		return false
+	}
+	u, e := url.Parse(value)
+	if e != nil || u.User != nil {
+		return false
+	}
+	return (u.Scheme == "https" && u.Hostname() != "") || (u.Scheme == "" && u.Host == "" && strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//"))
+}
+func (d Document) Validate(kind string) error {
+	if d.Theme != "reference" && d.Theme != "classic" {
+		return fmt.Errorf("theme must be registered")
+	}
+	return d.ValidateWith(kind, Definitions())
+}
+func (d Document) ValidateWith(kind string, definitions []Definition) error {
+	if !ValidKind(kind) || d.Version != 1 || !ValidKey(d.Theme) || len(d.Sections) == 0 || len(d.Sections) > 40 || len([]rune(d.SEO.Title)) > 180 || len([]rune(d.SEO.Description)) > 400 {
+		return fmt.Errorf("invalid document or version")
+	}
+	defs := map[string]Definition{}
+	for _, def := range definitions {
+		defs[def.Type] = def
+	}
+	seen := map[string]bool{}
+	main := 0
+	for _, s := range d.Sections {
+		def, ok := defs[s.Type]
+		if !ok || !ValidKey(s.ID) || seen[s.ID] || s.Settings == nil || len(s.Blocks) > 30 || !def.Blocks && len(s.Blocks) > 0 {
+			return fmt.Errorf("invalid section")
+		}
+		seen[s.ID] = true
+		if len(def.Kinds) > 0 && !contains(def.Kinds, kind) {
+			return fmt.Errorf("section is unavailable for this page kind")
+		}
+		if s.Type == "product-main" {
+			if kind != "product" {
+				return fmt.Errorf("product section requires product template")
+			}
+			if !s.Hidden {
+				main++
+			}
+		}
+		if s.Type == "specifications" && kind != "product" {
+			return fmt.Errorf("specifications require product template")
+		}
+		allowed := map[string]Field{}
+		for _, f := range def.Fields {
+			allowed[f.Key] = f
+		}
+		for _, f := range def.Fields {
+			if f.Required && strings.TrimSpace(s.Settings[f.Key]) == "" {
+				return fmt.Errorf("required setting is missing")
+			}
+		}
+		for k, v := range s.Settings {
+			f, ok := allowed[k]
+			if !ok || len([]rune(v)) > 12000 {
+				return fmt.Errorf("invalid setting")
+			}
+			if strings.Contains(v, "{{") {
+				binding := strings.TrimSuffix(strings.TrimPrefix(v, "{{"), "}}")
+				if v != "{{"+binding+"}}" || !bindings[binding] || strings.HasPrefix(binding, "product.") && kind != "product" || strings.HasPrefix(binding, "category.") && kind != "category" || f.Type == "url" || f.Type == "number" {
+					return fmt.Errorf("invalid dynamic source")
+				}
+			} else if (f.Type == "url" || f.Type == "image") && !SafeURL(v) {
+				return fmt.Errorf("invalid URL")
+			}
+			if f.Type == "select" && v != "" && !contains(f.Options, v) {
+				return fmt.Errorf("invalid option")
+			}
+			if f.Type == "checkbox" && v != "" && v != "true" && v != "false" {
+				return fmt.Errorf("invalid checkbox")
+			}
+			if f.Type == "number" && v != "" {
+				var n int
+				minimum, maximum := 0, 1000000
+				if f.Min != nil {
+					minimum = *f.Min
+				}
+				if f.Max != nil {
+					maximum = *f.Max
+				}
+				if s.Type == "product-grid" && k == "limit" {
+					minimum = 1
+					maximum = 24
+				}
+				if _, e := fmt.Sscanf(v, "%d", &n); e != nil || n < minimum || n > maximum || fmt.Sprint(n) != v {
+					return fmt.Errorf("invalid product count")
+				}
+			}
+		}
+		ids := map[string]bool{}
+		for _, b := range s.Blocks {
+			if !ValidKey(b.ID) || ids[b.ID] || len([]rune(b.Title)) > 300 || len([]rune(b.Text)) > 4000 {
+				return fmt.Errorf("invalid block")
+			}
+			ids[b.ID] = true
+		}
+	}
+	if kind == "product" && main != 1 {
+		return fmt.Errorf("product template needs exactly one visible purchase section")
+	}
+	return nil
+}
+
+func contains(items []string, value string) bool {
+	for _, item := range items {
+		if item == value {
+			return true
+		}
+	}
+	return false
+}

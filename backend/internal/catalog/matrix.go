@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"commerce-platform/backend/internal/changehistory"
 )
 
 type MatrixRow struct {
@@ -26,6 +28,9 @@ func (s *AdminService) SaveMatrix(ctx context.Context, product string, rows []Ma
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := changehistory.SetActor(ctx, tx); err != nil {
+		return err
+	}
 	var locked string
 	if err = tx.QueryRow(ctx, `SELECT id::text FROM products WHERE id=$1 FOR UPDATE`, product).Scan(&locked); err != nil {
 		return err

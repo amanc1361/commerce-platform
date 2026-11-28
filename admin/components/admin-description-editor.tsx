@@ -15,7 +15,7 @@ function escapeHTML(value: string) { return value.replace(/[&<>"']/g, character 
 function nodeText(node: JSONContent): string { return node.text || (node.content || []).map(nodeText).join(""); }
 function nodeSpans(node: JSONContent): DescriptionSpan[] { return (node.content || []).flatMap(part => part.text ? [{ text: part.text, bold: part.marks?.some(mark => mark.type === "bold") || undefined, italic: part.marks?.some(mark => mark.type === "italic") || undefined }] : nodeSpans(part)); }
 
-export function AdminDescriptionEditor({ initial = "", onChange }: { initial?: string; onChange?: (value: string) => void }) {
+export function AdminDescriptionEditor({ initial = "", form, onChange }: { initial?: string; form?: string; onChange?: (value: string) => void }) {
   const legacyBlocks = decodeDescriptionBlocks(initial) ?? descriptionBlocksFromLegacy(initial);
   const initialText = legacyBlocks.map(block => block.type === "bullets" ? block.items.join(" ") : block.text).join(" ").trim();
   const [value, setValue] = useState(() => encodeDescriptionBlocks(legacyBlocks));
@@ -47,8 +47,8 @@ export function AdminDescriptionEditor({ initial = "", onChange }: { initial?: s
   const blocks = decodeDescriptionBlocks(value) || [];
 
   return <div className="admin-description-editor wide">
-    <input type="hidden" name="description" value={value}/>
-    <div className="admin-description-heading"><div><b>محتوای محصول</b><small>محتوا به‌شکل امن و ساخت‌یافته ذخیره می‌شود؛ نیازی به HTML نیست.</small></div><button type="button" className="secondary" onClick={() => setPreview(current => !current)}><Eye size={16}/>{preview ? "ادامه ویرایش" : "پیش‌نمایش"}</button></div>
+    <input type="hidden" form={form} name="description" value={value}/>
+    <div className="admin-description-heading"><div><b>توضیحات</b><small>محتوا به‌شکل امن و ساخت‌یافته ذخیره می‌شود؛ نیازی به HTML نیست.</small></div><button type="button" className="secondary" onClick={() => setPreview(current => !current)}><Eye size={16}/>{preview ? "ادامه ویرایش" : "پیش‌نمایش"}</button></div>
     {preview ? <div className="admin-description-preview description-blocks">{blocks.map(block => block.type === "heading" ? <h3 key={block.id}>{renderSpans(block.spans, block.text)}</h3> : block.type === "bullets" ? block.ordered ? <ol key={block.id}>{block.items.filter(Boolean).map((item, index) => <li key={index}>{item}</li>)}</ol> : <ul key={block.id}>{block.items.filter(Boolean).map((item, index) => <li key={index}>{item}</li>)}</ul> : <p key={block.id}>{renderSpans(block.spans, block.text)}</p>)}</div> : <div className="admin-richtext">
       <div className="admin-richtext-toolbar" role="toolbar" aria-label="ابزارهای قالب‌بندی">
         <button type="button" title="واگرد" disabled={!editor?.can().undo()} onClick={() => editor?.chain().focus().undo().run()}><Undo2/></button><button type="button" title="از نو" disabled={!editor?.can().redo()} onClick={() => editor?.chain().focus().redo().run()}><Redo2/></button><span/>

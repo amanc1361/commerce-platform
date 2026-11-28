@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
-  title: Dysonkala API
+  title: Commerce Platform API
   version: 1.9.0
-  description: قرارداد API فروشگاه دایسون‌کالا بر پایه schema نسخه دوم؛ همه مبالغ به ریال هستند.
+  description: قرارداد API هسته مشترک فروشگاه بر پایه schema نسخه دوم؛ همه مبالغ به ریال هستند.
   license: { name: Proprietary, identifier: LicenseRef-Proprietary }
 servers:
   - url: /api/v1
@@ -15,6 +15,46 @@ tags:
   - { name: Admin, description: عملیات محافظت‌شده مدیریت }
   - { name: Content, description: صفحات، مجموعه‌های فروشگاه و انتقال نشانی‌ها }
 paths:
+  /storefront/revision:
+    $ref: "./storefront.openapi.json#/paths/~1storefront~1revision"
+  /storefront/themes/{theme}/{version}:
+    $ref: "./storefront.openapi.json#/paths/~1storefront~1themes~1{theme}~1{version}"
+  /admin/storefront/themes:
+    $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1themes"
+  /admin/storefront/rules:
+    $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1rules"
+  /admin/storefront/rules/{id}:
+    $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1rules~1{id}"
+  /admin/seo/report:
+    $ref: "./storefront.openapi.json#/paths/~1admin~1seo~1report"
+  /admin/seo/preview:
+    $ref: "./storefront.openapi.json#/paths/~1admin~1seo~1preview"
+  /admin/seo/plans/{id}/apply:
+    $ref: "./storefront.openapi.json#/paths/~1admin~1seo~1plans~1{id}~1apply"
+  /storefront/templates/resolve:
+    $ref: "./storefront.openapi.json#/paths/~1storefront~1templates~1resolve"
+  /storefront/previews/{id}:
+    $ref: "./storefront.openapi.json#/paths/~1storefront~1previews~1{id}"
+  /storefront/pages:
+    $ref: "./storefront.openapi.json#/paths/~1storefront~1pages"
+  /storefront/index-policy:
+    $ref: "./storefront.openapi.json#/paths/~1storefront~1index-policy"
+  /admin/storefront/manifest:
+    $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1manifest"
+  /admin/storefront/templates:
+    $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1templates"
+  /admin/storefront/templates/{id}:
+    $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1templates~1{id}"
+  /admin/storefront/templates/{id}/publish:
+    $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1templates~1{id}~1publish"
+  /admin/storefront/templates/{id}/preview:
+    $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1templates~1{id}~1preview"
+  /admin/storefront/templates/{id}/releases:
+    $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1templates~1{id}~1releases"
+  /admin/storefront/templates/{id}/restore:
+    $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1templates~1{id}~1restore"
+  /admin/storefront/assignments:
+    $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1assignments"
   /admin/inventory/{id}/codes:
     parameters:
     - in: path
@@ -1786,8 +1826,8 @@ paths:
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
-    accessCookie: { type: apiKey, in: cookie, name: dysonkala_access }
-    refreshCookie: { type: apiKey, in: cookie, name: dysonkala_refresh }
+    accessCookie: { type: apiKey, in: cookie, name: commerce_access }
+    refreshCookie: { type: apiKey, in: cookie, name: commerce_refresh }
   parameters:
     Slug:
       name: slug
@@ -1848,9 +1888,12 @@ components:
         هفت رنگ به ترتیب برای پس‌زمینه روشن، بخش‌های تیره، دکمه اصلی، تأکید،
         سطح کارت، متن تیره و رنگ حاشیه پایه هستند. پالت دوازده‌رنگ پنج نقش
         دیگر به همین ترتیب دارد: نوار بالا، منو، حاشیه انتخاب، کنترل‌ها و پنل پشت کارت‌ها.
+        پالت هفده‌رنگ پنج نقش دیگر دارد: پس‌زمینه و متن برچسب موجود، پس‌زمینه و متن
+        دکمه افزودن به سبد و رنگ دکمه هنگام اشاره.
       oneOf:
         - { minItems: 7, maxItems: 7 }
         - { minItems: 12, maxItems: 12 }
+        - { minItems: 17, maxItems: 17 }
       items: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
     NullableStorefrontPalette:
       oneOf:

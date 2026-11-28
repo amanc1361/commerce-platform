@@ -1,0 +1,978 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Commerce storefront engine",
+    "version": "0.1.0"
+  },
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ],
+  "paths": {
+    "/storefront/templates/resolve": {
+      "get": {
+        "summary": "Resolve a published template",
+        "responses": {
+          "200": {
+            "description": "Successful response; result is wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found or invalid preview"
+          },
+          "409": {
+            "description": "Revision conflict or duplicate key"
+          },
+          "422": {
+            "description": "Invalid document or assignment"
+          }
+        },
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "home",
+                "product",
+                "category",
+                "page"
+              ]
+            }
+          },
+          {
+            "name": "resource",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/storefront/previews/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "summary": "Read a signed revision-bound preview",
+        "responses": {
+          "200": {
+            "description": "Successful response; result is wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found or invalid preview"
+          },
+          "409": {
+            "description": "Revision conflict or duplicate key"
+          },
+          "422": {
+            "description": "Invalid document or assignment"
+          }
+        },
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/storefront/pages": {
+      "get": {
+        "summary": "List indexable published content pages",
+        "responses": {
+          "200": {
+            "description": "Successful response; result is wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found or invalid preview"
+          },
+          "409": {
+            "description": "Revision conflict or duplicate key"
+          },
+          "422": {
+            "description": "Invalid document or assignment"
+          }
+        }
+      }
+    },
+    "/storefront/index-policy": {
+      "get": {
+        "summary": "Read published indexing defaults and assignments",
+        "responses": {
+          "200": {
+            "description": "Successful response; result is wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found or invalid preview"
+          },
+          "409": {
+            "description": "Revision conflict or duplicate key"
+          },
+          "422": {
+            "description": "Invalid document or assignment"
+          }
+        }
+      }
+    },
+    "/admin/storefront/manifest": {
+      "get": {
+        "summary": "List supported themes, sections and fields",
+        "responses": {
+          "200": {
+            "description": "Successful response; result is wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found or invalid preview"
+          },
+          "409": {
+            "description": "Revision conflict or duplicate key"
+          },
+          "422": {
+            "description": "Invalid document or assignment"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/admin/storefront/templates": {
+      "get": {
+        "summary": "List templates",
+        "responses": {
+          "200": {
+            "description": "Successful response; result is wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found or invalid preview"
+          },
+          "409": {
+            "description": "Revision conflict or duplicate key"
+          },
+          "422": {
+            "description": "Invalid document or assignment"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create draft template",
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found or invalid preview"
+          },
+          "409": {
+            "description": "Revision conflict or duplicate key"
+          },
+          "422": {
+            "description": "Invalid document or assignment"
+          },
+          "201": {
+            "description": "Successful response; result is wrapped in data"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "key",
+                  "name",
+                  "document"
+                ],
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "home",
+                      "product",
+                      "category",
+                      "page"
+                    ]
+                  },
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]{1,80}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "document": {
+                    "$ref": "./storefront.schema.json"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/storefront/templates/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "summary": "Read draft template",
+        "responses": {
+          "200": {
+            "description": "Successful response; result is wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found or invalid preview"
+          },
+          "409": {
+            "description": "Revision conflict or duplicate key"
+          },
+          "422": {
+            "description": "Invalid document or assignment"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Save draft using expected revision",
+        "responses": {
+          "200": {
+            "description": "Successful response; result is wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found or invalid preview"
+          },
+          "409": {
+            "description": "Revision conflict or duplicate key"
+          },
+          "422": {
+            "description": "Invalid document or assignment"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision",
+                  "document"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "document": {
+                    "$ref": "./storefront.schema.json"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/storefront/templates/{id}/publish": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Publish saved revision atomically",
+        "responses": {
+          "200": {
+            "description": "Successful response; result is wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found or invalid preview"
+          },
+          "409": {
+            "description": "Revision conflict or duplicate key"
+          },
+          "422": {
+            "description": "Invalid document or assignment"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/storefront/templates/{id}/preview": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Issue a preview token valid for fifteen minutes",
+        "responses": {
+          "200": {
+            "description": "Successful response; result is wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found or invalid preview"
+          },
+          "409": {
+            "description": "Revision conflict or duplicate key"
+          },
+          "422": {
+            "description": "Invalid document or assignment"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/admin/storefront/templates/{id}/releases": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "summary": "List published releases",
+        "responses": {
+          "200": {
+            "description": "Successful response; result is wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found or invalid preview"
+          },
+          "409": {
+            "description": "Revision conflict or duplicate key"
+          },
+          "422": {
+            "description": "Invalid document or assignment"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/admin/storefront/templates/{id}/restore": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Restore release into a new draft revision",
+        "responses": {
+          "200": {
+            "description": "Successful response; result is wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found or invalid preview"
+          },
+          "409": {
+            "description": "Revision conflict or duplicate key"
+          },
+          "422": {
+            "description": "Invalid document or assignment"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision",
+                  "release_id"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "release_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/storefront/assignments": {
+      "get": {
+        "summary": "List template assignments",
+        "responses": {
+          "200": {
+            "description": "Successful response; result is wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found or invalid preview"
+          },
+          "409": {
+            "description": "Revision conflict or duplicate key"
+          },
+          "422": {
+            "description": "Invalid document or assignment"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Assign published template to existing product or category",
+        "responses": {
+          "200": {
+            "description": "Successful response; result is wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found or invalid preview"
+          },
+          "409": {
+            "description": "Revision conflict or duplicate key"
+          },
+          "422": {
+            "description": "Invalid document or assignment"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "resource_key",
+                  "template_id"
+                ],
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "product",
+                      "category"
+                    ]
+                  },
+                  "resource_key": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "template_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/storefront/revision": {
+      "get": {
+        "summary": "Read committed catalog/content cache revisions",
+        "responses": {
+          "200": {
+            "description": "Result wrapped in data"
+          },
+          "409": {
+            "description": "Version conflict, stale data or expired plan"
+          },
+          "422": {
+            "description": "Invalid data"
+          }
+        }
+      }
+    },
+    "/storefront/themes/{theme}/{version}": {
+      "get": {
+        "summary": "Read an immutable expanded theme manifest",
+        "responses": {
+          "200": {
+            "description": "Result wrapped in data"
+          },
+          "409": {
+            "description": "Version conflict, stale data or expired plan"
+          },
+          "422": {
+            "description": "Invalid data"
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "theme",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/admin/storefront/themes": {
+      "post": {
+        "summary": "Register an immutable manifest (settings.write)",
+        "responses": {
+          "200": {
+            "description": "Result wrapped in data"
+          },
+          "409": {
+            "description": "Version conflict, stale data or expired plan"
+          },
+          "422": {
+            "description": "Invalid data"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessCookie": []
+          }
+        ]
+      }
+    },
+    "/admin/storefront/rules": {
+      "get": {
+        "summary": "List category product-template rules",
+        "responses": {
+          "200": {
+            "description": "Result wrapped in data"
+          },
+          "409": {
+            "description": "Version conflict, stale data or expired plan"
+          },
+          "422": {
+            "description": "Invalid data"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessCookie": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Assign a published product template to a category and optionally descendants; exact product assignment takes precedence",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "category_id",
+                  "template_id",
+                  "include_descendants",
+                  "priority"
+                ],
+                "properties": {
+                  "category_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "template_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "include_descendants": {
+                    "type": "boolean"
+                  },
+                  "priority": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Assigned"
+          }
+        }
+      }
+    },
+    "/admin/storefront/rules/{id}": {
+      "delete": {
+        "summary": "Delete a category rule",
+        "responses": {
+          "200": {
+            "description": "Result wrapped in data"
+          },
+          "409": {
+            "description": "Version conflict, stale data or expired plan"
+          },
+          "422": {
+            "description": "Invalid data"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/admin/seo/report": {
+      "get": {
+        "summary": "Inspect product, category or content-page SEO",
+        "responses": {
+          "200": {
+            "description": "Result wrapped in data"
+          },
+          "409": {
+            "description": "Version conflict, stale data or expired plan"
+          },
+          "422": {
+            "description": "Invalid data"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessCookie": []
+          }
+        ]
+      }
+    },
+    "/admin/seo/preview": {
+      "post": {
+        "summary": "Create an owner-bound SEO plan, expires after ten minutes",
+        "responses": {
+          "200": {
+            "description": "Result wrapped in data"
+          },
+          "409": {
+            "description": "Version conflict, stale data or expired plan"
+          },
+          "422": {
+            "description": "Invalid data"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessCookie": []
+          }
+        ]
+      }
+    },
+    "/admin/seo/plans/{id}/apply": {
+      "post": {
+        "summary": "Atomically apply an unchanged SEO plan; safe to retry",
+        "responses": {
+          "200": {
+            "description": "Result wrapped in data"
+          },
+          "409": {
+            "description": "Version conflict, stale data or expired plan"
+          },
+          "422": {
+            "description": "Invalid data"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "accessCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "commerce_access"
+      },
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    }
+  }
+}

@@ -1,0 +1,12 @@
+import {createCommerceStorefront} from "@commerce/next-storefront/server";
+import type {Product,Category} from "./types";
+const commerce=createCommerceStorefront();
+export {commerce};
+export const data=commerce.publicData;
+export const getStore=commerce.getStore;
+export const getTemplate=commerce.getTemplate;
+export const getProduct=commerce.getProduct as (slug:string)=>Promise<Product>;
+export const getCategories=commerce.getCategories as ()=>Promise<Category[]>;
+export const getProducts=commerce.getProducts as (category?:string,limit?:number,query?:string,offset?:number)=>Promise<Product[]>;
+export const getPreview=commerce.getPreview;
+export const origin=commerce.origin;

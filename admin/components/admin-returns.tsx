@@ -17,6 +17,7 @@ export function AdminReturns(){
   const canTransition = permissions.includes("returns.write");
   const [checked,setChecked]=useState<StockSelection>({});
   const canRefund = permissions.includes("refunds.write");
+  useEffect(()=>{setStatus(new URLSearchParams(window.location.search).get("status") ?? "")},[]);
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");

@@ -10,10 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dysonkala/platform/backend/internal/auth"
-	"github.com/dysonkala/platform/backend/internal/commerce"
-	"github.com/dysonkala/platform/backend/internal/promotions"
-	torobintegration "github.com/dysonkala/platform/backend/internal/torob"
+	"commerce-platform/backend/internal/auth"
+	"commerce-platform/backend/internal/commerce"
+	"commerce-platform/backend/internal/payment"
+	"commerce-platform/backend/internal/promotions"
+	torobintegration "commerce-platform/backend/internal/torob"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 )
@@ -233,8 +234,24 @@ func (s *Server) deleteWishlist(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
+func (s *Server) requireVerifiedMobile(w http.ResponseWriter, r *http.Request, userID string) bool {
+	var verified bool
+	err := s.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND is_active AND phone IS NOT NULL AND phone_verified_at IS NOT NULL)`, userID).Scan(&verified)
+	if err != nil {
+		problem(w, 500, "verification_check_failed", "بررسی تأیید شماره موبایل انجام نشد.")
+		return false
+	}
+	if !verified {
+		problem(w, 403, "mobile_verification_required", "برای پرداخت، ابتدا با شماره موبایل و کد تأیید وارد شوید.")
+	}
+	return verified
+}
+
 func (s *Server) createOrder(w http.ResponseWriter, r *http.Request) {
 	claims, _ := s.currentUser(r)
+	if !s.requireVerifiedMobile(w, r, claims.UserID) {
+		return
+	}
 	var body struct {
 		WalletRial     int64  `json:"wallet_rial"`
 		AddressID      string `json:"address_id"`
@@ -302,6 +319,9 @@ func (s *Server) order(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) retryOrderPayment(w http.ResponseWriter, r *http.Request) {
 	claims, _ := s.currentUser(r)
+	if !s.requireVerifiedMobile(w, r, claims.UserID) {
+		return
+	}
 	item, err := s.commerce.RetryPayment(r.Context(), claims.UserID, chi.URLParam(r, "id"), r.Header.Get("Idempotency-Key"))
 	if handleCommerceError(w, err) {
 		return
@@ -330,7 +350,7 @@ func (s *Server) paymentCallback(w http.ResponseWriter, r *http.Request) {
 	if err == nil && order.Status == "paid" {
 		status = "success"
 	}
-	http.Redirect(w, r, paymentResultURL(s.commerce.AppOrigin, order.ID, status), http.StatusSeeOther)
+	http.Redirect(w, r, s.paymentReturnURL(r, order.ID, status), http.StatusSeeOther)
 }
 func (s *Server) mockPaymentComplete(w http.ResponseWriter, r *http.Request) {
 	if !s.mockPayment {
@@ -349,7 +369,7 @@ func (s *Server) mockPaymentComplete(w http.ResponseWriter, r *http.Request) {
 	if err == nil && order.Status == "paid" {
 		status = "success"
 	}
-	http.Redirect(w, r, paymentResultURL(s.commerce.AppOrigin, order.ID, status), http.StatusSeeOther)
+	http.Redirect(w, r, s.paymentReturnURL(r, order.ID, status), http.StatusSeeOther)
 }
 
 func wantsJSON(r *http.Request) bool {
@@ -375,6 +395,10 @@ func handleCommerceError(w http.ResponseWriter, err error) bool {
 		return false
 	}
 	switch {
+	case errors.Is(err, payment.ErrUnavailable):
+		problem(w, 503, "payment_unavailable", "درگاه پرداخت فروشگاه در دسترس نیست. لطفاً با پشتیبانی فروشگاه تماس بگیرید.")
+	case errors.Is(err, payment.ErrStartFailed):
+		problem(w, 502, "payment_start_failed", "دریافت لینک پرداخت از زیبال انجام نشد.")
 	case errors.Is(err, commerce.ErrNotFound):
 		problem(w, 404, "not_found", "مورد درخواستی پیدا نشد.")
 	case errors.Is(err, commerce.ErrOutOfStock):

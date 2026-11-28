@@ -1,11 +1,14 @@
 "use client";
 
+import {AdminSettingsLastChange} from "./admin-settings-last-change";
+
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Store } from "lucide-react";
 import { api } from "@/lib/api";
 import { createStorefrontClient, type StoreLink, type StoreProfile } from "@/lib/storefront-client";
 
+import { AdminHomeImages } from "./admin-home-images";
 import {CustomerWallet} from "./customer-wallet";
 import {useAdminPermissions} from "./admin-shell";
 const storefront = createStorefrontClient(api);
@@ -20,10 +23,14 @@ type Profile = StoreProfile;
 type Shipping = { delivery_note:string; code: string; name: string; base_price_rial: number; is_active: boolean; free_from_subtotal_rial: number | null; provinces: string[] };
 const newShipping: Shipping = { delivery_note:"", code: "", name: "", base_price_rial: 0, is_active: true, free_from_subtotal_rial: null, provinces: [] };
 
-export function AdminStoreSettings() {
-  const [section, setSection] = useState<"profile" | "shipping">("profile");
+export function AdminStoreSettings({initialArea}:{initialArea?:string} = {}) {
+  const [section, setSection] = useState<"profile" | "shipping" | "images">(initialArea==="images"?"images":"profile");
+  const canWrite = useAdminPermissions().includes("settings.write");
   const [profile, setProfile] = useState<Profile>();
   const [methods, setMethods] = useState<Shipping[]>();
+  useEffect(()=>{
+    if(profile && (initialArea==="menu" || initialArea==="announcement")) document.getElementById(`store-${initialArea}`)?.scrollIntoView({block:"start"});
+  },[initialArea,Boolean(profile)]);
   const [method, setMethod] = useState(newShipping);
   const [editing, setEditing] = useState(false);
   const [status, setStatus] = useState("");
@@ -36,7 +43,7 @@ export function AdminStoreSettings() {
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !profile) return;
+    if (busy || !profile || !canWrite) return;
     setBusy(true);
     setStatus("");
     try {
@@ -70,11 +77,12 @@ export function AdminStoreSettings() {
     }
   }
 
-  return <div className="content-workspace-single"><WalletSetting/>
+  return <div className="content-workspace-single"><WalletSetting/><AdminSettingsLastChange section="store"/>
     <div className="admin-section-title"><div><h2>تنظیمات فروشگاه</h2><p>شناسنامه عمومی، پیوندهای قالب و روش‌های ارسال را از یک فضای یکپارچه مدیریت کنید.</p></div><Store aria-hidden="true"/></div>
     <div className="store-settings-bar">
       <div role="group" aria-label="بخش تنظیمات فروشگاه">
         <button type="button" aria-pressed={section === "profile"} onClick={() => setSection("profile")}>شناسنامه و پیوندها</button>
+        <button type="button" aria-pressed={section === "images"} onClick={() => setSection("images")}>تصاویر صفحهٔ اصلی</button>
         <button type="button" aria-pressed={section === "shipping"} onClick={() => setSection("shipping")}>روش‌های ارسال</button>
       </div>
       <nav aria-label="تنظیمات مرتبط"><Link href="/admin/appearance">ظاهر فروشگاه</Link><Link href="/admin/settings">پرداخت و پیامک</Link></nav>
@@ -90,11 +98,26 @@ export function AdminStoreSettings() {
             onChange={event => setProfile({ ...profile, [key]: event.target.value })}/>
         </label>)}
       </div>
+      <fieldset id="store-announcement"><legend>اطلاعیه بالای سایت</legend>
+        <label>متن اطلاعیه<input maxLength={160} value={profile.announcement_text ?? ""} placeholder="ارسال مطمئن به سراسر ایران" onChange={event=>setProfile({...profile,announcement_text:event.target.value})}/></label>
+        <label>متن لینک<input maxLength={80} value={profile.announcement_link_label ?? ""} placeholder="راهنمای انتخاب و خرید" onChange={event=>setProfile({...profile,announcement_link_label:event.target.value})}/></label>
+        <label>نشانی لینک<input dir="ltr" value={profile.announcement_link_href ?? ""} placeholder="/buying-guide" onChange={event=>setProfile({...profile,announcement_link_href:event.target.value})}/></label>
+      </fieldset>
+      <div id="store-menu">
+      <fieldset><legend>اطلاعات تماس پایین سایت</legend>
+        <label>تلفن همراه<input dir="ltr" type="tel" value={profile.footer_mobile??""} placeholder="+989122635350" onChange={event=>setProfile({...profile,footer_mobile:event.target.value})}/></label>
+        <label>تلفن ثابت<input dir="ltr" type="tel" value={profile.footer_landline??""} placeholder="+984442343221" onChange={event=>setProfile({...profile,footer_landline:event.target.value})}/></label>
+        <label>نشانی<input value={profile.footer_address??""} placeholder="آذربایجان غربی - خیابان شورا روبروی مجتمع تجاری نور" onChange={event=>setProfile({...profile,footer_address:event.target.value})}/></label>
+      </fieldset>
       <StoreLinksEditor title="پیوندهای منو" links={profile.menu_links}
         onChange={menu_links => setProfile({ ...profile, menu_links })}/>
       <StoreLinksEditor title="پیوندهای پاورقی" links={profile.footer_links}
-        onChange={footer_links => setProfile({ ...profile, footer_links })}/>
+        onChange={footer_links => setProfile({ ...profile, footer_links })}/></div>
       <button disabled={busy}>ذخیره شناسنامه</button>
+    </form>}
+    {profile && section === "images" && <form className="content-admin-card" onSubmit={saveProfile}>
+      <AdminHomeImages profile={profile} disabled={busy || !canWrite} onChange={patch => setProfile(current => current ? { ...current, ...patch } : current)} />
+
     </form>}
     {methods && section === "shipping" && <form className="content-admin-card" onSubmit={saveShipping}>
       <h2>روش‌های ارسال</h2>

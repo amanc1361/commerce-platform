@@ -1,0 +1,2 @@
+import {Suspense} from "react";import {Header} from "@/components/header";import {Footer} from "@/components/footer";import {AccountClient} from "@/components/account-client";
+export const metadata={title:"حساب کاربری",robots:{index:false,follow:false}};export default function AccountPage(){return <><Header/><main id="main" className="page-width inner-page commerce-page"><Suspense fallback={<p>در حال بارگذاری…</p>}><AccountClient/></Suspense></main><Footer/></>}

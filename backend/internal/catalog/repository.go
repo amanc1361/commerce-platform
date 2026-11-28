@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/dysonkala/platform/backend/internal/domain"
+	"commerce-platform/backend/internal/domain"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -190,13 +190,13 @@ func (r *Repository) BySlug(ctx context.Context, slug string) (domain.Product, e
 		p.Specifications = append(p.Specifications, v)
 	}
 	rows.Close()
-	rows, err = r.db.Query(ctx, `SELECT url,alt,position,kind,is_primary FROM product_media WHERE product_id=$1 ORDER BY kind,is_primary DESC,position,id`, p.ID)
+	rows, err = r.db.Query(ctx, `SELECT m.url,m.alt,m.position,m.kind,m.is_primary,COALESCE(m.variant_id::text,''),COALESCE(m.option_id::text,''),COALESCE(a.name,''),COALESCE(o.label,'') FROM product_media m LEFT JOIN attribute_options o ON o.id=m.option_id LEFT JOIN attributes a ON a.id=o.attribute_id WHERE m.product_id=$1 ORDER BY m.kind,m.is_primary DESC,m.position,m.id`, p.ID)
 	if err != nil {
 		return p, err
 	}
 	for rows.Next() {
 		var image domain.ProductImage
-		if err = rows.Scan(&image.URL, &image.Alt, &image.Position, &image.Kind, &image.Primary); err != nil {
+		if err = rows.Scan(&image.URL, &image.Alt, &image.Position, &image.Kind, &image.Primary, &image.VariantID, &image.OptionID, &image.AttributeName, &image.OptionLabel); err != nil {
 			rows.Close()
 			return p, err
 		}
@@ -307,6 +307,7 @@ func scanProduct(row rowScanner) (domain.Product, error) {
 	var p domain.Product
 	var amount *int64
 	err := row.Scan(&p.ID, &p.Slug, &p.Name, &p.Model, &p.Brand, &p.Category, &p.Image, &amount, &p.Available, &p.AvailableUnits, &p.ShortDescription, &p.Description, &p.Type)
+	p.Model = domain.StorefrontModel(p.Name, p.Model)
 	if amount != nil {
 		p.Price = &domain.Money{Amount: *amount, Currency: "IRR"}
 	}

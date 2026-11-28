@@ -3,15 +3,17 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
-	"github.com/dysonkala/platform/backend/internal/importer"
-	"github.com/dysonkala/platform/backend/internal/storage"
+	"commerce-platform/backend/internal/importer"
+	"commerce-platform/backend/internal/storage"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -60,6 +62,22 @@ func main() {
 		log.Fatal(err)
 	}
 	job, runErr := service.Run(ctx, job)
+	// The API worker may have claimed this CLI-created job first.
+	deadline := time.Now().Add(16 * time.Minute)
+	for errors.Is(runErr, importer.ErrJobUnavailable) && time.Now().Before(deadline) {
+		var report []byte
+		err = db.QueryRow(ctx, `SELECT status,report,COALESCE(error_message,''),started_at,finished_at FROM import_jobs WHERE id=$1`, job.ID).Scan(&job.Status, &report, &job.ErrorMessage, &job.StartedAt, &job.FinishedAt)
+		if err != nil {
+			runErr = err
+			break
+		}
+		if job.Status == "completed" || job.Status == "failed" {
+			runErr = json.Unmarshal(report, &job.Report)
+			break
+		}
+		time.Sleep(time.Second)
+		job, runErr = service.Run(ctx, job)
+	}
 	output, _ := json.MarshalIndent(job, "", "  ")
 	fmt.Println(string(output))
 	if runErr != nil || job.Status != "completed" {

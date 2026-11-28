@@ -26,6 +26,7 @@ func NewAccessService(db *pgxpool.Pool) *AccessService { return &AccessService{d
 
 type AdminUser struct {
 	ID        string    `json:"id"`
+	Username  string    `json:"username"`
 	Phone     string    `json:"phone"`
 	FirstName string    `json:"first_name"`
 	LastName  string    `json:"last_name"`
@@ -73,10 +74,10 @@ func (s *AccessService) Users(ctx context.Context, query string, limit, offset i
 	query = strings.TrimSpace(query)
 	pattern := "%" + query + "%"
 	var page AdminUserPage
-	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM users u WHERE $1='' OR u.phone ILIKE $2 OR COALESCE(u.first_name,'') ILIKE $2 OR COALESCE(u.last_name,'') ILIKE $2 OR COALESCE(u.email,'') ILIKE $2`, query, pattern).Scan(&page.Total); err != nil {
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM users u WHERE $1='' OR u.phone ILIKE $2 OR u.username ILIKE $2 OR concat_ws(' ',u.first_name,u.last_name) ILIKE $2 OR COALESCE(u.email,'') ILIKE $2`, query, pattern).Scan(&page.Total); err != nil {
 		return page, err
 	}
-	rows, err := s.db.Query(ctx, `SELECT u.id::text,u.phone,COALESCE(u.first_name,''),COALESCE(u.last_name,''),COALESCE(u.email,''),u.is_active,COALESCE(array_agg(DISTINCT r.code ORDER BY r.code) FILTER(WHERE r.code IS NOT NULL),'{}'::text[]),count(DISTINCT o.id),u.created_at FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id LEFT JOIN orders o ON o.user_id=u.id WHERE $1='' OR u.phone ILIKE $2 OR COALESCE(u.first_name,'') ILIKE $2 OR COALESCE(u.last_name,'') ILIKE $2 OR COALESCE(u.email,'') ILIKE $2 GROUP BY u.id ORDER BY u.created_at DESC,u.id LIMIT $3 OFFSET $4`, query, pattern, limit, offset)
+	rows, err := s.db.Query(ctx, `SELECT u.id::text,COALESCE(u.phone,''),COALESCE(u.username,''),COALESCE(u.first_name,''),COALESCE(u.last_name,''),COALESCE(u.email,''),u.is_active,COALESCE(array_agg(DISTINCT r.code ORDER BY r.code) FILTER(WHERE r.code IS NOT NULL),'{}'::text[]),count(DISTINCT o.id),u.created_at FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id LEFT JOIN orders o ON o.user_id=u.id WHERE $1='' OR u.phone ILIKE $2 OR u.username ILIKE $2 OR concat_ws(' ',u.first_name,u.last_name) ILIKE $2 OR COALESCE(u.email,'') ILIKE $2 GROUP BY u.id ORDER BY u.created_at DESC,u.id LIMIT $3 OFFSET $4`, query, pattern, limit, offset)
 	if err != nil {
 		return page, err
 	}
@@ -84,7 +85,7 @@ func (s *AccessService) Users(ctx context.Context, query string, limit, offset i
 	page.Items = []AdminUser{}
 	for rows.Next() {
 		var item AdminUser
-		if err = rows.Scan(&item.ID, &item.Phone, &item.FirstName, &item.LastName, &item.Email, &item.IsActive, &item.Roles, &item.Orders, &item.CreatedAt); err != nil {
+		if err = rows.Scan(&item.ID, &item.Phone, &item.Username, &item.FirstName, &item.LastName, &item.Email, &item.IsActive, &item.Roles, &item.Orders, &item.CreatedAt); err != nil {
 			return page, err
 		}
 		page.Items = append(page.Items, item)

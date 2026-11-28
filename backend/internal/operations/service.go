@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/dysonkala/platform/backend/internal/stocktrace"
+	"commerce-platform/backend/internal/stocktrace"
 	"slices"
 	"strings"
 	"time"
 
+	"commerce-platform/backend/internal/changehistory"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -100,6 +101,7 @@ type Refund struct {
 	CreatedAt         time.Time `json:"created_at"`
 }
 type OrderDetail struct {
+	IsManual   bool  `json:"is_manual"`
 	WalletRial int64 `json:"wallet_rial"`
 	OrderSummary
 	AllowedShipmentStatuses []string        `json:"allowed_shipment_statuses"`
@@ -115,9 +117,9 @@ type OrderDetail struct {
 	Refunds                 []Refund        `json:"refunds"`
 }
 type InventoryFilter struct {
-	Query         string
-	LowStock      bool
-	Limit, Offset int
+	Query                string
+	LowStock, OutOfStock bool
+	Limit, Offset        int
 }
 type InventoryItem struct {
 	TrackingMode string    `json:"tracking_mode"`
@@ -145,7 +147,7 @@ func (s *Service) Orders(ctx context.Context, filter OrderFilter) (Page[OrderSum
 	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN LATERAL(SELECT status FROM payments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)pay ON true `+where, filter.Status, filter.PaymentStatus, strings.TrimSpace(filter.Query)).Scan(&page.Total); err != nil {
 		return page, err
 	}
-	rows, err := s.DB.Query(ctx, `SELECT o.id::text,o.number,o.status::text,COALESCE(pay.status::text,''),o.total_rial,COALESCE(sm.name,''),COALESCE(sh.tracking_code,''),u.phone,trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,'')),o.created_at FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status FROM payments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)pay ON true LEFT JOIN LATERAL(SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)sh ON true `+where+` ORDER BY o.created_at DESC,o.id LIMIT $4 OFFSET $5`, filter.Status, filter.PaymentStatus, strings.TrimSpace(filter.Query), filter.Limit, filter.Offset)
+	rows, err := s.DB.Query(ctx, `SELECT o.id::text,o.number,o.status::text,COALESCE(pay.status::text,''),o.total_rial,COALESCE(sm.name,''),COALESCE(sh.tracking_code,''),COALESCE(u.phone,''),trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,'')),o.created_at FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status FROM payments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)pay ON true LEFT JOIN LATERAL(SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)sh ON true `+where+` ORDER BY o.created_at DESC,o.id LIMIT $4 OFFSET $5`, filter.Status, filter.PaymentStatus, strings.TrimSpace(filter.Query), filter.Limit, filter.Offset)
 	if err != nil {
 		return page, err
 	}
@@ -163,7 +165,7 @@ func (s *Service) Orders(ctx context.Context, filter OrderFilter) (Page[OrderSum
 func (s *Service) Order(ctx context.Context, id string) (OrderDetail, error) {
 	var out OrderDetail
 	var snapshot []byte
-	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status::text,COALESCE(pay.status::text,''),o.total_rial,COALESCE(sm.name,''),COALESCE(sh.tracking_code,''),u.phone,trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,'')),o.created_at,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.wallet_rial,COALESCE(o.customer_note,''),o.address_snapshot FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status FROM payments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)pay ON true LEFT JOIN LATERAL(SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)sh ON true WHERE o.id=$1`, id).Scan(&out.ID, &out.Number, &out.Status, &out.PaymentStatus, &out.TotalRial, &out.ShippingMethod, &out.TrackingCode, &out.CustomerPhone, &out.CustomerName, &out.CreatedAt, &out.SubtotalRial, &out.ShippingRial, &out.DiscountRial, &out.WalletRial, &out.CustomerNote, &snapshot)
+	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status::text,COALESCE(pay.status::text,''),o.total_rial,COALESCE(sm.name,''),COALESCE(sh.tracking_code,''),COALESCE(u.phone,''),trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,'')),o.created_at,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.wallet_rial,COALESCE(o.customer_note,''),o.address_snapshot,EXISTS(SELECT 1 FROM manual_orders m WHERE m.order_id=o.id) FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status FROM payments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)pay ON true LEFT JOIN LATERAL(SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)sh ON true WHERE o.id=$1`, id).Scan(&out.ID, &out.Number, &out.Status, &out.PaymentStatus, &out.TotalRial, &out.ShippingMethod, &out.TrackingCode, &out.CustomerPhone, &out.CustomerName, &out.CreatedAt, &out.SubtotalRial, &out.ShippingRial, &out.DiscountRial, &out.WalletRial, &out.CustomerNote, &snapshot, &out.IsManual)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrNotFound
 	}
@@ -350,6 +352,9 @@ func (s *Service) UpdateShipment(ctx context.Context, orderID, actor, carrier, t
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := changehistory.SetActor(ctx, tx); err != nil {
+		return err
+	}
 	var orderStatus string
 	if err = tx.QueryRow(ctx, `SELECT status::text FROM orders WHERE id=$1 FOR UPDATE`, orderID).Scan(&orderStatus); errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
@@ -409,11 +414,39 @@ func (s *Service) UpdateShipment(ctx context.Context, orderID, actor, carrier, t
 
 func (s *Service) Inventory(ctx context.Context, filter InventoryFilter) (Page[InventoryItem], error) {
 	page := Page[InventoryItem]{Items: []InventoryItem{}, Limit: filter.Limit, Offset: filter.Offset}
-	where := `WHERE ($1='' OR p.name ILIKE '%'||$1||'%' OR v.sku ILIKE '%'||$1||'%') AND (NOT $2 OR i.on_hand-i.reserved<=3)`
-	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM inventory i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id `+where, strings.TrimSpace(filter.Query), filter.LowStock).Scan(&page.Total); err != nil {
+	where := `LEFT JOIN brands b ON b.id=p.brand_id
+		CROSS JOIN LATERAL (SELECT lower(translate($1, 'يك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', 'یک01234567890123456789')) AS term) q
+		WHERE (q.term='' OR strpos(lower(translate(concat_ws(' ',p.name,b.name,v.title),
+			'يك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', 'یک01234567890123456789')),q.term)>0
+			OR EXISTS (SELECT 1 FROM unnest(ARRAY[v.sku,v.barcode,p.model]) AS value
+				WHERE strpos(lower(translate(value,'يك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','یک01234567890123456789')),q.term)>0
+				OR (regexp_replace(q.term,'[[:space:]‌-]','','g')<>'' AND
+					strpos(regexp_replace(lower(translate(value,'يك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','یک01234567890123456789')),'[[:space:]‌-]','','g'),
+						regexp_replace(q.term,'[[:space:]‌-]','','g'))>0)))
+		AND (NOT $2 OR i.on_hand-i.reserved<=3)
+		AND (NOT $3 OR i.on_hand-i.reserved<=0)`
+	if strings.TrimSpace(filter.Query) != "" {
+		// LIKE uses the trigram index. Escape user input to preserve literal
+		// substring matching for percent signs, underscores and backslashes.
+		where = `JOIN inventory_search search ON search.variant_id=v.id ` + where
+		where += ` AND (
+            search.document LIKE '%' || replace(replace(replace(q.term, E'\\', E'\\\\'), '%', E'\\%'), '_', E'\\_') || '%'
+            OR (regexp_replace(q.term,'[[:space:]‌-]','','g')<>'' AND
+                search.document LIKE '%' || replace(replace(replace(regexp_replace(q.term,'[[:space:]‌-]','','g'), E'\\', E'\\\\'), '%', E'\\%'), '_', E'\\_') || '%')
+        )`
+	}
+
+	if strings.TrimSpace(filter.Query) == "" {
+		// No catalog text is needed for an unfiltered inventory count.
+		if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM inventory
+            WHERE (NOT $1 OR on_hand-reserved<=3) AND (NOT $2 OR on_hand-reserved<=0)`,
+			filter.LowStock, filter.OutOfStock).Scan(&page.Total); err != nil {
+			return page, err
+		}
+	} else if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM inventory i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id `+where, strings.TrimSpace(filter.Query), filter.LowStock, filter.OutOfStock).Scan(&page.Total); err != nil {
 		return page, err
 	}
-	rows, err := s.DB.Query(ctx, `SELECT v.id::text,p.id::text,p.name,v.title,v.sku,v.tracking_mode,v.sale_step_grams IS NOT NULL,i.on_hand,i.reserved,i.on_hand-i.reserved,i.updated_at FROM inventory i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id `+where+` ORDER BY (i.on_hand-i.reserved),p.name,v.sku LIMIT $3 OFFSET $4`, strings.TrimSpace(filter.Query), filter.LowStock, filter.Limit, filter.Offset)
+	rows, err := s.DB.Query(ctx, `SELECT v.id::text,p.id::text,p.name,v.title,v.sku,v.tracking_mode,v.sale_step_grams IS NOT NULL,i.on_hand,i.reserved,i.on_hand-i.reserved,i.updated_at FROM inventory i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id `+where+` ORDER BY (i.on_hand-i.reserved),p.name,v.sku LIMIT $4 OFFSET $5`, strings.TrimSpace(filter.Query), filter.LowStock, filter.OutOfStock, filter.Limit, filter.Offset)
 	if err != nil {
 		return page, err
 	}
@@ -438,6 +471,9 @@ func (s *Service) AdjustInventory(ctx context.Context, variantID string, delta i
 		return out, err
 	}
 	defer tx.Rollback(ctx)
+	if err := changehistory.SetActor(ctx, tx); err != nil {
+		return InventoryItem{}, err
+	}
 	var current, reserved int
 	if err = tx.QueryRow(ctx, `SELECT on_hand,reserved FROM inventory WHERE variant_id=$1 FOR UPDATE`, variantID).Scan(&current, &reserved); errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrNotFound

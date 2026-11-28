@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/dysonkala/platform/backend/internal/integrations"
+	"commerce-platform/backend/internal/integrations"
 	"github.com/go-chi/chi/v5"
 )
 

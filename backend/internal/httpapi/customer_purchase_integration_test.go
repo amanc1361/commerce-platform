@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dysonkala/platform/backend/internal/aftersales"
-	"github.com/dysonkala/platform/backend/internal/auth"
-	"github.com/dysonkala/platform/backend/internal/commerce"
-	"github.com/dysonkala/platform/backend/internal/payment"
+	"commerce-platform/backend/internal/aftersales"
+	"commerce-platform/backend/internal/auth"
+	"commerce-platform/backend/internal/commerce"
+	"commerce-platform/backend/internal/payment"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+config=${PILOT_ENV_FILE:-.env.pilot}
+case ${1:-} in
+  init)
+    [[ ! -e "$config" ]] || { echo "Already initialized: $config"; exit 0; }
+    umask 077
+    {
+      printf 'PILOT_NAME=commerce-pilot\nPILOT_VERTICAL=apparel\nPILOT_THEME=classic\nPILOT_ADMIN_PORT=3020\nPILOT_STOREFRONT_PORT=3021\n'
+      for key in PILOT_DB_PASSWORD PILOT_ACCESS_SECRET PILOT_REFRESH_SECRET PILOT_ENCRYPTION_KEY PILOT_ADMIN_PASSWORD; do
+        printf '%s=%s\n' "$key" "$(openssl rand -hex 24)"
+      done
+    } > "$config"
+    echo "Created $config. Admin username: pilot-admin. Password is PILOT_ADMIN_PASSWORD in this file."
+    ;;
+  up) docker compose --env-file "$config" -f compose.pilot.yaml up -d --build ;;
+  down) docker compose --env-file "$config" -f compose.pilot.yaml down ;;
+  logs) docker compose --env-file "$config" -f compose.pilot.yaml logs --tail=80 ;;
+  status) docker compose --env-file "$config" -f compose.pilot.yaml ps ;;
+  *) echo 'Usage: ./pilot init|up|down|logs|status'; exit 2 ;;
+esac

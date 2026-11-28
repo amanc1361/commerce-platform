@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/dysonkala/platform/backend/internal/reviews"
+	"commerce-platform/backend/internal/reviews"
 	"github.com/go-chi/chi/v5"
 )
 
