@@ -2,7 +2,7 @@ import "server-only";
 import {cache} from "react";
 import {connection} from "next/server";
 import {notFound} from "next/navigation";
-import type {Template,Store,ThemeManifest,Product} from "@commerce/storefront-contract";
+import type {Template,Store,ThemeManifest,Product,Category} from "@commerce/storefront-contract";
 
 type Revision={epoch:string;catalog:number;content:number};
 export type CommerceConfig={apiURL?:string;siteURL?:string;cacheSeconds?:number};
@@ -24,7 +24,7 @@ export function createCommerceStorefront(config:CommerceConfig={}){
  const getProduct=cache((slug:string)=>publicData<Product>(`/products/${encodeURIComponent(slug)}`));
  const getManifest=cache((id:string,version="1.0.0")=>publicData<ThemeManifest>(`/storefront/themes/${encodeURIComponent(id)}/${encodeURIComponent(version)}`));
  const getProducts=cache((category="",limit=12,query="",offset=0)=>publicData<Product[]>(`/products?${new URLSearchParams({view:"card",category,limit:String(limit),offset:String(offset),q:query})}`));
- const getCategories=cache(()=>publicData<Array<{id:string;slug:string;name:string;description?:string}>>("/categories"));
+ const getCategories=cache(()=>publicData<Category[]>("/categories"));
  const getPreview=cache((id:string,token:string)=>uncached<Template>(`/storefront/previews/${encodeURIComponent(id)}?${new URLSearchParams({token})}`));
  return{publicData,uncached,revision,getStore,getTemplate,getProduct,getManifest,getProducts,getCategories,getPreview,origin:()=>new URL(config.siteURL||process.env.PUBLIC_URL||"http://localhost:3021")};
 }

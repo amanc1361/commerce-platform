@@ -39,7 +39,7 @@ def sql(statement, database="postgres"):
     if container:
         command = ["docker", "exec", container, "psql", "-U", os.environ.get("COMMERCE_TEST_DATABASE_USER", "postgres"), "-d", database]
         return run(command + ["-v", "ON_ERROR_STOP=1", "-At", "-c", statement])
-    return run(["psql", "-v", "ON_ERROR_STOP=1", "-At", "-c", statement], {**env, "PGDATABASE": connection(database)})
+    return run(["psql", "--dbname", connection(database), "-v", "ON_ERROR_STOP=1", "-At", "-c", statement])
 
 def create(suffix, template=None):
     name = prefix + "_" + suffix

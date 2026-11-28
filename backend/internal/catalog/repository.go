@@ -20,17 +20,18 @@ type Filter struct {
 	Limit, Offset                int
 }
 type Category struct {
-	ID           string `json:"id"`
-	Slug         string `json:"slug"`
-	Name         string `json:"name"`
-	Description  string `json:"description,omitempty"`
-	Image        string `json:"image,omitempty"`
-	ImageSource  string `json:"imageSource,omitempty"`
-	ParentID     string `json:"parentId,omitempty"`
-	ParentSlug   string `json:"parentSlug,omitempty"`
-	Count        int    `json:"count"`
-	HeroFeatured bool   `json:"heroFeatured"`
-	HeroPosition int    `json:"heroPosition,omitempty"`
+	SEO          domain.ProductSEO `json:"seo,omitempty"`
+	ID           string            `json:"id"`
+	Slug         string            `json:"slug"`
+	Name         string            `json:"name"`
+	Description  string            `json:"description,omitempty"`
+	Image        string            `json:"image,omitempty"`
+	ImageSource  string            `json:"imageSource,omitempty"`
+	ParentID     string            `json:"parentId,omitempty"`
+	ParentSlug   string            `json:"parentSlug,omitempty"`
+	Count        int               `json:"count"`
+	HeroFeatured bool              `json:"heroFeatured"`
+	HeroPosition int               `json:"heroPosition,omitempty"`
 }
 type CategoryBrand struct {
 	Slug  string `json:"slug"`
@@ -269,7 +270,7 @@ func (r *Repository) RecordView(ctx context.Context, productID string) error {
 	return err
 }
 func (r *Repository) Categories(ctx context.Context) ([]Category, error) {
-	rows, err := r.db.Query(ctx, `SELECT c.id::text,c.slug,c.name,COALESCE(c.description,''),COALESCE(NULLIF(c.image_url,''),(array_agg(pm.url ORDER BY pm.is_primary DESC,pm.position,p.published_at DESC NULLS LAST,p.created_at DESC) FILTER(WHERE p.state='active' AND pm.url IS NOT NULL))[1],''),CASE WHEN NULLIF(c.image_url,'') IS NOT NULL THEN 'managed' WHEN count(pm.id) FILTER(WHERE p.state='active')>0 THEN 'product' ELSE '' END,COALESCE(parent.id::text,''),COALESCE(parent.slug,''),count(DISTINCT p.id) FILTER(WHERE p.state='active'),c.is_featured,c.position FROM categories c LEFT JOIN categories parent ON parent.id=c.parent_id LEFT JOIN products p ON p.primary_category_id=c.id OR EXISTS(SELECT 1 FROM product_categories pc WHERE pc.product_id=p.id AND pc.category_id=c.id) LEFT JOIN product_media pm ON pm.product_id=p.id AND pm.kind='image' WHERE c.is_active GROUP BY c.id,parent.id,parent.slug ORDER BY c.parent_id NULLS FIRST,c.position,c.name`)
+	rows, err := r.db.Query(ctx, `SELECT c.id::text,c.slug,c.name,COALESCE(c.description,''),COALESCE(NULLIF(c.image_url,''),(array_agg(pm.url ORDER BY pm.is_primary DESC,pm.position,p.published_at DESC NULLS LAST,p.created_at DESC) FILTER(WHERE p.state='active' AND pm.url IS NOT NULL))[1],''),CASE WHEN NULLIF(c.image_url,'') IS NOT NULL THEN 'managed' WHEN count(pm.id) FILTER(WHERE p.state='active')>0 THEN 'product' ELSE '' END,COALESCE(parent.id::text,''),COALESCE(parent.slug,''),count(DISTINCT p.id) FILTER(WHERE p.state='active'),c.is_featured,c.position,COALESCE(seo.title,''),COALESCE(seo.description,''),COALESCE(seo.canonical_url,''),COALESCE(seo.robots,''),COALESCE(seo.og_image_url,'') FROM categories c LEFT JOIN seo_metadata seo ON seo.category_id=c.id LEFT JOIN categories parent ON parent.id=c.parent_id LEFT JOIN products p ON p.primary_category_id=c.id OR EXISTS(SELECT 1 FROM product_categories pc WHERE pc.product_id=p.id AND pc.category_id=c.id) LEFT JOIN product_media pm ON pm.product_id=p.id AND pm.kind='image' WHERE c.is_active GROUP BY c.id,parent.id,parent.slug,seo.id ORDER BY c.parent_id NULLS FIRST,c.position,c.name`)
 	if err != nil {
 		return nil, err
 	}
@@ -277,7 +278,7 @@ func (r *Repository) Categories(ctx context.Context) ([]Category, error) {
 	items := []Category{}
 	for rows.Next() {
 		var v Category
-		if err = rows.Scan(&v.ID, &v.Slug, &v.Name, &v.Description, &v.Image, &v.ImageSource, &v.ParentID, &v.ParentSlug, &v.Count, &v.HeroFeatured, &v.HeroPosition); err != nil {
+		if err = rows.Scan(&v.ID, &v.Slug, &v.Name, &v.Description, &v.Image, &v.ImageSource, &v.ParentID, &v.ParentSlug, &v.Count, &v.HeroFeatured, &v.HeroPosition, &v.SEO.Title, &v.SEO.Description, &v.SEO.CanonicalURL, &v.SEO.Robots, &v.SEO.OGImage); err != nil {
 			return nil, err
 		}
 		items = append(items, v)

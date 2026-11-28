@@ -31,6 +31,7 @@ export type Product = {
 };
 
 export type Category = {
+  seo?: Product["seo"];
   id: string;
   slug: string;
   name: string;

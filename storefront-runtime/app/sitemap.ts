@@ -6,7 +6,7 @@ export default async function sitemap():Promise<MetadataRoute.Sitemap>{
  const defaults=new Map(policies.filter(p=>!p.resource_key).map(p=>[p.kind,!p.noindex]));
  const overrides=new Map(policies.filter(p=>p.resource_key).map(p=>[`${p.kind}:${p.resource_key}`,!p.noindex]));
  const indexable=(kind:string,key="")=>overrides.get(`${kind}:${key}`)??defaults.get(kind)??false;
- const paths=[...(indexable("home")?["/"]:[]),"/shop",...categories.filter(c=>indexable("category",c.slug)).map(c=>`/category/${encodeURIComponent(c.slug)}`),...pages.map(p=>`/pages/${encodeURIComponent(p.key)}`)];
+ const paths=[...(indexable("home")?["/"]:[]),"/shop",...categories.filter(c=>indexable("category",c.slug)&&!c.seo?.robots?.toLowerCase().includes("noindex")&&(!c.seo?.canonicalUrl||new URL(c.seo.canonicalUrl,origin()).href===new URL(`/category/${encodeURIComponent(c.slug)}`,origin()).href)).map(c=>`/category/${encodeURIComponent(c.slug)}`),...pages.map(p=>`/pages/${encodeURIComponent(p.key)}`)];
  let after="";
  for(;;){const entries=await data<Array<{slug:string;canonical:string}>>(`/catalog/sitemap?after=${encodeURIComponent(after)}`);for(const p of entries){if(!indexable("product",p.slug))continue;const path=`/product/${encodeURIComponent(p.slug)}`;if(!p.canonical||new URL(p.canonical,origin()).href===new URL(path,origin()).href)paths.push(path)}if(entries.length<500)break;after=entries[entries.length-1].slug}
  return [...new Set(paths)].map(path=>({url:new URL(path,origin()).href}));
