@@ -23,6 +23,12 @@ def run(command, environment=None, cwd=backend):
     result = subprocess.run(command, env=environment or env, cwd=cwd, text=True, capture_output=True)
     if result.returncode:
         print(result.stdout, result.stderr, flush=True)
+        if env.get("GITHUB_ACTIONS") == "true":
+            # Keep the actionable failure visible in public check annotations too.
+            # Do not include command environments or connection credentials.
+            detail = "\n".join((result.stdout + "\n" + result.stderr).splitlines()[-35:])
+            detail = detail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+            print("::error title=Backend validation failed::" + detail, flush=True)
         raise RuntimeError("Check failed: " + command[0])
     return result.stdout.strip()
 
