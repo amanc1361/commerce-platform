@@ -199,4 +199,11 @@ func TestIndependentThemeSEOAndCommittedCache(t *testing.T) {
 		t.Fatal("public category missing")
 	}
 
+	other := one(`INSERT INTO products(slug,name)VALUES($1,'Related fixture')RETURNING id::text`, suffix+"related")
+	before = revision()
+	exec(`INSERT INTO related_products(product_id,related_product_id,relation_type)VALUES($1,$2,'accessory')`, product, other)
+	if revision() != before+1 {
+		t.Fatal("related product change did not invalidate public catalog")
+	}
+
 }

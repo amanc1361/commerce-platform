@@ -1,6 +1,6 @@
 # هستهٔ مشترک فروشگاه
 
-موتور Next.js سمت سرور، بسته‌های قالب مستقل و ویرایشگر `/admin/builder` به این مخزن اضافه شده‌اند. برای شروع از [راهنمای پایلوت](docs/pilot.md) استفاده کنید. [معماری](docs/architecture.md) مرز هسته و قالب و محدودیت‌های نسخه اول را توضیح می‌دهد. استخراج تا مهاجرت ۴۷ به‌روز شده است؛ مهاجرت ۴۸ انتشار قالب و مهاجرت ۴۹ شناسنامه قالب بیرونی، اختصاص گروهی و نسخه کش را اضافه می‌کنند.
+موتور Next.js سمت سرور، بسته‌های قالب مستقل و ویرایشگر `/admin/builder` به این مخزن اضافه شده‌اند. برای شروع از [راهنمای پایلوت](docs/pilot.md) استفاده کنید. [معماری](docs/architecture.md) مرز هسته و قالب و محدودیت‌های نسخه اول را توضیح می‌دهد. استخراج تا مهاجرت ۴۷ به‌روز شده است؛ مهاجرت ۴۸ انتشار قالب و مهاجرت ۴۹ شناسنامه قالب بیرونی، اختصاص گروهی و نسخه کش را اضافه می‌کند؛ مهاجرت ۵۰ کش روابط کالاهای مکمل را تازه می‌کند.
 
 ```bash
 ./pilot init
@@ -24,9 +24,9 @@ read -rp 'GitHub owner: ' OWNER
 CORE="$OWNER/commerce-platform"
 git remote add origin "git@github.com:$CORE.git" # فقط اگر remote هنوز تنظیم نشده است
 git push -u origin main
-git tag v1.0.0
-git push origin v1.0.0
-gh run list --repo "$CORE" --branch v1.0.0
+git tag v1.0.1
+git push origin v1.0.1
+gh run list --repo "$CORE" --branch v1.0.1
 ```
 
 صبر کنید اجرای مربوط به تگ در Actions سبز شود. این اجرا تست‌ها را انجام می‌دهد و ایمیج‌های `commerce-platform-backend` و `commerce-platform-admin` را در GHCR منتشر می‌کند. هر تگ را فقط یک‌بار استفاده کنید.
@@ -39,7 +39,7 @@ gh run list --repo "$CORE" --branch v1.0.0
 
 ```bash
 docker login ghcr.io
-read -rp 'Storefront image including version (ghcr.io/owner/name:v1.0.0): ' FRONT
+read -rp 'Storefront image including version (ghcr.io/owner/name:v1.0.1): ' FRONT
 test -z "$(git status --porcelain)" && docker buildx build --platform linux/amd64 -t "$FRONT" --push .
 ```
 
@@ -53,7 +53,7 @@ read -rp 'Storefront image including version: ' FRONT
 ./new-store "../$SHOP" "$DOMAIN" "$ADMIN" "$EMAIL"
 cd "../$SHOP"
 docker login ghcr.io
-./store pin "ghcr.io/$OWNER/commerce-platform" v1.0.0 "$FRONT"
+./store pin "ghcr.io/$OWNER/commerce-platform" v1.0.1 "$FRONT"
 git add .
 git commit -m 'Configure independent store'
 gh repo create "$OWNER/$SHOP" --private --source=. --remote=origin --push

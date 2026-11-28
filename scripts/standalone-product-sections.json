@@ -1,0 +1,5 @@
+[
+ {"type":"product-video","label":"ویدئوی محصول","kinds":["product"],"fields":[{"key":"title","label":"عنوان ویدئو","type":"text"},{"key":"src","label":"نشانی فایل ویدئو","type":"url","required":true},{"key":"poster","label":"پوستر ویدئو","type":"image"}]},
+ {"type":"product-comparison","label":"مقایسه محصول","kinds":["product"],"fields":[{"key":"title","label":"عنوان مقایسه","type":"text"},{"key":"slug","label":"نشانی کوتاه محصول دوم","type":"text","required":true}]},
+ {"type":"product-complements","label":"کالاهای مکمل و پیشنهادی","kinds":["product"],"fields":[{"key":"title","label":"عنوان پیشنهادها","type":"text"},{"key":"relation","label":"نوع پیشنهاد","type":"select","options":["مکمل‌ها","مشابه‌ها","جایگزین‌ها","پیشنهاد بهتر","همه"]},{"key":"limit","label":"تعداد پیشنهادها","type":"number","min":1,"max":16}]}
+]
