@@ -16,12 +16,19 @@ jobs:
           POSTGRES_PASSWORD: test
         ports: ['5432:5432']
         options: --health-cmd pg_isready --health-interval 5s --health-retries 20
+      redis:
+        image: redis:8.4-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-retries 20
     defaults:
       run:
         working-directory: backend
     env:
       DATABASE_URL: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
       MIGRATIONS_DIR: ./migrations_v2
+      REDIS_URL: redis://localhost:6379/15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -29,6 +36,10 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
       - run: python3 ../scripts/test-backend.py
+      - run: bash -n ../install ../deploy/template/store
+      - run: python3 ../scripts/test-installer.py
+      - run: python3 ../scripts/test-installer-integration.py
+      - run: sudo env COMMERCE_INSTALLER_DRIVER_TEST=1 python3 ../scripts/test-installer-driver.py
   admin:
     runs-on: ubuntu-latest
     defaults:

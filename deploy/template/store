@@ -32,7 +32,11 @@ init(){
   mv .store/db.tmp .env.db; mv .store/backend.tmp .env.backend
 }
 lock=store.lock.env
-compose(){ docker compose --env-file store.env --env-file .env.db --env-file "$lock" -f compose.yaml "$@"; }
+compose(){
+  local extra=()
+  [[ ! -f compose.storefront.yaml ]] || extra=(-f compose.storefront.yaml)
+  docker compose --env-file store.env --env-file .env.db --env-file "$lock" -f compose.yaml "${extra[@]}" "$@"
+}
 validate(){
   [[ -s $lock && -s .env.db && -s .env.backend ]] || fail 'Run pin and init first.'
   local k
