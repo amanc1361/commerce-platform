@@ -29,7 +29,7 @@ async function routeRequest(request:NextRequest){
         headers: { "Content-Type": "text/plain; charset=utf-8" },
       });
     }
-    if (["/assets/"].some(prefix => path.startsWith(prefix))) {
+    if (["/assets/", "/fonts/", "/admin-assets/"].some(prefix => path.startsWith(prefix))) {
       return NextResponse.next();
     }
     return new NextResponse("Not Found", { status: 404 });

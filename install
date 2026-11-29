@@ -3,8 +3,8 @@
 set -Eeuo pipefail
 umask 077
 # Installer tooling and application images have independent pinned revisions.
-INSTALLER_SOURCE_REF=3d451430c5936bc2c67b8e98b78c27fc2681b60a
-release=v1.0.1
+INSTALLER_SOURCE_REF=v1.0.2
+release=v1.0.2
 core_package=ghcr.io/amanc1361/commerce-platform
 shop='' admin='' email='' name='' directory='' image='' username='owner-admin'
 theme=auto source_dir='' non_interactive=false install_docker=false plan_only=false
@@ -18,20 +18,21 @@ usage(){
   cat <<'USAGE'
 Usage: sudo bash install [options]
   --shop DOMAIN                 Storefront domain (without https://)
-  --admin DOMAIN                Separate admin domain
+  --admin DOMAIN                Optional legacy admin domain (default: shop domain)
   --email EMAIL                 TLS/contact email
   --name NAME                   Public store name
   --dir PATH                    Default: /opt/commerce/SHOP_DOMAIN
   --admin-user USERNAME         First administrator (default: owner-admin)
   --storefront-image IMAGE      Ready tagged image/digest; default reference theme
   --theme auto|reference|classic Auto discovers a compatible custom theme
-  --release vX.Y.Z              Core image release (default: v1.0.1)
+  --release vX.Y.Z              Core image release (default: v1.0.2)
   --non-interactive             Require flags instead of prompts
   --install-docker              Allow Docker installation on a fresh Ubuntu host
   --plan                        Show configuration only; do not install
   --source-dir PATH             Use a trusted local core checkout (development)
   --help
-DNS for both domains must point to this server; ports 80/443 must be available.
+DNS for the shop domain must point to this server; ports 80/443 must be available.
+The admin panel is served at https://SHOP_DOMAIN/admin by default.
 Payment/SMS credentials and real catalog data are configured in the admin panel.
 USAGE
 }
@@ -62,8 +63,11 @@ prompt(){
   printf -v "$variable" '%s' "${value:-$fallback}"
 }
 prompt shop 'دامنه فروشگاه، مثل shop.example.com'
-prompt admin 'دامنه پنل، مثل admin.example.com'
 directory=${directory:-/opt/commerce/$shop}
+if [[ -z $admin && -f $directory/store.env ]]; then
+  admin=$(sed -n 's/^ADMIN_DOMAIN=//p' "$directory/store.env")
+fi
+admin=${admin:-$shop}
 if [[ -z $name && -f $directory/.store/setup-request.json ]] && command -v python3 >/dev/null; then
   name=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("name", ""))' "$directory/.store/setup-request.json")
 fi
@@ -73,7 +77,7 @@ fi
 prompt email 'ایمیل مالک برای SSL'
 prompt name 'نام فروشگاه' "$shop"
 domain_pattern='^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$'
-[[ $shop =~ $domain_pattern && $admin =~ $domain_pattern && $shop != "$admin" ]] || fail 'دو دامنه معتبر و متفاوت، بدون https یا مسیر، وارد کنید.'
+[[ $shop =~ $domain_pattern && $admin =~ $domain_pattern ]] || fail 'دامنه معتبر، بدون https یا مسیر، وارد کنید.'
 [[ $email =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]+$ ]] || fail 'ایمیل معتبر نیست.'
 [[ -n $name && ${#name} -le 500 && $name != *$'\n'* && $name != *$'\r'* ]] || fail 'نام فروشگاه معتبر نیست.'
 [[ $username =~ ^[a-z0-9_.-]{3,64}$ ]] || fail 'نام کاربری باید ۳ تا ۶۴ حرف کوچک انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد.'
@@ -86,8 +90,12 @@ image=${image:-$core_package-storefront:$release}
 case ${directory%/} in /etc|/usr|/var|/opt|/root|/home|/tmp) fail 'یک زیرپوشه اختصاصی برای فروشگاه انتخاب کنید.';; esac
 [[ ! -L $directory ]] || fail 'پوشه نصب نباید پیوند نمادین باشد.'
 if $plan_only; then
-  printf 'Shop: https://%s\nAdmin: https://%s\nDirectory: %s\nCore: %s\nStorefront: %s\n' "$shop" "$admin" "$directory" "$release" "$image"
+  printf 'Shop: https://%s\nAdmin: https://%s/admin\nDirectory: %s\nCore: %s\nStorefront: %s\n' "$shop" "$admin" "$directory" "$release" "$image"
   exit 0
+fi
+# v1.0.1 admin assets use /_next and would collide with the storefront on one host.
+if [[ $shop == "$admin" && $release =~ ^v1\.0\.[01]$ ]]; then
+  fail 'نصب تک‌دامنه به پنل نسخه v1.0.2 یا جدیدتر با مسیر اختصاصی فایل‌ها نیاز دارد.'
 fi
 ((EUID == 0)) || fail 'نصب سرور را با sudo bash یا حساب root اجرا کنید.'
 [[ $(uname -m) == x86_64 ]] || fail 'ایمیج‌های این نسخه برای سرور Linux AMD64 هستند.'
@@ -159,13 +167,13 @@ PY
 if [[ -f $directory/.store/active && ! -f $directory/.store/setup-created ]]; then
   info 'نصب موجود شناسایی شد؛ مدیر، داده‌ها و نسخه‌های آن تغییر نمی‌کنند.'
   "$directory/store" check
-  printf 'Panel: https://%s/admin-login\nStore: https://%s\n' "$admin" "$shop"
+  printf 'Panel: https://%s/admin\nStore: https://%s\n' "$admin" "$shop"
   exit 0
 fi
 if [[ -f $directory/.store/setup-complete ]]; then
   info 'این فروشگاه قبلاً آماده شده است؛ سلامت نصب بررسی می‌شود.'
   "$directory/store" check
-  printf 'Panel: https://%s/admin-login\nStore: https://%s\n' "$admin" "$shop"
+  printf 'Panel: https://%s/admin\nStore: https://%s\n' "$admin" "$shop"
   exit 0
 fi
 # Refuse port conflicts without stopping or replacing another application.
@@ -195,10 +203,11 @@ if [[ -z $source_dir ]]; then
 else
   source_dir=$(cd "$source_dir" && pwd)
 fi
-[[ -f $source_dir/deploy/template/store && -f $source_dir/scripts/finish-install.py ]] || fail 'بسته ابزار نصب کامل نیست.'
+[[ -f $source_dir/deploy/template/store && -f $source_dir/scripts/finish-install.py && -f $source_dir/deploy/Caddyfile.admin-domain ]] || fail 'بسته ابزار نصب کامل نیست.'
 if [[ ! -f $directory/store.env ]]; then
   # new-store requires a new directory; the parent lock is kept via its open fd.
   cp -R --preserve=mode,timestamps "$source_dir/deploy/template/." "$directory/"
+  if [[ $shop != "$admin" ]]; then cp "$source_dir/deploy/Caddyfile.admin-domain" "$directory/Caddyfile"; fi
   project="shop-$(printf %s "$shop" | sha256sum | cut -c1-12)"
   printf 'STORE_PROJECT_NAME=%s\nSHOP_DOMAIN=%s\nADMIN_DOMAIN=%s\nACME_EMAIL=%s\n' "$project" "$shop" "$admin" "$email" > "$directory/.store/store.env.pending"
   mv "$directory/.store/store.env.pending" "$directory/store.env"
@@ -283,7 +292,7 @@ if ! git diff --cached --quiet; then
   git -c commit.gpgsign=false -c core.hooksPath=/dev/null -c user.name='Commerce installer' -c user.email='installer@localhost' commit -q -m 'Initialize independent store installation'
 fi
 info 'راه‌اندازی سایت و پنل کامل شد.'
-printf 'Store: https://%s\nPanel: https://%s/admin-login\nAdmin username: %s\n' "$shop" "$admin" "$username"
+printf 'Store: https://%s\nPanel: https://%s/admin\nAdmin username: %s\n' "$shop" "$admin" "$username"
 printf 'رمز مدیر در این فایل خصوصی است: %s/%s\n' "$directory" "$password_file"
 printf 'برای نمایش رمز روی همین سرور: sudo cat %q/%q\n' "$directory" "$password_file"
 printf 'دستور بررسی مجدد: sudo %q/store check\n' "$directory"

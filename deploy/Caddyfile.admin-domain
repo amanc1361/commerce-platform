@@ -1,0 +1,35 @@
+{
+	email {$ACME_EMAIL}
+}
+(api) {
+	@api path /api/v1 /api/v1/* /media/*
+	handle @api {
+		reverse_proxy backend:8080
+	}
+}
+{$SHOP_DOMAIN} {
+	encode zstd gzip
+	import api
+	@torob path /torob_api/* /torob/*
+	handle @torob {
+		reverse_proxy backend:8080
+	}
+	@management path /admin /admin/* /admin-login
+	handle @management {
+		redir https://{$ADMIN_DOMAIN}{uri} 308
+	}
+	handle {
+		reverse_proxy storefront:3000
+	}
+}
+{$ADMIN_DOMAIN} {
+	encode zstd gzip
+	import api
+	handle_prefix /admin-assets/* {
+		header X-Robots-Tag "noindex, nofollow"
+		reverse_proxy admin:3000
+	}
+	handle {
+		reverse_proxy admin:3000
+	}
+}

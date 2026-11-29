@@ -2,6 +2,15 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Both Next.js apps share an origin; reserve a separate namespace for admin assets.
+  assetPrefix: "/admin-assets",
+  images: { path: "/admin-assets/_next/image" },
+  async rewrites() {
+    return [
+      { source: "/admin-assets/fonts/:path*", destination: "/fonts/:path*" },
+      { source: "/admin-assets/_next/:path*", destination: "/_next/:path*" },
+    ];
+  },
   outputFileTracingRoot: process.cwd(),
   // The CLI checker currently loses captured stdout under this Node 24 environment.
   // Use the TypeScript compiler API; `npm run typecheck` remains the explicit gate.

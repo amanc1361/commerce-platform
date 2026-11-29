@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ $# != 4 ]]; then echo "usage: ./new-store DIRECTORY SHOP_DOMAIN ADMIN_DOMAIN ACME_EMAIL" >&2; exit 2; fi
+if [[ $# != 3 && $# != 4 ]]; then echo "usage: ./new-store DIRECTORY SHOP_DOMAIN [ADMIN_DOMAIN] ACME_EMAIL" >&2; exit 2; fi
 dir=$1
+shop=$2
+admin=$shop
+email=$3
+if [[ $# == 4 ]]; then admin=$3; email=$4; fi
 host='^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$'
-[[ $2 =~ $host && $3 =~ $host && $2 != "$3" && $4 =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]+$ ]] || { echo 'Enter two distinct DNS names and an email.' >&2; exit 2; }
+[[ $shop =~ $host && $admin =~ $host && $email =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]+$ ]] || { echo 'Enter valid DNS names and an email.' >&2; exit 2; }
 mkdir -- "$dir" || exit 1
 cp -a "$(dirname "$0")/deploy/template/." "$dir/"
+if [[ $shop != "$admin" ]]; then cp "$(dirname "$0")/deploy/Caddyfile.admin-domain" "$dir/Caddyfile"; fi
 project="shop-$(printf %s "$2" | sha256sum | cut -c1-12)"
-printf 'STORE_PROJECT_NAME=%s\nSHOP_DOMAIN=%s\nADMIN_DOMAIN=%s\nACME_EMAIL=%s\n' "$project" "$2" "$3" "$4" > "$dir/store.env"
+printf 'STORE_PROJECT_NAME=%s\nSHOP_DOMAIN=%s\nADMIN_DOMAIN=%s\nACME_EMAIL=%s\n' "$project" "$shop" "$admin" "$email" > "$dir/store.env"
 (cd "$dir" && sha256sum store compose.yaml Caddyfile .gitignore > .platform-template.sha256)
 git -C "$dir" init -q -b main
 echo "Created $dir. Run ./store pin CORE_PACKAGE RELEASE STOREFRONT_IMAGE in that repository."
