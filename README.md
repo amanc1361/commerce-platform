@@ -5,10 +5,12 @@
 برای راه‌اندازی سایت و پنل روی سرور مشتری با یک فرمان، از [نصب‌کننده تعاملی](docs/one-command-install.md) استفاده کنید:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/installer-v1.0.2.1/install -o commerce-install.sh && sudo bash commerce-install.sh
+curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/installer-v1.0.2.2/install -o commerce-install.sh && sudo bash commerce-install.sh
 ```
 
 در ساختار جدید، فروشگاه و پنل روی یک دامنه‌اند: `https://example.com` و `https://example.com/admin`. فقط DNS همان دامنه را به سرور متصل کنید. فرمان نصب، سرویس‌ها، HTTPS، مدیر اولیه و صفحات پیش‌فرض را آماده می‌کند؛ اطلاعات کالا و کلیدهای درگاه/پیامک متعلق به مشتری‌اند.
+
+برای رایانه محلی، همان فرمان را با `--local` اجرا کنید؛ DNS یا SSL لازم نیست و سایت و پنل روی `http://localhost:8088` و `/admin` قرار می‌گیرند. حالت محلی فقط روی loopback منتشر می‌شود و از همان ایمیج‌های آماده استفاده می‌کند. جزئیات ادامه نصب نیمه‌تمام در [راهنمای نصب](docs/one-command-install.md#اجرای-محلی-بدون-dns-و-ssl) آمده است.
 
 موتور Next.js سمت سرور، بسته‌های قالب مستقل و ویرایشگر `/admin/builder` به این مخزن اضافه شده‌اند. برای شروع از [راهنمای پایلوت](docs/pilot.md) استفاده کنید. [معماری](docs/architecture.md) مرز هسته و قالب و محدودیت‌های نسخه اول را توضیح می‌دهد. استخراج تا مهاجرت ۴۷ به‌روز شده است؛ مهاجرت ۴۸ انتشار قالب و مهاجرت ۴۹ شناسنامه قالب بیرونی، اختصاص گروهی و نسخه کش را اضافه می‌کند؛ مهاجرت ۵۰ کش روابط کالاهای مکمل را تازه می‌کند.
 

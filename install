@@ -3,11 +3,12 @@
 set -Eeuo pipefail
 umask 077
 # Installer tooling and application images have independent pinned revisions.
-INSTALLER_SOURCE_REF=installer-v1.0.2.1
+INSTALLER_SOURCE_REF=installer-v1.0.2.2
 release=v1.0.2
 core_package=ghcr.io/amanc1361/commerce-platform
 shop='' admin='' email='' name='' directory='' image='' username='owner-admin'
 theme=auto source_dir='' non_interactive=false install_docker=false plan_only=false
+local_mode=false local_port=''
 temporary=''
 fail(){ printf '\nخطا: %s\n' "$*" >&2; exit 1; }
 info(){ printf '\n%s\n' "$*"; }
@@ -29,6 +30,8 @@ Usage: sudo bash install [options]
   --non-interactive             Require flags instead of prompts
   --install-docker              Allow Docker installation on a fresh Ubuntu host
   --plan                        Show configuration only; do not install
+  --local                       Local HTTP install; no public DNS or SSL needed
+  --local-port PORT             Localhost port (default: 8088)
   --source-dir PATH             Use a trusted local core checkout (development)
   --help
 DNS for the shop domain must point to this server; ports 80/443 must be available.
@@ -38,17 +41,19 @@ USAGE
 }
 while (($#)); do
   case $1 in
-    --shop|--admin|--email|--name|--dir|--admin-user|--storefront-image|--theme|--release|--source-dir)
+    --shop|--admin|--email|--name|--dir|--admin-user|--storefront-image|--theme|--release|--source-dir|--local-port)
       (($# >= 2)) || fail "برای $1 مقدار وارد کنید."
       case $1 in
         --shop) shop=$2;; --admin) admin=$2;; --email) email=$2;; --name) name=$2;;
         --dir) directory=$2;; --admin-user) username=$2;; --storefront-image) image=$2;;
         --theme) theme=$2;; --release) release=$2;; --source-dir) source_dir=$2;;
+        --local-port) local_port=$2; local_mode=true;;
       esac
       shift 2;;
     --non-interactive) non_interactive=true; shift;;
     --install-docker) install_docker=true; shift;;
     --plan) plan_only=true; shift;;
+    --local) local_mode=true; shift;;
     --help|-h) usage; exit 0;;
     *) usage >&2; fail "گزینه ناشناخته: $1";;
   esac
@@ -62,8 +67,15 @@ prompt(){
   IFS= read -r value </dev/tty || fail 'ورودی خوانده نشد.'
   printf -v "$variable" '%s' "${value:-$fallback}"
 }
+if $local_mode && [[ -z $shop ]]; then shop=localhost; fi
 prompt shop 'دامنه فروشگاه، مثل shop.example.com'
 directory=${directory:-/opt/commerce/$shop}
+if [[ -f $directory/.store/local-url ]]; then
+  local_mode=true
+  [[ -n $local_port ]] || local_port=$(sed -n 's|^http://localhost:||p' "$directory/.store/local-url")
+fi
+local_port=${local_port:-8088}
+[[ $local_port =~ ^[1-9][0-9]{3,4}$ && $local_port -ge 1024 && $local_port -le 65535 ]] || fail 'پورت محلی باید عددی بین ۱۰۲۴ و ۶۵۵۳۵ باشد.'
 if [[ -z $admin && -f $directory/store.env ]]; then
   admin=$(sed -n 's/^ADMIN_DOMAIN=//p' "$directory/store.env")
 fi
@@ -74,10 +86,15 @@ fi
 if [[ -f $directory/store.env ]]; then
   [[ -n $email ]] || email=$(sed -n 's/^ACME_EMAIL=//p' "$directory/store.env")
 fi
-prompt email 'ایمیل مالک برای SSL'
+if $local_mode; then email=${email:-local@localhost.invalid}; else prompt email 'ایمیل مالک برای SSL'; fi
 prompt name 'نام فروشگاه' "$shop"
 domain_pattern='^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$'
-[[ $shop =~ $domain_pattern && $admin =~ $domain_pattern ]] || fail 'دامنه معتبر، بدون https یا مسیر، وارد کنید.'
+if ! { $local_mode && [[ $shop == localhost && $admin == localhost ]]; }; then
+  [[ $shop =~ $domain_pattern && $admin =~ $domain_pattern ]] || fail 'دامنه معتبر، بدون https یا مسیر، وارد کنید.'
+fi
+$local_mode && [[ $shop != "$admin" ]] && fail 'در حالت محلی پنل و فروشگاه باید یک دامنه داشته باشند.'
+shop_url="https://$shop"; admin_url="https://$admin"
+if $local_mode; then shop_url="http://localhost:$local_port"; admin_url=$shop_url; fi
 [[ $email =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]+$ ]] || fail 'ایمیل معتبر نیست.'
 [[ -n $name && ${#name} -le 500 && $name != *$'\n'* && $name != *$'\r'* ]] || fail 'نام فروشگاه معتبر نیست.'
 [[ $username =~ ^[a-z0-9_.-]{3,64}$ ]] || fail 'نام کاربری باید ۳ تا ۶۴ حرف کوچک انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد.'
@@ -90,7 +107,7 @@ image=${image:-$core_package-storefront:$release}
 case ${directory%/} in /etc|/usr|/var|/opt|/root|/home|/tmp) fail 'یک زیرپوشه اختصاصی برای فروشگاه انتخاب کنید.';; esac
 [[ ! -L $directory ]] || fail 'پوشه نصب نباید پیوند نمادین باشد.'
 if $plan_only; then
-  printf 'Shop: https://%s\nAdmin: https://%s/admin\nDirectory: %s\nCore: %s\nStorefront: %s\n' "$shop" "$admin" "$directory" "$release" "$image"
+  printf 'Shop: %s\nAdmin: %s/admin\nDirectory: %s\nCore: %s\nStorefront: %s\n' "$shop_url" "$admin_url" "$directory" "$release" "$image"
   exit 0
 fi
 # v1.0.1 admin assets use /_next and would collide with the storefront on one host.
@@ -126,6 +143,12 @@ install_tools(){
   fi
 }
 install_tools
+if $local_mode && [[ -f $directory/.store/setup-complete && ! -f $directory/.store/local-url ]]; then
+  fail 'تبدیل نصب کامل‌شده سرور به حالت محلی خودکار نیست؛ پوشه محلی جداگانه بدهید.'
+fi
+if $local_mode && [[ -f $directory/.store/setup-complete && $(cat "$directory/.store/local-url") != "$shop_url" ]]; then
+  fail 'پورت نصب کامل‌شده محلی تغییر نکرد؛ از پورت قبلی همان نصب استفاده کنید.'
+fi
 exec 8>"$directory/.setup.lock"
 flock -n 8 || fail 'نصب دیگری در همین پوشه در حال اجراست.'
 if [[ ! -f $directory/store.env ]]; then
@@ -158,22 +181,32 @@ if ! command -v docker >/dev/null; then
 fi
 docker info >/dev/null 2>&1 || fail 'Docker در دسترس نیست؛ سرویس و دسترسی آن را بررسی کنید.'
 docker compose version >/dev/null || fail 'Docker Compose v2 نصب نیست.'
+if $local_mode; then
+  compose_version=$(docker compose version --short)
+  python3 - "$compose_version" <<'PY'
+import re,sys
+match=re.search(r'(\d+)\.(\d+)\.(\d+)',sys.argv[1])
+if not match or tuple(map(int,match.groups())) < (2,24,4):
+    raise SystemExit('Local mode requires Docker Compose 2.24.4 or newer.')
+PY
+else
 python3 - "$shop" "$admin" <<'PY'
 import socket,sys
 for domain in sys.argv[1:]:
     try: socket.getaddrinfo(domain,443,type=socket.SOCK_STREAM)
     except socket.gaierror: raise SystemExit('DNS is not ready for '+domain+'; create its A/AAAA record first.')
 PY
+fi
 if [[ -f $directory/.store/active && ! -f $directory/.store/setup-created ]]; then
   info 'نصب موجود شناسایی شد؛ مدیر، داده‌ها و نسخه‌های آن تغییر نمی‌کنند.'
   "$directory/store" check
-  printf 'Panel: https://%s/admin\nStore: https://%s\n' "$admin" "$shop"
+  printf 'Panel: %s/admin\nStore: %s\n' "$admin_url" "$shop_url"
   exit 0
 fi
 if [[ -f $directory/.store/setup-complete ]]; then
   info 'این فروشگاه قبلاً آماده شده است؛ سلامت نصب بررسی می‌شود.'
   "$directory/store" check
-  printf 'Panel: https://%s/admin\nStore: https://%s\n' "$admin" "$shop"
+  printf 'Panel: %s/admin\nStore: %s\n' "$admin_url" "$shop_url"
   exit 0
 fi
 # Refuse port conflicts without stopping or replacing another application.
@@ -183,7 +216,18 @@ if [[ -f $directory/store.env ]]; then
   [[ $project =~ ^[a-z0-9][a-z0-9_-]+$ ]] || fail 'نام پروژه نصب معتبر نیست.'
   own_caddy=$(docker ps --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=caddy --format '{{.ID}}')
 fi
-if [[ -z $own_caddy ]]; then
+if $local_mode; then
+  local_binding=''
+  [[ -z $own_caddy ]] || local_binding=$(docker port "$own_caddy" 80/tcp || true)
+  if [[ $local_binding != "127.0.0.1:$local_port" ]]; then
+    python3 - "$local_port" <<'PY'
+import socket,sys
+with socket.socket() as listener:
+    try: listener.bind(('127.0.0.1',int(sys.argv[1])))
+    except OSError: raise SystemExit('Local port is in use; choose another --local-port. No service was stopped.')
+PY
+  fi
+elif [[ -z $own_caddy ]]; then
   python3 - <<'PY'
 import socket
 for port in (80,443):
@@ -203,7 +247,7 @@ if [[ -z $source_dir ]]; then
 else
   source_dir=$(cd "$source_dir" && pwd)
 fi
-[[ -f $source_dir/deploy/template/store && -f $source_dir/scripts/finish-install.py && -f $source_dir/deploy/Caddyfile.admin-domain ]] || fail 'بسته ابزار نصب کامل نیست.'
+[[ -f $source_dir/deploy/template/store && -f $source_dir/scripts/finish-install.py && -f $source_dir/deploy/Caddyfile.admin-domain && -f $source_dir/deploy/Caddyfile.local ]] || fail 'بسته ابزار نصب کامل نیست.'
 if [[ ! -f $directory/store.env ]]; then
   # new-store requires a new directory; the parent lock is kept via its open fd.
   cp -R --preserve=mode,timestamps "$source_dir/deploy/template/." "$directory/"
@@ -220,6 +264,39 @@ chmod 0755 "$directory/store"
 mkdir -p "$directory/.store"
 chmod 0700 "$directory/.store"
 cd "$directory"
+if $local_mode; then
+  # A partial HTTPS attempt can be resumed locally without touching its DB or keys.
+  sha256sum --check --status .platform-template.sha256 || fail 'فایل‌های مدیریت‌شده تغییر محلی دارند؛ پیش از حالت محلی آن‌ها را بررسی کنید.'
+  [[ -f .store/store.before-local ]] || cp -p store .store/store.before-local
+  cp "$source_dir/deploy/template/store" store
+  chmod 0755 store
+  cp "$source_dir/deploy/Caddyfile.local" Caddyfile.local
+  python3 - "$shop_url" "$local_port" <<'PY'
+import json,sys
+from pathlib import Path
+origin,port=sys.argv[1:]
+services={
+ 'backend':{'environment':{'APP_ENV':'development','APP_ORIGIN':origin,'PUBLIC_API_URL':origin,'MEDIA_BASE_URL':origin+'/media','SMS_PROVIDER':'console','PAYMENT_PROVIDER':'disabled'}},
+ 'admin':{'environment':{'PUBLIC_URL':origin,'ADMIN_STOREFRONT_URL':origin}},
+ 'storefront':{'environment':{'PUBLIC_URL':origin,'ADMIN_ORIGIN':origin}},
+ 'caddy':{'volumes':['./Caddyfile.local:/etc/caddy/Caddyfile:ro']},
+}
+lines=['services:']
+for name,settings in services.items():
+    lines.append('  '+name+':')
+    for key,value in settings.items():
+        lines.append('    '+key+': '+json.dumps(value))
+    if name=='caddy':
+        lines.extend(['    ports: !override', '      - '+json.dumps('127.0.0.1:'+port+':80')])
+pending=Path('.store/local-compose.pending')
+pending.write_text('\n'.join(lines)+'\n')
+pending.replace('compose.local.yaml')
+pending=Path('.store/local-url.pending')
+pending.write_text(origin+'\n')
+pending.replace('.store/local-url')
+PY
+  sha256sum store compose.yaml Caddyfile .gitignore > .platform-template.sha256
+fi
 if [[ -f .store/setup-request.json ]]; then
   python3 - "$shop" "$admin" "$release" "$image" "$username" <<'PY'
 import json,sys
@@ -247,6 +324,7 @@ fi
 compose(){
   local extra=()
   [[ ! -f compose.storefront.yaml ]] || extra=(-f compose.storefront.yaml)
+  [[ ! -f compose.local.yaml ]] || extra+=(-f compose.local.yaml)
   docker compose --env-file store.env --env-file .env.db --env-file store.lock.env -f compose.yaml "${extra[@]}" "$@"
 }
 has_admin=$(compose exec -T postgres sh -ec 'psql -X -qAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE r.code= '\''administrator'\'')"')
@@ -268,7 +346,7 @@ else
 fi
 info 'تنظیم شناسنامه، شناسایی قالب و انتشار اولیه صفحات ...'
 python3 "$source_dir/scripts/finish-install.py" \
-  --api "https://$admin/api/v1" --shop "https://$shop" \
+  --api "$admin_url/api/v1" --shop "$shop_url" \
   --username "$username" --password-file "$password_file" \
   --name "$name" --theme "$theme" \
   --expected-epoch "$expected_epoch" \
@@ -284,15 +362,16 @@ Path('compose.storefront.yaml').write_text(json.dumps(override,indent=2)+'\n')
 PY
 ./store upgrade
 ./store check
-curl --fail --silent --show-error --connect-timeout 5 --max-time 20 --retry 4 --retry-all-errors --output /dev/null "https://$shop/"
+curl --fail --silent --show-error --connect-timeout 5 --max-time 20 --retry 4 --retry-all-errors --output /dev/null "$shop_url/"
 touch .store/setup-complete
 # A local deployment snapshot contains public configuration only; no remote is created.
 git add store compose.yaml Caddyfile .gitignore .platform-template.sha256 store.env store.lock.env compose.storefront.yaml
+if $local_mode; then git add compose.local.yaml Caddyfile.local; fi
 if ! git diff --cached --quiet; then
   git -c commit.gpgsign=false -c core.hooksPath=/dev/null -c user.name='Commerce installer' -c user.email='installer@localhost' commit -q -m 'Initialize independent store installation'
 fi
 info 'راه‌اندازی سایت و پنل کامل شد.'
-printf 'Store: https://%s\nPanel: https://%s/admin\nAdmin username: %s\n' "$shop" "$admin" "$username"
+printf 'Store: %s\nPanel: %s/admin\nAdmin username: %s\n' "$shop_url" "$admin_url" "$username"
 printf 'رمز مدیر در این فایل خصوصی است: %s/%s\n' "$directory" "$password_file"
 printf 'برای نمایش رمز روی همین سرور: sudo cat %q/%q\n' "$directory" "$password_file"
 printf 'دستور بررسی مجدد: sudo %q/store check\n' "$directory"

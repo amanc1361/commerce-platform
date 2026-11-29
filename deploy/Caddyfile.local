@@ -1,0 +1,21 @@
+{
+	auto_https off
+}
+:80 {
+	encode zstd gzip
+	header X-Robots-Tag "noindex, nofollow"
+	@api path /api/v1 /api/v1/* /media/* /torob_api/* /torob/*
+	handle @api {
+		reverse_proxy backend:8080
+	}
+	@management path /admin /admin/* /admin-login
+	handle @management {
+		reverse_proxy admin:3000
+	}
+	handle_path /admin-assets/* {
+		reverse_proxy admin:3000
+	}
+	handle {
+		reverse_proxy storefront:3000
+	}
+}

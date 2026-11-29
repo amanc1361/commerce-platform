@@ -3,7 +3,7 @@
 روی سرور تازه Ubuntu 22.04، 24.04 یا 26.04 با معماری AMD64 اجرا کنید. رکورد DNS دامنه فروشگاه باید به همین سرور اشاره کند و پورت‌های ۸۰ و ۴۴۳ آزاد باشند. برای نصب از ایمیج‌های منتشرشده استفاده می‌شود؛ سرور به Node.js یا Go نیاز ندارد.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/installer-v1.0.2.1/install -o commerce-install.sh && sudo bash commerce-install.sh
+curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/installer-v1.0.2.2/install -o commerce-install.sh && sudo bash commerce-install.sh
 ```
 
 نصب‌کننده فقط دامنه فروشگاه، ایمیل SSL و نام فروشگاه را می‌پرسد. فروشگاه در `https://example.com`، پنل در `https://example.com/admin` و صفحه ورود مدیر در `https://example.com/admin-login` است؛ دامنه یا زیردامنه دیگری لازم نیست. اگر Docker نصب نباشد، برای نصب آن روی سرور تازه سؤال می‌کند. ورودی‌ها از ترمینال خوانده می‌شوند تا اجرای curl و Bash به هم تداخل نداشته باشد. اگر با root وارد سرور شده‌اید، `sudo` لازم نیست.
@@ -16,6 +16,30 @@ curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/install
 
 فایل‌های PDF و راهنمای `platform-from-zero-guide.md` همراه مخزن، راهنمای نسخه قبلی با دامنه جداگانه پنل هستند. برای تغییر جدید تک‌دامنه، همین سند مرجع است؛ PDFها در این اصلاح بازتولید نشده‌اند.
 
+## اجرای محلی بدون DNS و SSL
+
+برای نصب روی رایانه محلی از `installer-v1.0.2.2` و گزینه `--local` استفاده کنید:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/installer-v1.0.2.2/install -o commerce-install.sh && sudo bash commerce-install.sh --local
+```
+
+این حالت دامنه را به‌طور پیش‌فرض `localhost` می‌گیرد و ایمیل SSL نمی‌پرسد. سایت در `http://localhost:8088`، پنل در `http://localhost:8088/admin` و صفحه ورود در `http://localhost:8088/admin-login` قرار می‌گیرند. با `--local-port 8090` می‌توانید در زمان نصب اولیه پورت دیگری بدهید. پورت فقط روی `127.0.0.1` باز می‌شود و برای دستگاه‌های دیگر شبکه منتشر نمی‌شود؛ از آدرس `localhost` استفاده کنید تا مبدأ کوکی و نشست یکسان بماند.
+
+Compose نسخه `2.24.4` یا جدیدتر لازم است. فایل `compose.local.yaml` پورت‌های عمومی ۸۰ و ۴۴۳ را با یک پورت loopback جایگزین می‌کند و فایل `Caddyfile.local` بدون HTTPS استفاده می‌شود. این جایگزینی با [`!override` در Compose](https://docs.docker.com/reference/compose-file/merge/) انجام می‌شود؛ پورت‌ها به تنظیم قبلی اضافه نمی‌شوند. بک‌اند در حالت development اجرا می‌شود تا کوکی ورود HTTP محلی کار کند؛ پیامک console و پرداخت غیرفعال می‌مانند.
+
+برای ادامه نصب نیمه‌تمامی که قبلاً با دامنه واقعی شروع شده است، نام دامنه قبلی و پوشه همان نصب را حفظ کنید:
+
+```bash
+sudo bash commerce-install.sh --local --shop shop.example.com
+```
+
+در این حالت نام دامنه فقط شناسه نصب و پوشه آن است؛ مرورگر همچنان از `http://localhost:8088` استفاده می‌کند و DNS دامنه تغییر نمی‌کند. دیتابیس، volumeها، کلیدهای خصوصی و ایمیج‌های قفل‌شده قبلی حفظ می‌شوند. wrapper قدیمی `store` فقط پس از تطبیق checksum فایل‌های مدیریت‌شده ارتقا می‌یابد و نسخه قبلی آن در `.store/store.before-local` نگهداری می‌شود. هیچ سورس برنامه‌ای بیلد نمی‌شود و ایمیج‌های موجود دوباره دریافت نمی‌شوند.
+
+حالت محلی و پورت در نصب ذخیره می‌شوند؛ اجرای بعدی با همان `--shop` حالت ذخیره‌شده را تشخیص می‌دهد. تبدیل خودکار نصب کامل‌شده HTTPS به HTTP و تغییر خودکار پورت نصب محلی کامل‌شده انجام نمی‌شود. برای انتقال به سرور نهایی یک نصب مستقل HTTPS بسازید و اطلاعات فروشگاه را از مسیر پشتیبان و بازیابی منتقل کنید؛ دیتابیس و کلیدهای محلی را با سرور دیگر مشترک نکنید.
+
+این تغییر با ادامه همان نصب واقعی محلی و ساخت مدیر و انتشار صفحات اعمال شده است؛ تست جداگانه یا بیلد جدید اجرا نشده است.
+
 این فرمان ابزارهای لازم، Docker در صورت نیاز، PostgreSQL، Redis، بک‌اند، پنل، فروشگاه و Caddy را آماده می‌کند؛ نسخه دقیق ایمیج‌ها را قفل می‌کند؛ migrationها را اجرا می‌کند؛ مدیر نام‌کاربری‌دار با رمز تصادفی می‌سازد؛ نام فروشگاه و صفحات پیش‌فرض را منتشر و HTTPS سایت و پنل را بررسی می‌کند. نصب در `/opt/commerce/SHOP_DOMAIN` قرار می‌گیرد و یک مخزن Git محلی از فایل‌های عمومی استقرار می‌سازد. مخزن راه‌دور مشتری به‌صورت خودکار ایجاد نمی‌شود.
 
 رمز مدیر در خروجی یا لاگ نصب چاپ نمی‌شود. در پایان مسیر فایل خصوصی و فرمان نمایش آن روی همان سرور نشان داده می‌شود. حساب پیش‌فرض `owner-admin` است؛ بعد از ورود رمز را در پنل تغییر دهید و تحویل مالک دهید.
@@ -25,7 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/install
 فایل نصب را ابتدا دریافت کنید و سپس در یک خط با مشخصات واقعی اجرا کنید:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/installer-v1.0.2.1/install -o commerce-install.sh && sudo bash commerce-install.sh --non-interactive --install-docker --shop shop.example.com --email owner@example.com --name 'فروشگاه من'
+curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/installer-v1.0.2.2/install -o commerce-install.sh && sudo bash commerce-install.sh --non-interactive --install-docker --shop shop.example.com --email owner@example.com --name 'فروشگاه من'
 ```
 
 `--install-docker` فقط اجازه نصب Docker در صورت نبودن آن روی سرور تازه است؛ Docker موجود حذف یا جایگزین نمی‌شود. اگر Docker موجود بدون Compose v2 باشد یا نرم‌افزار متعارضی روی میزبان باشد، نصب با پیام مشخص متوقف می‌شود تا وضعیت همان میزبان بررسی شود.

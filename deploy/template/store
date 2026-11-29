@@ -35,6 +35,7 @@ lock=store.lock.env
 compose(){
   local extra=()
   [[ ! -f compose.storefront.yaml ]] || extra=(-f compose.storefront.yaml)
+  [[ ! -f compose.local.yaml ]] || extra+=(-f compose.local.yaml)
   docker compose --env-file store.env --env-file .env.db --env-file "$lock" -f compose.yaml "${extra[@]}" "$@"
 }
 validate(){
@@ -45,9 +46,14 @@ validate(){
 }
 check(){
   local shop admin
-  shop=$(cfg SHOP_DOMAIN store.env); admin=$(cfg ADMIN_DOMAIN store.env)
+  shop="https://$(cfg SHOP_DOMAIN store.env)"; admin="https://$(cfg ADMIN_DOMAIN store.env)"
+  if [[ -f compose.local.yaml ]]; then
+    shop=$(cat .store/local-url)
+    [[ $shop =~ ^http://localhost:[0-9]{2,5}$ ]] || fail 'Invalid local origin.'
+    admin=$shop
+  fi
   # A new store has draft-only home/product templates until the owner publishes.
-  for url in "https://$shop/shop" "https://$shop/api/v1/store-profile" "https://$admin/admin-login" "https://$admin/api/v1/store-profile"; do
+  for url in "$shop/shop" "$shop/api/v1/store-profile" "$admin/admin-login" "$admin/api/v1/store-profile"; do
     curl --location --max-redirs 4 --fail --silent --show-error --output /dev/null --connect-timeout 5 --max-time 12 --retry 5 --retry-all-errors "$url" || return 1
   done
 }
@@ -85,8 +91,10 @@ install|upgrade)
   project=$(cfg STORE_PROJECT_NAME store.env)
   if [[ -s .store/started && $(cat .store/started) != "$project" ]]; then fail 'Compose project name changed; restore store.env.'; fi
   printf '%s\n' "$project" > .store/started
-  compose pull backend admin storefront
-  if [[ ! -s .store/active ]]; then compose pull postgres redis caddy; fi
+  pull_args=()
+  [[ ! -f compose.local.yaml ]] || pull_args=(--policy missing)
+  compose pull "${pull_args[@]}" backend admin storefront
+  if [[ ! -s .store/active ]]; then compose pull "${pull_args[@]}" postgres redis caddy; fi
   compose up -d --no-recreate --wait --wait-timeout 180 postgres redis
   if [[ ! -s .store/active || $(cfg BACKEND_IMAGE .store/active) != "$(cfg BACKEND_IMAGE "$lock")" ]]; then
     backup; compose run --rm --no-deps migrate
