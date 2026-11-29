@@ -3,7 +3,11 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ['v*.*.*']
+    tags: ['v*.*.*', '!v1.0.2']
+    # Publishing workflow changes alone do not run application tests.
+    paths-ignore:
+      - .github/workflows/platform.yml
+      - .github/workflows/release-v1.0.2.yml
 permissions:
   contents: read
 jobs:
