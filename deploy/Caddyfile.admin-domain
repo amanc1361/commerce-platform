@@ -25,7 +25,7 @@
 {$ADMIN_DOMAIN} {
 	encode zstd gzip
 	import api
-	handle_prefix /admin-assets/* {
+	handle_path /admin-assets/* {
 		header X-Robots-Tag "noindex, nofollow"
 		reverse_proxy admin:3000
 	}

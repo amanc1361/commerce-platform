@@ -3,7 +3,7 @@
 روی سرور تازه Ubuntu 22.04، 24.04 یا 26.04 با معماری AMD64 اجرا کنید. رکورد DNS دامنه فروشگاه باید به همین سرور اشاره کند و پورت‌های ۸۰ و ۴۴۳ آزاد باشند. برای نصب از ایمیج‌های منتشرشده استفاده می‌شود؛ سرور به Node.js یا Go نیاز ندارد.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/v1.0.2/install -o commerce-install.sh && sudo bash commerce-install.sh
+curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/installer-v1.0.2.1/install -o commerce-install.sh && sudo bash commerce-install.sh
 ```
 
 نصب‌کننده فقط دامنه فروشگاه، ایمیل SSL و نام فروشگاه را می‌پرسد. فروشگاه در `https://example.com`، پنل در `https://example.com/admin` و صفحه ورود مدیر در `https://example.com/admin-login` است؛ دامنه یا زیردامنه دیگری لازم نیست. اگر Docker نصب نباشد، برای نصب آن روی سرور تازه سؤال می‌کند. ورودی‌ها از ترمینال خوانده می‌شوند تا اجرای curl و Bash به هم تداخل نداشته باشد. اگر با root وارد سرور شده‌اید، `sudo` لازم نیست.
@@ -11,6 +11,8 @@ curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/v1.0.2/
 نسخه هدف این تغییر `v1.0.2` است. فایل‌های JavaScript، CSS، فونت و پردازش تصویر پنل در مسیر `/admin-assets/` جدا می‌شوند تا با فایل‌های Next.js قالب تداخل نکنند. API مشترک در `/api/v1` باقی می‌ماند. نصب تک‌دامنه با ایمیج پنل `v1.0.1` سازگار نیست.
 
 **وضعیت انتشار:** تگ سورس و هر سه ایمیج عمومی `v1.0.2` منتشر شده‌اند؛ فرمان نصب قابل استفاده است. طبق درخواست مالک فقط بیلد و انتشار انجام شده و تست اجرا نشده است. دریافت متادیتای هر سه ایمیج از GHCR بدون ورود تأیید شده؛ نصب روی سرور مشتری در این انتشار انجام نشده است. [جزئیات انتشار](releases/v1.0.2.md).
+
+اصلاح نصب‌کننده `installer-v1.0.2.1` از همان ایمیج‌های `v1.0.2` استفاده می‌کند و دستور نامعتبر `handle_prefix` را در Caddyfile با `handle_path` جایگزین کرده است. برای نصب تازه فرمان همین صفحه را بگیرید؛ فایل نصب تگ اولیه `v1.0.2` این اصلاح را ندارد. اجرای دوباره نصب‌کننده، Caddyfile نصب موجود را بازنویسی نمی‌کند؛ در نصب نیمه‌تمام اولیه باید همین اصلاح در فایل موجود نیز اعمال شود.
 
 فایل‌های PDF و راهنمای `platform-from-zero-guide.md` همراه مخزن، راهنمای نسخه قبلی با دامنه جداگانه پنل هستند. برای تغییر جدید تک‌دامنه، همین سند مرجع است؛ PDFها در این اصلاح بازتولید نشده‌اند.
 
@@ -23,7 +25,7 @@ curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/v1.0.2/
 فایل نصب را ابتدا دریافت کنید و سپس در یک خط با مشخصات واقعی اجرا کنید:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/v1.0.2/install -o commerce-install.sh && sudo bash commerce-install.sh --non-interactive --install-docker --shop shop.example.com --email owner@example.com --name 'فروشگاه من'
+curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/installer-v1.0.2.1/install -o commerce-install.sh && sudo bash commerce-install.sh --non-interactive --install-docker --shop shop.example.com --email owner@example.com --name 'فروشگاه من'
 ```
 
 `--install-docker` فقط اجازه نصب Docker در صورت نبودن آن روی سرور تازه است؛ Docker موجود حذف یا جایگزین نمی‌شود. اگر Docker موجود بدون Compose v2 باشد یا نرم‌افزار متعارضی روی میزبان باشد، نصب با پیام مشخص متوقف می‌شود تا وضعیت همان میزبان بررسی شود.

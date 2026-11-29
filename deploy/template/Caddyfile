@@ -20,7 +20,7 @@
 		reverse_proxy admin:3000
 	}
 	# Keep admin chunks, styles, fonts and image optimization off storefront paths.
-	handle_prefix /admin-assets/* {
+	handle_path /admin-assets/* {
 		header X-Robots-Tag "noindex, nofollow"
 		reverse_proxy admin:3000
 	}

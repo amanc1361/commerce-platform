@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 umask 077
 # Installer tooling and application images have independent pinned revisions.
-INSTALLER_SOURCE_REF=v1.0.2
+INSTALLER_SOURCE_REF=installer-v1.0.2.1
 release=v1.0.2
 core_package=ghcr.io/amanc1361/commerce-platform
 shop='' admin='' email='' name='' directory='' image='' username='owner-admin'
