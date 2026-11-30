@@ -34,6 +34,7 @@ export function ManualOrderPayment({ id, token }: { id: string; token: string })
     return () => clearInterval(timer);
   }, [order?.status]);
   const paid = !!order && ["paid", "processing", "shipped", "delivered"].includes(order.status);
+  const verifying = order?.status === "pending_payment" && order.verification_pending;
   const canPay = order?.can_pay && now < Date.parse(order.expires_at);
   async function pay() {
     if (!canPay || busy) return;
@@ -46,16 +47,16 @@ export function ManualOrderPayment({ id, token }: { id: string; token: string })
       else { setMessage("لینک درگاه دریافت نشد. دوباره تلاش کنید."); setBusy(false); }
     } catch (error) { setMessage(error instanceof Error ? error.message : "اتصال به درگاه انجام نشد."); setBusy(false); }
   }
-  return <section className={`payment-result-card manual-payment-card ${paid ? "is-success" : canPay || loading && !order ? "is-pending" : "is-failed"}`} aria-busy={loading || busy}>
-    <div className="payment-result-icon">{paid ? <CheckCircle2/> : canPay || loading && !order ? <Clock3/> : <XCircle/>}</div>
-    <h1>{loading && !order ? "در حال دریافت سفارش…" : paid ? "پرداخت با موفقیت ثبت شد" : canPay ? "پرداخت سفارش" : order?.status === "cancelled" ? "سفارش لغو شده است" : order?.status === "pending_payment" ? "مهلت پرداخت پایان یافته است" : order ? "این سفارش قابل پرداخت نیست" : "لینک پرداخت در دسترس نیست"}</h1>
+  return <section className={`payment-result-card manual-payment-card ${paid ? "is-success" : verifying || canPay || loading && !order ? "is-pending" : "is-failed"}`} aria-busy={loading || busy}>
+    <div className="payment-result-icon">{paid ? <CheckCircle2/> : verifying || canPay || loading && !order ? <Clock3/> : <XCircle/>}</div>
+    <h1>{loading && !order ? "در حال دریافت سفارش…" : paid ? "پرداخت با موفقیت ثبت شد" : verifying ? "در حال تأیید پرداخت" : canPay ? "پرداخت سفارش" : order?.status === "cancelled" ? "سفارش لغو شده است" : order?.status === "pending_payment" ? "مهلت پرداخت پایان یافته است" : order ? "این سفارش قابل پرداخت نیست" : "لینک پرداخت در دسترس نیست"}</h1>
     {order && <>
       <p className="manual-payment-number">شماره سفارش <b>{order.number.toLocaleString("fa-IR")}</b></p>
       <div className="payment-order-items">{order.items.map(item => <div key={item.id}><span><b>{item.product_name}</b><small>{item.variant_title}</small></span><span>{item.quantity.toLocaleString("fa-IR")} × {formatRial(item.unit_price_rial)}</span></div>)}</div>
       <dl className="manual-payment-summary"><div><dt>جمع کالاها</dt><dd>{formatRial(order.subtotal_rial)}</dd></div><div><dt>ارسال</dt><dd>{formatRial(order.shipping_rial)}</dd></div><div><dt>تخفیف</dt><dd>{formatRial(order.discount_rial)}</dd></div><div><dt>قابل پرداخت</dt><dd>{formatRial(order.total_rial)}</dd></div></dl>
       {canPay && <p>مهلت پرداخت تا {new Date(order.expires_at).toLocaleString("fa-IR")}</p>}
       {paid && <p>سفارش برای آماده‌سازی به فروشگاه ارسال شد.</p>}
-      {order.status === "pending_payment" && !canPay && <p>برای ثبت سفارش تازه با فروشگاه تماس بگیرید.</p>}
+      {order.status === "pending_payment" && !canPay && !verifying && <p>برای ثبت سفارش تازه با فروشگاه تماس بگیرید.</p>}
     </>}
     {message && <p role="alert" className="payment-result-message">{message}</p>}
     <div className="payment-result-actions">{canPay && <button type="button" disabled={busy || loading} onClick={() => void pay()}>{busy ? "در حال اتصال…" : `پرداخت ${formatRial(order!.total_rial)}`}</button>}<button type="button" disabled={loading || busy} onClick={() => void load()}>بررسی دوباره وضعیت</button><Link href="/shop">بازگشت به فروشگاه</Link></div>

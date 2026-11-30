@@ -1,9 +1,9 @@
 package aftersales
 
 import (
+	"commerce-platform/backend/internal/stocktrace"
 	"context"
 	"errors"
-	"commerce-platform/backend/internal/stocktrace"
 	"strings"
 	"time"
 
@@ -262,11 +262,12 @@ func (s *Service) Transition(ctx context.Context, id, target string, restock boo
 		return Return{}, ErrInvalidTransition
 	}
 	if target == "completed" {
-		var succeeded int
-		if err = tx.QueryRow(ctx, `SELECT count(*) FROM refunds WHERE return_id=$1 AND status='succeeded'`, id).Scan(&succeeded); err != nil {
+		var refundableSettled bool
+		if err = tx.QueryRow(ctx, `SELECT o.total_rial=0 OR EXISTS(SELECT 1 FROM refunds WHERE return_id=r.id AND status='succeeded')
+			FROM returns r JOIN orders o ON o.id=r.order_id WHERE r.id=$1`, id).Scan(&refundableSettled); err != nil {
 			return Return{}, err
 		}
-		if succeeded == 0 {
+		if !refundableSettled {
 			return Return{}, ErrConflict
 		}
 	}

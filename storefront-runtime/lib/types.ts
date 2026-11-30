@@ -74,7 +74,7 @@ export type RelatedProduct = { relation_type:"related"|"accessory"|"alternative"
 export type ManualPaymentPage = {
   id: string; number: number; status: string;
   subtotal_rial: number; shipping_rial: number; discount_rial: number; total_rial: number;
-  expires_at: string; can_pay: boolean;
+  expires_at: string; can_pay: boolean; verification_pending?: boolean;
   items: Array<{ id: string; product_name: string; variant_title: string; sku: string; quantity: number; unit_price_rial: number; line_total_rial: number }>;
 };
 export type ManualOrderResult = { order: ManualPaymentPage; payment_link: string };

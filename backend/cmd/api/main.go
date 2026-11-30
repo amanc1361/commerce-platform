@@ -93,6 +93,13 @@ func main() {
 		}
 		return basalamService.QueueProduct(ctx, *event.AggregateID)
 	})
+	outbox.Handle("payment.verify", func(ctx context.Context, event jobs.Event) error {
+		if event.AggregateID == nil {
+			return errors.New("missing payment ID")
+		}
+		_, err := commerceService.VerifyPendingPayment(ctx, *event.AggregateID)
+		return err
+	})
 	go outbox.Run(workerContext)
 	go importService.RunWorker(workerContext)
 	go func() {

@@ -15,6 +15,8 @@ import (
 var ErrUnavailable = errors.New("payment gateway is unavailable")
 var ErrStartFailed = errors.New("payment gateway could not initiate payment")
 
+var ErrDeclined = errors.New("payment was not completed")
+
 type Request struct {
 	OrderID, CallbackURL, Description, IdempotencyKey string
 	AmountRial                                        int64
@@ -59,7 +61,22 @@ func (z Zibal) Verify(ctx context.Context, authority string, amountRial int64) e
 	if err := z.call(ctx, "https://gateway.zibal.ir/v1/verify", map[string]any{"merchant": z.Merchant, "trackId": authority}, &out); err != nil {
 		return err
 	}
-	if out.Result != 100 {
+	if out.Result == 202 {
+		return ErrDeclined
+	}
+	if out.Result == 201 {
+		var inquiry struct {
+			Result, Status int
+			Amount         int64
+		}
+		if err := z.call(ctx, "https://gateway.zibal.ir/v1/inquiry", map[string]any{"merchant": z.Merchant, "trackId": authority}, &inquiry); err != nil {
+			return err
+		}
+		if inquiry.Result != 100 || inquiry.Status != 1 {
+			return errors.New("previous zibal verification could not be confirmed")
+		}
+		out.Amount = inquiry.Amount
+	} else if out.Result != 100 {
 		return fmt.Errorf("zibal verify failed: %d", out.Result)
 	}
 	if out.Amount != amountRial {

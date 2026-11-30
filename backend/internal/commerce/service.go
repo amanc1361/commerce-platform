@@ -1,12 +1,12 @@
 package commerce
 
 import (
+	"commerce-platform/backend/internal/changehistory"
+	"commerce-platform/backend/internal/stocktrace"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"commerce-platform/backend/internal/changehistory"
-	"commerce-platform/backend/internal/stocktrace"
 	"math"
 	"strings"
 	"time"
@@ -548,10 +548,12 @@ func (s *Service) createOrder(ctx context.Context, userID, addressID, shippingCo
 		}
 	}
 
-	if walletAmount > 0 && walletAmount == o.TotalRial {
+	if walletAmount == o.TotalRial {
 		var payID string
-		if err = tx.QueryRow(ctx, `INSERT INTO payments(order_id,provider_id,amount_rial,status,idempotency_key) SELECT $1,id,$2,'initiated',$3 FROM payment_providers WHERE code='wallet' RETURNING id::text`, o.ID, walletAmount, "wallet:"+o.ID).Scan(&payID); err != nil {
-			return Order{}, err
+		if walletAmount > 0 {
+			if err = tx.QueryRow(ctx, `INSERT INTO payments(order_id,provider_id,amount_rial,status,idempotency_key) SELECT $1,id,$2,'initiated',$3 FROM payment_providers WHERE code='wallet' RETURNING id::text`, o.ID, walletAmount, "wallet:"+o.ID).Scan(&payID); err != nil {
+				return Order{}, err
+			}
 		}
 		if err = settleOrder(ctx, tx, o.ID, payID); err != nil {
 			return Order{}, err
@@ -595,10 +597,6 @@ func (s *Service) createOrder(ctx context.Context, userID, addressID, shippingCo
 	return o, nil
 }
 
-type paymentStore interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
-}
 type resolvedPayment struct {
 	provider payment.Provider
 	name     string
@@ -621,26 +619,52 @@ func (s *Service) resolvePayment(ctx context.Context) (*resolvedPayment, error) 
 	return &resolvedPayment{provider: s.Payment, name: name}, nil
 }
 func (s *Service) startPayment(ctx context.Context, o Order, key string) (string, error) {
-	return s.startPaymentUsing(ctx, s.DB, o, key, nil)
+	resolved, resolveErr := s.resolvePayment(ctx)
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(ctx)
+	var status string
+	if err = tx.QueryRow(ctx, `SELECT status FROM orders WHERE id=$1 FOR UPDATE`, o.ID).Scan(&status); err != nil {
+		return "", err
+	}
+	if status != "pending_payment" {
+		return "", ErrConflict
+	}
+	var valid bool
+	if err = tx.QueryRow(ctx, `SELECT count(*)>0 AND bool_and(status='active' AND expires_at>now()) FROM inventory_reservations WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id=$1)`, o.ID).Scan(&valid); err != nil {
+		return "", err
+	}
+	if !valid {
+		return "", ErrConflict
+	}
+	url, err := s.openPayment(ctx, tx, o, key, resolved, resolveErr)
+	if err != nil {
+		return "", err
+	}
+	return url, tx.Commit(ctx)
 }
-func (s *Service) startPaymentUsing(ctx context.Context, store paymentStore, o Order, key string, resolved *resolvedPayment) (string, error) {
-	var existing string
-	err := store.QueryRow(ctx, `SELECT COALESCE(provider_response->>'payment_url','') FROM payments WHERE idempotency_key=$1 AND order_id=$2`, key, o.ID).Scan(&existing)
+
+// Callers hold the order lock so a retry cannot open a second gateway session.
+func (s *Service) openPayment(ctx context.Context, tx pgx.Tx, o Order, key string, resolved *resolvedPayment, resolveErr error) (string, error) {
+	var existing, status string
+	err := tx.QueryRow(ctx, `SELECT COALESCE(provider_response->>'payment_url',''),status FROM payments WHERE order_id=$1 AND status IN ('initiated','pending') ORDER BY (status='pending') DESC,created_at DESC,id DESC LIMIT 1`, o.ID).Scan(&existing, &status)
 	if err == nil {
+		if status == "pending" {
+			return "", ErrVerificationPending
+		}
 		return existing, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
-	if resolved == nil {
-		resolved, err = s.resolvePayment(ctx)
-		if err != nil {
-			return "", err
-		}
+	if resolveErr != nil {
+		return "", resolveErr
 	}
 	providerName := resolved.name
 	var payable int64
-	if err = store.QueryRow(ctx, `SELECT total_rial-wallet_rial FROM orders WHERE id=$1`, o.ID).Scan(&payable); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT total_rial-wallet_rial FROM orders WHERE id=$1`, o.ID).Scan(&payable); err != nil {
 		return "", err
 	}
 	result, err := resolved.provider.Create(ctx, payment.Request{OrderID: o.ID, CallbackURL: strings.TrimRight(s.PublicAPIURL, "/") + "/api/v1/payments/callback", Description: fmt.Sprintf("سفارش %d", o.Number), IdempotencyKey: key, AmountRial: payable})
@@ -648,15 +672,15 @@ func (s *Service) startPaymentUsing(ctx context.Context, store paymentStore, o O
 		return "", err
 	}
 	var paymentID string
-	err = store.QueryRow(ctx, `INSERT INTO payments(order_id,provider_id,authority,amount_rial,status,idempotency_key,provider_response)SELECT $1,id,$2,$3,'initiated',$4,jsonb_build_object('payment_url',$5::text) FROM payment_providers WHERE code=$6 AND is_active RETURNING id::text`, o.ID, result.Authority, payable, key, result.PaymentURL, providerName).Scan(&paymentID)
+	err = tx.QueryRow(ctx, `INSERT INTO payments(order_id,provider_id,authority,amount_rial,status,idempotency_key,provider_response)SELECT $1,id,$2,$3,'initiated',$4,jsonb_build_object('payment_url',$5::text) FROM payment_providers WHERE code=$6 AND is_active RETURNING id::text`, o.ID, result.Authority, payable, key, result.PaymentURL, providerName).Scan(&paymentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrConflict
 	}
 	if err != nil {
 		return "", err
 	}
-	_, _ = store.Exec(ctx, `INSERT INTO payment_events(payment_id,event_type,payload)VALUES($1,'initiated',jsonb_build_object('authority',$2::text))`, paymentID, result.Authority)
-	return result.PaymentURL, nil
+	_, err = tx.Exec(ctx, `INSERT INTO payment_events(payment_id,event_type,payload)VALUES($1,'initiated',jsonb_build_object('authority',$2::text))`, paymentID, result.Authority)
+	return result.PaymentURL, err
 }
 
 func (s *Service) RetryPayment(ctx context.Context, userID, orderID, idempotency string) (Order, error) {
@@ -679,21 +703,12 @@ func (s *Service) RetryPayment(ctx context.Context, userID, orderID, idempotency
 	if o.Status != "pending_payment" {
 		return Order{}, ErrConflict
 	}
-	var valid bool
-	err = s.DB.QueryRow(ctx, `SELECT count(*)>0 AND bool_and(expires_at>now()) FROM inventory_reservations WHERE status='active' AND order_item_id IN(SELECT id FROM order_items WHERE order_id=$1)`, orderID).Scan(&valid)
-	if err != nil {
-		return Order{}, err
-	}
-	if !valid {
-		s.cancelOrder(ctx, orderID, "reservation_expired")
-		return Order{}, ErrConflict
-	}
 	o.PaymentURL, err = s.startPayment(ctx, o, "payment-retry:"+o.ID+":"+idempotency)
 	return o, err
 }
 func (s *Service) orderByKey(ctx context.Context, userID, key string) (Order, error) {
 	var o Order
-	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),COALESCE((SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),''),o.created_at,COALESCE(pay.status::text,''),COALESCE(pay.provider_response->>'payment_url','') FROM orders o LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status,provider_response FROM payments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)pay ON true WHERE o.user_id=$1 AND o.idempotency_key=$2`, userID, key).Scan(&o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.WalletRial, &o.ShippingMethod, &o.TrackingCode, &o.CreatedAt, &o.PaymentStatus, &o.PaymentURL)
+	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),COALESCE((SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),''),o.created_at,COALESCE(pay.status::text,''),CASE WHEN o.status='pending_payment' AND pay.status='initiated' THEN COALESCE(pay.provider_response->>'payment_url','') ELSE '' END FROM orders o LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status,provider_response FROM payments WHERE order_id=o.id ORDER BY (status='succeeded') DESC,(status='pending') DESC,created_at DESC LIMIT 1)pay ON true WHERE o.user_id=$1 AND o.idempotency_key=$2`, userID, key).Scan(&o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.WalletRial, &o.ShippingMethod, &o.TrackingCode, &o.CreatedAt, &o.PaymentStatus, &o.PaymentURL)
 	return o, err
 }
 func (s *Service) cancelOrder(ctx context.Context, orderID, reason string) error {
@@ -712,6 +727,21 @@ func (s *Service) cancelOrder(ctx context.Context, orderID, reason string) error
 	if status != "pending_payment" {
 		return ErrConflict
 	}
+	var open bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM payments WHERE order_id=$1 AND status IN ('initiated','pending'))`, orderID).Scan(&open); err != nil {
+		return err
+	}
+	if open {
+		return nil
+	}
+	if err = cancelLockedOrder(ctx, tx, orderID, reason); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func cancelLockedOrder(ctx context.Context, tx pgx.Tx, orderID, reason string) error {
+	var err error
 	if _, err = tx.Exec(ctx, `UPDATE inventory i SET reserved=GREATEST(0,i.reserved-r.quantity),updated_at=now()FROM inventory_reservations r WHERE r.variant_id=i.variant_id AND r.status='active' AND r.order_item_id IN(SELECT id FROM order_items WHERE order_id=$1)`, orderID); err != nil {
 		return err
 	}
@@ -728,75 +758,21 @@ func (s *Service) cancelOrder(ctx context.Context, orderID, reason string) error
 	if _, err = tx.Exec(ctx, `INSERT INTO order_status_history(order_id,from_status,to_status,reason)SELECT id,'pending_payment','cancelled',$2 FROM orders WHERE id=$1 AND status='cancelled' AND NOT EXISTS(SELECT 1 FROM order_status_history WHERE order_id=$1 AND to_status='cancelled')`, orderID, reason); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `WITH changed AS(UPDATE payments SET status='failed',provider_response=COALESCE(provider_response,'{}'::jsonb)||jsonb_build_object('reason',$2::text),updated_at=now()WHERE order_id=$1 AND status IN('initiated','pending') RETURNING id) INSERT INTO payment_events(payment_id,event_type,payload)SELECT id,'failed',jsonb_build_object('reason',$2::text) FROM changed`, orderID, reason); err != nil {
+	if _, err = tx.Exec(ctx, `WITH changed AS(UPDATE payments SET status=CASE WHEN $2::text='reservation_expired' THEN 'cancelled'::payment_state ELSE 'failed'::payment_state END,provider_response=COALESCE(provider_response,'{}'::jsonb)||jsonb_build_object('reason',$2::text),updated_at=now()WHERE order_id=$1 AND status IN('initiated','pending') RETURNING id,status) INSERT INTO payment_events(payment_id,event_type,payload)SELECT id,status::text,jsonb_build_object('reason',$2::text) FROM changed`, orderID, reason); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM promotion_redemptions WHERE order_id=$1`, orderID); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return nil
 }
-func (s *Service) CompletePayment(ctx context.Context, authority string, success bool) (Order, error) {
-	var paymentID, status, userID, providerName string
-	var payable int64
-	var o Order
-	err := s.DB.QueryRow(ctx, `SELECT pay.id::text,pay.status,o.user_id::text,pp.code,pay.amount_rial,o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),o.created_at FROM payments pay JOIN payment_providers pp ON pp.id=pay.provider_id JOIN orders o ON o.id=pay.order_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id WHERE pay.authority=$1`, authority).Scan(&paymentID, &status, &userID, &providerName, &payable, &o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.WalletRial, &o.ShippingMethod, &o.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return o, ErrNotFound
-	}
-	if err != nil {
-		return o, err
-	}
-	if status == "succeeded" {
-		return o, nil
-	}
-	if status != "initiated" && status != "pending" {
-		return o, ErrConflict
-	}
-	if !success {
-		if cancelErr := s.cancelOrder(ctx, o.ID, "callback_failed"); cancelErr != nil {
-			return o, cancelErr
-		}
-		o.Status = "cancelled"
-		return o, nil
-	}
-	if verifier, ok := s.Payment.(interface {
-		VerifyForProvider(context.Context, string, string, int64) error
-	}); ok {
-		err = verifier.VerifyForProvider(ctx, providerName, authority, payable)
-	} else {
-		err = s.Payment.Verify(ctx, authority, payable)
-	}
-	if err != nil {
-		s.cancelOrder(ctx, o.ID, "verification_failed")
-		return o, err
-	}
-	tx, err := s.DB.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
-	if err != nil {
-		return o, err
-	}
-	defer tx.Rollback(ctx)
-	if err = settleOrder(ctx, tx, o.ID, paymentID); err != nil {
-		_ = tx.Rollback(ctx)
-		if errors.Is(err, ErrConflict) {
-			s.cancelOrder(ctx, o.ID, "reservation_expired")
-		}
-		return o, err
-	}
-	if err = tx.Commit(ctx); err != nil {
-		return o, err
-	}
-	o.Status = "paid"
-	return o, nil
-}
-
 func (s *Service) ReleaseExpiredReservations(ctx context.Context) (int64, error) {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `SELECT o.id::text FROM orders o WHERE o.status='pending_payment' AND EXISTS(SELECT 1 FROM order_items oi JOIN inventory_reservations r ON r.order_item_id=oi.id WHERE oi.order_id=o.id AND r.status='active' AND r.expires_at<=now()) FOR UPDATE OF o`)
+	rows, err := tx.Query(ctx, `SELECT o.id::text FROM orders o WHERE o.status='pending_payment' AND NOT EXISTS(SELECT 1 FROM payments WHERE order_id=o.id AND status='pending') AND EXISTS(SELECT 1 FROM order_items oi JOIN inventory_reservations r ON r.order_item_id=oi.id WHERE oi.order_id=o.id AND r.status='active' AND r.expires_at<=now()) FOR UPDATE OF o`)
 	if err != nil {
 		return 0, err
 	}
@@ -813,23 +789,31 @@ func (s *Service) ReleaseExpiredReservations(ctx context.Context) (int64, error)
 	if err = rows.Err(); err != nil {
 		return 0, err
 	}
+	var released int64
 	for _, id := range ids {
-		_, _ = tx.Exec(ctx, `UPDATE inventory i SET reserved=GREATEST(0,i.reserved-r.quantity),updated_at=now() FROM inventory_reservations r JOIN order_items oi ON oi.id=r.order_item_id WHERE oi.order_id=$1 AND r.variant_id=i.variant_id AND r.status='active'`, id)
-		_, _ = tx.Exec(ctx, `UPDATE inventory_reservations SET status='expired',updated_at=now() WHERE status='active' AND order_item_id IN(SELECT id FROM order_items WHERE order_id=$1)`, id)
-		_, _ = tx.Exec(ctx, `UPDATE orders SET status='cancelled',updated_at=now() WHERE id=$1 AND status='pending_payment'`, id)
-		_, _ = tx.Exec(ctx, `INSERT INTO order_status_history(order_id,from_status,to_status,reason)VALUES($1,'pending_payment','cancelled','reservation_expired')`, id)
-		_, _ = tx.Exec(ctx, `WITH changed AS(UPDATE payments SET status='cancelled',updated_at=now(),provider_response=COALESCE(provider_response,'{}'::jsonb)||'{"reason":"reservation_expired"}'::jsonb WHERE order_id=$1 AND status IN('initiated','pending') RETURNING id) INSERT INTO payment_events(payment_id,event_type,payload)SELECT id,'cancelled','{"reason":"reservation_expired"}'::jsonb FROM changed`, id)
+		// Recheck after acquiring the order lock in case a callback claimed it.
+		var verifying bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM payments WHERE order_id=$1 AND status='pending')`, id).Scan(&verifying); err != nil {
+			return 0, err
+		}
+		if verifying {
+			continue
+		}
+		if err = cancelLockedOrder(ctx, tx, id, "reservation_expired"); err != nil {
+			return 0, err
+		}
+		released++
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return 0, err
 	}
-	return int64(len(ids)), nil
+	return released, nil
 }
 func (s *Service) Orders(ctx context.Context, userID string) ([]Order, error) {
 	return s.OrderPage(ctx, userID, "", nil, 0)
 }
 func (s *Service) OrderPage(ctx context.Context, userID, query string, limit *int, offset int) ([]Order, error) {
-	rows, err := s.DB.Query(ctx, `SELECT o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),COALESCE((SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),''),o.created_at,COALESCE(pay.status::text,''),COALESCE(pay.provider_response->>'payment_url','') FROM orders o LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status,provider_response FROM payments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)pay ON true WHERE o.user_id=$1 AND o.number::text LIKE $2 ORDER BY o.created_at DESC,o.id LIMIT $3 OFFSET $4`, userID, "%"+query+"%", limit, offset)
+	rows, err := s.DB.Query(ctx, `SELECT o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),COALESCE((SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),''),o.created_at,COALESCE(pay.status::text,''),CASE WHEN o.status='pending_payment' AND pay.status='initiated' THEN COALESCE(pay.provider_response->>'payment_url','') ELSE '' END FROM orders o LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status,provider_response FROM payments WHERE order_id=o.id ORDER BY (status='succeeded') DESC,(status='pending') DESC,created_at DESC LIMIT 1)pay ON true WHERE o.user_id=$1 AND o.number::text LIKE $2 ORDER BY o.created_at DESC,o.id LIMIT $3 OFFSET $4`, userID, "%"+query+"%", limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -847,7 +831,7 @@ func (s *Service) OrderPage(ctx context.Context, userID, query string, limit *in
 func (s *Service) Order(ctx context.Context, userID, id string) (Order, error) {
 	var o Order
 	var snapshot []byte
-	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),COALESCE((SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),''),o.created_at,o.address_snapshot,COALESCE(pay.status::text,''),COALESCE(pay.provider_response->>'payment_url','') FROM orders o LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status,provider_response FROM payments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)pay ON true WHERE o.id=$1 AND o.user_id=$2`, id, userID).Scan(&o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.WalletRial, &o.ShippingMethod, &o.TrackingCode, &o.CreatedAt, &snapshot, &o.PaymentStatus, &o.PaymentURL)
+	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),COALESCE((SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),''),o.created_at,o.address_snapshot,COALESCE(pay.status::text,''),CASE WHEN o.status='pending_payment' AND pay.status='initiated' THEN COALESCE(pay.provider_response->>'payment_url','') ELSE '' END FROM orders o LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status,provider_response FROM payments WHERE order_id=o.id ORDER BY (status='succeeded') DESC,(status='pending') DESC,created_at DESC LIMIT 1)pay ON true WHERE o.id=$1 AND o.user_id=$2`, id, userID).Scan(&o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.WalletRial, &o.ShippingMethod, &o.TrackingCode, &o.CreatedAt, &snapshot, &o.PaymentStatus, &o.PaymentURL)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return o, ErrNotFound
 	}
@@ -881,7 +865,7 @@ func (s *Service) Order(ctx context.Context, userID, id string) (Order, error) {
 }
 
 func settleOrder(ctx context.Context, tx pgx.Tx, orderID, paymentID string) error {
-	rows, err := tx.Query(ctx, `SELECT variant_id::text,quantity,id::text FROM inventory_reservations WHERE status='active' AND expires_at>now() AND order_item_id IN(SELECT id FROM order_items WHERE order_id=$1)ORDER BY variant_id FOR UPDATE`, orderID)
+	rows, err := tx.Query(ctx, `SELECT variant_id::text,quantity,id::text FROM inventory_reservations WHERE status='active' AND order_item_id IN(SELECT id FROM order_items WHERE order_id=$1)ORDER BY variant_id FOR UPDATE`, orderID)
 	if err != nil {
 		return err
 	}
@@ -913,16 +897,24 @@ func settleOrder(ctx context.Context, tx pgx.Tx, orderID, paymentID string) erro
 		_, _ = tx.Exec(ctx, `UPDATE inventory_reservations SET status='committed',updated_at=now()WHERE id=$1`, x.reservation)
 		_, _ = tx.Exec(ctx, `INSERT INTO inventory_movements(variant_id,delta,reason)VALUES($1,$2,'sale')`, x.variant, -x.qty)
 	}
-	_, err = tx.Exec(ctx, `UPDATE payments SET status='succeeded',verified_at=now(),provider_response=COALESCE(provider_response,'{}'::jsonb)||jsonb_build_object('verified',true),updated_at=now()WHERE id=$1`, paymentID)
-	if err != nil {
+	reason := "zero_total"
+	if paymentID != "" {
+		reason = "payment_verified"
+		if _, err = tx.Exec(ctx, `UPDATE payments SET status='succeeded',verified_at=now(),provider_response=COALESCE(provider_response,'{}'::jsonb)||jsonb_build_object('verified',true),updated_at=now() WHERE id=$1`, paymentID); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE payments SET status='cancelled',updated_at=now() WHERE order_id=$1 AND id<>$2 AND status='initiated'`, orderID, paymentID); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO payment_events(payment_id,event_type,payload)VALUES($1,'succeeded',jsonb_build_object('verified',true))`, paymentID); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec(ctx, `UPDATE orders SET status='paid',updated_at=now() WHERE id=$1 AND status='pending_payment'`, orderID); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE orders SET status='paid',updated_at=now()WHERE id=$1 AND status='pending_payment'`, orderID)
-	if err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO order_status_history(order_id,from_status,to_status,reason)VALUES($1,'pending_payment','paid',$2)`, orderID, reason); err != nil {
 		return err
 	}
-	_, _ = tx.Exec(ctx, `UPDATE payments SET status='cancelled',updated_at=now() WHERE order_id=$1 AND id<>$2 AND status IN('initiated','pending')`, orderID, paymentID)
-	_, _ = tx.Exec(ctx, `INSERT INTO payment_events(payment_id,event_type,payload)VALUES($1,'succeeded',jsonb_build_object('verified',true))`, paymentID)
-	_, _ = tx.Exec(ctx, `INSERT INTO order_status_history(order_id,from_status,to_status,reason)VALUES($1,'pending_payment','paid','payment_verified')`, orderID)
 	return nil
 }

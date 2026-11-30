@@ -1,10 +1,10 @@
 package operations
 
 import (
+	"commerce-platform/backend/internal/stocktrace"
 	"context"
 	"encoding/json"
 	"errors"
-	"commerce-platform/backend/internal/stocktrace"
 	"slices"
 	"strings"
 	"time"
@@ -303,6 +303,13 @@ func (s *Service) UpdateOrderStatus(ctx context.Context, id, actor, target, reas
 		return ErrInvalidTransition
 	}
 	if current == "pending_payment" && target == "cancelled" {
+		var verifying bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM payments WHERE order_id=$1 AND status='pending')`, id).Scan(&verifying); err != nil {
+			return err
+		}
+		if verifying {
+			return ErrInvalidTransition
+		}
 		_, err = tx.Exec(ctx, `UPDATE inventory i SET reserved=GREATEST(0,i.reserved-r.quantity),updated_at=now() FROM inventory_reservations r JOIN order_items oi ON oi.id=r.order_item_id WHERE oi.order_id=$1 AND r.variant_id=i.variant_id AND r.status='active'`, id)
 		if err != nil {
 			return err

@@ -58,7 +58,7 @@ export function CheckoutClient(){
   },[addressId,province,subtotal]);
 
   async function addAddress(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();setMessage("");const form=new FormData(event.currentTarget);
+    event.preventDefault();setMessage("");const element=event.currentTarget;const form=new FormData(element);
     try{
       const address=await storefront.addAddress({
         title:"نشانی ارسال",
@@ -69,7 +69,7 @@ export function CheckoutClient(){
         address:String(form.get("address")??""),
         postal_code:toLatinDigits(String(form.get("postal")??"")),
       });
-      setAddresses(value=>[address,...value]);setAddressId(address.id);event.currentTarget.reset();setMessage("نشانی ذخیره شد.");
+      setAddresses(value=>[address,...value]);setAddressId(address.id);element.reset();setMessage("نشانی ذخیره شد.");
     }catch(error){setMessage(error instanceof Error?error.message:"ذخیره نشانی انجام نشد")}
   }
 
@@ -106,5 +106,5 @@ export function CheckoutClient(){
     <div className="checkout-step"><header><span>۲</span><div><h2>روش ارسال</h2><p>هزینهٔ نهایی پیش از پرداخت مشخص است.</p></div></header>{methods.length?methods.map(method=><label className="choice-card" key={method.code}><input type="radio" name="shipping" checked={shipping===method.code} onChange={()=>{setShipping(method.code);setPromotion(undefined);setMessage(promotion?"پس از تغییر روش ارسال، کد تخفیف را دوباره بررسی کنید.":"")}}/><span><b>{method.title}</b><small>{method.description}{method.description&&" — "}{method.price_rial?formatPrice(method.price_rial):"رایگان"}</small></span></label>):<p>روش ارسال فعالی تعریف نشده است.</p>}</div>
     <div className="checkout-step promotion-step"><header><span>۳</span><div><h2>کد تخفیف</h2><p>کد را پیش از ثبت سفارش بررسی کنید.</p></div></header><form className="promotion-code-form" onSubmit={applyPromotion}><Tag aria-hidden="true"/><input dir="ltr" autoComplete="off" value={promotionCode} onChange={event=>{setPromotionCode(event.target.value.toUpperCase());setPromotion(undefined)}} placeholder="مثلاً SAVE20" required/><button disabled={promotionBusy||!shipping}>{promotionBusy?"در حال بررسی…":"اعمال کد"}</button></form>{promotion&&<div className="promotion-applied"><Check/><span><b>{promotion.name}</b><small>{formatPrice(promotion.amount_rial)} از مبلغ سفارش کم شد.</small></span></div>}</div>
     <div className="checkout-step"><header><span>۴</span><div><h2>یادداشت سفارش</h2><p>اختیاری؛ برای توضیح کوتاه دربارهٔ تحویل.</p></div></header><textarea className="order-note" maxLength={1000} value={note} onChange={event=>setNote(event.target.value)} placeholder="مثلاً ساعت مناسب برای تحویل"/></div>
-  </section><aside className="order-summary"><h2>مبلغ پرداخت</h2>{balance>0&&<label>استفاده از کیف پول (ریال) · مانده {formatPrice(balance)}<input type="number" min="0" max={Math.min(balance,total)} value={Math.min(wallet,total)} onChange={e=>setWallet(Math.min(balance,total,Math.max(0,Math.floor(Number(e.target.value)))))} /><small>پرداخت از درگاه {formatRial(total-Math.min(wallet,total))}</small></label>}<p><span>کالاها</span><b>{formatPrice(cart.subtotal_rial)}</b></p><p><span>ارسال</span><b>{delivery?formatPrice(delivery):"رایگان"}</b></p>{promotion&&<p className="promotion-discount"><span><BadgePercent/> تخفیف</span><b>− {formatPrice(discount)}</b></p>}<p className="summary-total"><span>جمع</span><b>{formatPrice(total)}</b></p><button className="buy-button" onClick={order} disabled={busy||!addressId||!shipping}>{busy?"در حال ثبت…":"ثبت سفارش و پرداخت"}</button><small className="payment-assurance">مبلغ‌ها به ریال هستند. موجودی کالا تا ۳۰ دقیقه برای پرداخت رزرو می‌شود.</small><p role="status">{message}</p></aside></div>;
+  </section><aside className="order-summary"><h2>مبلغ پرداخت</h2>{balance>0&&<label>استفاده از کیف پول (ریال) · مانده {formatPrice(balance)}<input type="number" min="0" max={Math.min(balance,total)} value={Math.min(wallet,total)} onChange={e=>setWallet(Math.min(balance,total,Math.max(0,Math.floor(Number(e.target.value)))))} /><small>پرداخت از درگاه {formatRial(total-Math.min(wallet,total))}</small></label>}<p><span>کالاها</span><b>{formatPrice(cart.subtotal_rial)}</b></p><p><span>ارسال</span><b>{delivery?formatPrice(delivery):"رایگان"}</b></p>{promotion&&<p className="promotion-discount"><span><BadgePercent/> تخفیف</span><b>− {formatPrice(discount)}</b></p>}<p className="summary-total"><span>جمع</span><b>{formatRial(total)}</b></p><button className="buy-button" onClick={order} disabled={busy||!addressId||!shipping}>{busy?"در حال ثبت…":"ثبت سفارش و پرداخت"}</button><small className="payment-assurance">مبلغ‌ها به ریال هستند. موجودی کالا تا ۳۰ دقیقه برای پرداخت رزرو می‌شود.</small><p role="status">{message}</p></aside></div>;
 }

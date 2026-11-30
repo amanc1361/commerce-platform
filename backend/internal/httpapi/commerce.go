@@ -347,6 +347,9 @@ func (s *Server) paymentCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := "failed"
+	if errors.Is(err, commerce.ErrVerificationPending) {
+		status = "pending"
+	}
 	if err == nil && order.Status == "paid" {
 		status = "success"
 	}
@@ -395,6 +398,8 @@ func handleCommerceError(w http.ResponseWriter, err error) bool {
 		return false
 	}
 	switch {
+	case errors.Is(err, commerce.ErrVerificationPending):
+		problem(w, 409, "verification_pending", "نتیجهٔ پرداخت در حال بررسی است.")
 	case errors.Is(err, payment.ErrUnavailable):
 		problem(w, 503, "payment_unavailable", "درگاه پرداخت فروشگاه در دسترس نیست. لطفاً با پشتیبانی فروشگاه تماس بگیرید.")
 	case errors.Is(err, payment.ErrStartFailed):

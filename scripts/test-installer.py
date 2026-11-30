@@ -171,7 +171,9 @@ class InstallerConfiguration(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertFalse(destination.exists())
             command[command.index("admin.example.com")] = "shop.example.com"
-            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+            same_domain = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(same_domain.returncode, 0, same_domain.stderr)
+            self.assertFalse(destination.exists())
 
     def test_compose_override_preserves_locked_images(self):
         with tempfile.TemporaryDirectory() as temporary:
