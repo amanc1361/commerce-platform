@@ -4,6 +4,8 @@ import {connection} from "next/server";
 import {notFound} from "next/navigation";
 import type {Template,Store,ThemeManifest,Product,Category} from "@commerce/storefront-contract";
 
+import {contentSection} from "./content";
+
 type Revision={epoch:string;catalog:number;content:number};
 export type CommerceConfig={apiURL?:string;siteURL?:string;cacheSeconds?:number};
 export function createCommerceStorefront(config:CommerceConfig={}){
@@ -20,12 +22,21 @@ export function createCommerceStorefront(config:CommerceConfig={}){
   if(response.status===404)notFound();if(!response.ok)throw new Error(`Commerce API returned ${response.status}`);return(await response.json()).data as T;
  });
  const getStore=cache(()=>publicData<Store>("/store-profile"));
- const getTemplate=cache((kind:Template["kind"],resource="")=>publicData<Template>(`/storefront/templates/resolve?${new URLSearchParams({kind,resource})}`));
+ const getTemplate=cache(async(kind:Template["kind"],resource="")=>{
+  const template=await publicData<Template>(`/storefront/templates/resolve?${new URLSearchParams({kind,resource})}`);
+  if(process.env.COMMERCE_CANDIDATE==='1'){
+   const theme=process.env.STOREFRONT_THEME,version=process.env.STOREFRONT_THEME_VERSION;
+   if(!theme||!version)throw new Error('Candidate theme identity is required');
+   return {...template,document:{...template.document,theme,theme_version:version}};
+  }
+  return template;
+ });
+ const getContent=cache(async(kind:Template["kind"],resource="")=>{const template=await getTemplate(kind,resource);return {template,section:(id:string)=>contentSection(template,id)}});
  const getProduct=cache((slug:string)=>publicData<Product>(`/products/${encodeURIComponent(slug)}`));
  const getManifest=cache((id:string,version="1.0.0")=>publicData<ThemeManifest>(`/storefront/themes/${encodeURIComponent(id)}/${encodeURIComponent(version)}`));
  const getProducts=cache((category="",limit=12,query="",offset=0)=>publicData<Product[]>(`/products?${new URLSearchParams({view:"card",category,limit:String(limit),offset:String(offset),q:query})}`));
  const getCategories=cache(()=>publicData<Category[]>("/categories"));
  const getPreview=cache((id:string,token:string)=>uncached<Template>(`/storefront/previews/${encodeURIComponent(id)}?${new URLSearchParams({token})}`));
- return{publicData,uncached,revision,getStore,getTemplate,getProduct,getManifest,getProducts,getCategories,getPreview,origin:()=>new URL(config.siteURL||process.env.PUBLIC_URL||"http://localhost:3021")};
+ return{publicData,uncached,revision,getStore,getTemplate,getContent,getProduct,getManifest,getProducts,getCategories,getPreview,origin:()=>new URL(config.siteURL||process.env.PUBLIC_URL||"http://localhost:3021")};
 }
 export type CommerceStorefront=ReturnType<typeof createCommerceStorefront>;

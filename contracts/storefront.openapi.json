@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Commerce storefront engine",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "servers": [
     {
@@ -958,6 +958,171 @@
             }
           }
         ]
+      }
+    },
+    "/admin/storefront/imports": {
+      "get": {
+        "summary": "List persisted theme import jobs and preview URLs",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Administrator with settings.write required"
+          },
+          "409": {
+            "description": "Immutable version or conflicting state"
+          },
+          "422": {
+            "description": "Invalid package or scope"
+          }
+        }
+      },
+      "post": {
+        "summary": "Upload a prebuilt template descriptor ZIP (3 MiB maximum)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Administrator with settings.write required"
+          },
+          "409": {
+            "description": "Immutable version or conflicting state"
+          },
+          "422": {
+            "description": "Invalid package or scope"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/zip": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/storefront/imports/{id}/{action}": {
+      "post": {
+        "summary": "Queue preparation, activation or rollback. Requires content.write.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful response wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Administrator with settings.write required"
+          },
+          "409": {
+            "description": "Immutable version or conflicting state"
+          },
+          "422": {
+            "description": "Invalid package or scope"
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "prepare",
+                "activate",
+                "rollback"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "scope": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "enum": [
+                            "home",
+                            "category",
+                            "product"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/storefront/imports/status": {
+      "get": {
+        "summary": "Worker availability; no Docker or secret credentials are exposed",
+        "security": [
+          {
+            "accessCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "data.online indicates whether the configured worker has a recent heartbeat"
+          },
+          "403": {
+            "description": "Administrator with settings.write required"
+          }
+        }
       }
     }
   },

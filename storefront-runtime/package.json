@@ -9,14 +9,14 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@commerce/storefront-contract": "0.1.0",
-    "@commerce/theme-reference": "0.1.0",
-    "@commerce/theme-classic": "0.1.0",
+    "@commerce/storefront-contract": "0.2.0",
+    "@commerce/theme-reference": "0.2.0",
+    "@commerce/theme-classic": "0.2.0",
     "next": "^16.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "lucide-react": "^0.468.0",
-    "@commerce/next-storefront": "0.1.0"
+    "@commerce/next-storefront": "0.2.0"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

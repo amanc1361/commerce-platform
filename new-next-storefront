@@ -19,13 +19,14 @@ package=json.loads((target/'package.json').read_text())
 package['name']='client-storefront'
 package['dependencies'].pop('@commerce/theme-classic',None)
 for name in ['storefront-contract','next-storefront','theme-reference']:
-    package['dependencies']['@commerce/'+name]='file:vendor/commerce-'+name+'-0.1.0.tgz'
-package['scripts'].update({'commerce:register':'node scripts/connect-theme.mjs','commerce:activate':'node scripts/connect-theme.mjs --activate'})
+    package['dependencies']['@commerce/'+name]='file:vendor/commerce-'+name+'-'+json.loads((root/({'storefront-contract':'packages/storefront-contract','next-storefront':'packages/next-storefront','theme-reference':'themes/reference'}[name])/'package.json').read_text())['version']+'.tgz'
+package['scripts'].update({'commerce:check':'commerce-theme check','commerce:pack':'commerce-theme pack','commerce:register':'node scripts/connect-theme.mjs','commerce:activate':'node scripts/connect-theme.mjs --activate'})
 (target/'package.json').write_text(json.dumps(package,indent=2)+'\n')
 config=target/'next.config.ts';config.write_text(config.read_text().replace('path.resolve(process.cwd(),"..")','process.cwd()').replace(',"@commerce/theme-classic"',''))
 (target/'lib/themes.ts').write_text('import {reference} from "@commerce/theme-reference";\nimport {studio} from "@/theme";\nimport type {Theme} from "@commerce/storefront-contract";\nexport const installedThemes:Record<string,Theme>={reference,studio};\nexport function installedTheme(id:string){const theme=installedThemes[id];if(!theme)throw new Error(`Theme ${id} is not installed`);return theme}\n')
 layout=target/'app/layout.tsx';layout.write_text(layout.read_text().replace('import "@commerce/theme-classic/theme.css";','import "@/theme/theme.css";'))
 (target/'theme').mkdir()
+(target/'theme/capabilities.json').write_text(json.dumps({'home':'/','product':'/product/[slug]','category':'/category/[slug]','page':'/pages/[slug]','catalog':'/shop','account':'/account','cart':'/cart','checkout':'/checkout'},indent=2)+'\n')
 manifest={'id':'studio','version':'1.1.0','label':'استودیو پوشاک','contract_version':1,'inherits':'commerce:v1','sections':[{'type':'size-guide','label':'راهنمای سایز اختصاصی','kinds':['product'],'fields':[{'key':'title','label':'عنوان راهنما','type':'text','required':True},{'key':'unit','label':'واحد اندازه‌گیری','type':'select','options':['سانتی‌متر','اینچ']},{'key':'notice','label':'نمایش توضیح اندازه‌گیری','type':'checkbox'}],'blocks':True}]}
 manifest['sections'].extend(json.loads((root/'scripts/standalone-product-sections.json').read_text()))
 (target/'theme/manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n')
@@ -41,8 +42,8 @@ with (target/'theme/theme.css').open('a') as css:css.write((root/'scripts/standa
 (target/'scripts').mkdir(exist_ok=True)
 shutil.copy2(root/'scripts/connect-theme.mjs',target/'scripts/connect-theme.mjs')
 route=target/'app/api/commerce/manifest';route.mkdir(parents=True)
-(route/'route.ts').write_text('import manifest from "@/theme/manifest.json";\nimport {studio} from "@/theme";\nexport function GET(){return Response.json({manifest,sections:Object.keys(studio.sections)},{headers:{"Cache-Control":"no-store"}})}\n')
-(target/'.env.example').write_text('INTERNAL_API_URL=http://localhost:8080/api/v1\nPUBLIC_URL=http://localhost:3000\nADMIN_ORIGIN=http://localhost:3020\nSTOREFRONT_THEME=studio\nCOMMERCE_ADMIN_API_URL=http://localhost:8080/api/v1\nSTOREFRONT_VERIFY_URL=http://localhost:3000\n# Set COMMERCE_ADMIN_TOKEN or COMMERCE_ADMIN_USERNAME and COMMERCE_ADMIN_PASSWORD in your shell.\n')
+(route/'route.ts').write_text('import manifest from "@/theme/manifest.json";\nimport {studio} from "@/theme";\nimport capabilities from "@/theme/capabilities.json";\nimport {installedThemes} from "@/lib/themes";\nexport function GET(){return Response.json({manifest,capabilities,sections:Object.keys(studio.sections),themes:Object.keys(installedThemes),versions:Object.fromEntries(Object.keys(installedThemes).map(id=>[id,id===manifest.id?manifest.version:"1.0.0"]))},{headers:{"Cache-Control":"no-store"}})}\n')
+(target/'.env.example').write_text('INTERNAL_API_URL=http://localhost:8088/api/v1\nPUBLIC_URL=http://localhost:3000\nADMIN_ORIGIN=http://localhost:8088\nSTOREFRONT_THEME=studio\nCOMMERCE_ADMIN_API_URL=http://localhost:8088/api/v1\nSTOREFRONT_VERIFY_URL=http://localhost:3000\n# Set COMMERCE_ADMIN_TOKEN or COMMERCE_ADMIN_USERNAME and COMMERCE_ADMIN_PASSWORD in your shell.\n')
 shutil.copy2(root/'scripts/standalone-storefront.Dockerfile',target/'Dockerfile')
 (target/'.dockerignore').write_text('node_modules\n.next\n.git\n.env*\n')
 (target/'.gitignore').write_text('node_modules/\n.next/\n.env*\n!.env.example\n*.tsbuildinfo\n')

@@ -39,7 +39,8 @@ export function createStorefrontAuth(base: string, fetcher: typeof fetch = fetch
     const response = await fetcher(`${base.replace(/\/$/, "")}/auth/${path}`, {
       method: "POST",
       credentials: "include",
-      ...(payload && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
+      headers: { "X-Commerce-Client": "admin", ...(payload ? { "Content-Type": "application/json" } : {}) },
+      ...(payload && { body: JSON.stringify(payload) }),
     });
     if (response.status === 204) return undefined as T;
     const body = await response.json().catch(() => ({}));

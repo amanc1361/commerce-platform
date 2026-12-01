@@ -393,7 +393,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if raw == "" {
-			if cookie, err := r.Cookie("commerce_access"); err == nil {
+			if cookie, err := r.Cookie(sessionCookie(r, "access")); err == nil {
 				raw = cookie.Value
 			}
 		}
@@ -517,7 +517,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, userID, ro
 		return
 	}
 	guestMerged := false
-	if hash := guestHash(r); hash != "" {
+	if hash := guestHash(r); hash != "" && r.Header.Get("X-Commerce-Client") != "admin" {
 		if err = s.commerce.MergeGuestCart(r.Context(), hash, userID); err != nil {
 			problem(w, 500, "cart_merge_failed", "ادغام سبد خرید انجام نشد.")
 			return
@@ -525,11 +525,11 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, userID, ro
 		guestMerged = true
 		s.guestCookie(w, "", -1)
 	}
-	s.setSessionCookies(w, access, refresh)
+	s.setSessionCookies(w, r, access, refresh)
 	write(w, 200, map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": 900, "guest_cart_merged": guestMerged})
 }
 func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
-	cookie, err := r.Cookie("commerce_refresh")
+	cookie, err := r.Cookie(sessionCookie(r, "refresh"))
 	if err != nil {
 		problem(w, 401, "unauthorized", "نشست معتبر نیست.")
 		return
@@ -553,20 +553,28 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 		problem(w, 500, "internal_error", "تمدید نشست انجام نشد.")
 		return
 	}
-	s.setSessionCookies(w, access, refresh)
+	s.setSessionCookies(w, r, access, refresh)
 	write(w, 200, map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": 900})
 }
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	if cookie, err := r.Cookie("commerce_refresh"); err == nil {
+	if cookie, err := r.Cookie(sessionCookie(r, "refresh")); err == nil {
 		_, _ = s.db.Exec(r.Context(), `UPDATE user_sessions SET revoked_at=now() WHERE refresh_token_hash=$1 AND revoked_at IS NULL`, auth.HashToken(cookie.Value))
 	}
-	http.SetCookie(w, &http.Cookie{Name: "commerce_refresh", Value: "", Path: "/api/v1/auth", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: -1})
-	http.SetCookie(w, &http.Cookie{Name: "commerce_access", Value: "", Path: "/", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie(r, "refresh"), Value: "", Path: "/api/v1/auth", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie(r, "access"), Value: "", Path: "/", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	w.WriteHeader(http.StatusNoContent)
 }
-func (s *Server) setSessionCookies(w http.ResponseWriter, access, refresh string) {
-	http.SetCookie(w, &http.Cookie{Name: "commerce_refresh", Value: refresh, Path: "/api/v1/auth", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: 2592000})
-	http.SetCookie(w, &http.Cookie{Name: "commerce_access", Value: access, Path: "/", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: 900})
+
+// Keep the existing cookie names for legacy storefronts and the admin application.
+func sessionCookie(r *http.Request, kind string) string {
+	if r.Header.Get("X-Commerce-Client") == "storefront" {
+		return "commerce_customer_" + kind
+	}
+	return "commerce_" + kind
+}
+func (s *Server) setSessionCookies(w http.ResponseWriter, r *http.Request, access, refresh string) {
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie(r, "refresh"), Value: refresh, Path: "/api/v1/auth", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: 2592000})
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie(r, "access"), Value: access, Path: "/", HttpOnly: true, Secure: !s.development, SameSite: http.SameSiteStrictMode, MaxAge: 900})
 }
 func intParam(r *http.Request, key string, fallback, min, max int) int {
 	value, err := strconv.Atoi(r.URL.Query().Get(key))
@@ -607,7 +615,7 @@ func cors(origin string, next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 		}
 		if r.Method == http.MethodOptions {
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key, X-Commerce-Client")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Max-Age", "600")
 			w.WriteHeader(204)

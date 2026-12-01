@@ -9,6 +9,7 @@ RUN --mount=type=cache,id=commerce-platform-go-build,target=/root/.cache/go-buil
 RUN --mount=type=cache,id=commerce-platform-go-build,target=/root/.cache/go-build CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /importer ./cmd/importer
 RUN --mount=type=cache,id=commerce-platform-go-build,target=/root/.cache/go-build CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /bootstrap-admin ./cmd/bootstrap-admin
 RUN --mount=type=cache,id=commerce-platform-go-build,target=/root/.cache/go-build CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /pilot-seed ./cmd/pilot-seed
+RUN --mount=type=cache,id=commerce-platform-go-build,target=/root/.cache/go-build CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /theme-worker ./cmd/theme-worker
 FROM ${DOCKER_REGISTRY}/library/alpine:3.21
 RUN adduser -D -H app
 RUN mkdir -p /data/media /data/imports && chown -R app:app /data
@@ -17,6 +18,7 @@ COPY --from=build /migrate /app/migrate
 COPY --from=build /importer /app/importer
 COPY --from=build /bootstrap-admin /app/bootstrap-admin
 COPY --from=build /pilot-seed /app/pilot-seed
+COPY --from=build /theme-worker /app/theme-worker
 COPY migrations_v2 /app/migrations_v2
 USER app
 EXPOSE 8080

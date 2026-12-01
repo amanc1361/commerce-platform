@@ -9,7 +9,7 @@ export function proxy(request:NextRequest){
   target.search=request.nextUrl.search;
   response=NextResponse.rewrite(target);
  }else response=NextResponse.next();
- if(request.nextUrl.pathname.startsWith('/preview/')){
+ if(process.env.COMMERCE_CANDIDATE==='1'||request.nextUrl.pathname.startsWith('/preview/')){
   let admin="'none'";try{admin=new URL(process.env.ADMIN_ORIGIN||"http://localhost:3020").origin}catch{}
   response.headers.set('Content-Security-Policy',`frame-ancestors 'self' ${admin}`);
   response.headers.set('Cache-Control','private, no-store');
@@ -17,4 +17,4 @@ export function proxy(request:NextRequest){
  }
  return response;
 }
-export const config={matcher:['/preview/:path*','/api/v1/:path*','/media/:path*']};
+export const config={matcher:['/((?!_next/static|_next/image|favicon.ico).*)']};

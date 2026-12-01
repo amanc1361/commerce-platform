@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Install the host adapter once, using the worker from the store's pinned backend.
+set -Eeuo pipefail
+umask 077
+fail(){ printf '%s\n' "$*" >&2; exit 1; }
+[[ $# -ge 1 ]] || fail 'Usage: sudo deploy/install-theme-worker STORE_DIRECTORY [--trust-repository REGISTRY/OWNER/IMAGE]'
+((EUID==0)) || fail 'Run as root.'
+source_dir=$(cd "$(dirname "$0")" && pwd)
+store=$(cd "$1" && pwd -P); shift
+[[ -s $store/store.env && -s $store/.store/active ]] || fail 'Complete the store installation first.'
+trusted=''
+if (($#)); then [[ $# == 2 && $1 == --trust-repository ]] || fail 'Invalid options.';trusted=$2;fi
+[[ -z $trusted || $trusted =~ ^[a-z0-9][a-z0-9./_-]+(:[0-9]+)?/[a-z0-9./_-]+$ ]] || fail 'Use an exact registry repository without tag or digest.'
+command -v systemctl >/dev/null || fail 'systemd is required; run run-theme-worker.py manually on other hosts.'
+exec 9>"$store/.store/install.lock"; flock 9
+image=$(sed -n 's/^BACKEND_IMAGE=//p' "$store/store.lock.env")
+[[ $image =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]] || fail 'Invalid pinned backend image.'
+identity=$(printf %s "$store" | sha256sum | cut -c1-16)
+unit="commerce-theme-worker-$identity"
+destination="/usr/local/lib/commerce-theme-worker/$identity"
+temporary=$(mktemp -d);container=''
+cleanup(){ [[ -z $container ]] || docker rm "$container" >/dev/null 2>&1 || true;rm -rf -- "$temporary"; }
+trap cleanup EXIT
+container=$(docker create --entrypoint /app/theme-worker "$image")
+docker cp "$container:/app/theme-worker" "$temporary/theme-worker" || fail 'Pinned backend has no theme-worker. Publish and upgrade the new core before enabling imports.'
+install -d -m 0700 "$destination"
+install -m 0755 "$temporary/theme-worker" "$destination/theme-worker"
+install -m 0755 "$source_dir/run-theme-worker.py" "$destination/run-theme-worker.py"
+if [[ -n $trusted ]]; then
+ touch "$store/.store/trusted-theme-images";chmod 0600 "$store/.store/trusted-theme-images"
+ grep -Fxq "repository:$trusted" "$store/.store/trusted-theme-images" || printf 'repository:%s\n' "$trusted" >> "$store/.store/trusted-theme-images"
+fi
+python3 - "$store" "$destination" "$unit" <<'PY'
+import sys
+from pathlib import Path
+store,destination,unit=sys.argv[1:]
+def quote(value):return '"'+value.replace('\\','\\\\').replace('"','\\"').replace('%','%%')+'"'
+body='''[Unit]
+Description=Commerce theme deployment worker
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+UMask=0077
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+'''
+body+='ExecStart=/usr/bin/python3 '+quote(destination+'/run-theme-worker.py')+' '+quote(store)+' '+quote(destination+'/theme-worker')+'\n'
+body+='\n[Install]\nWantedBy=multi-user.target\n'
+Path('/etc/systemd/system/'+unit+'.service').write_text(body)
+PY
+systemctl daemon-reload
+systemctl enable "$unit.service"
+systemctl restart "$unit.service"
+printf 'Installed %s.service. No application image was built or changed.\n' "$unit"

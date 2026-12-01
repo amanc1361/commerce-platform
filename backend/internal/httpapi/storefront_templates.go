@@ -69,6 +69,7 @@ func (s *Server) storefrontIndexPolicy(w http.ResponseWriter, r *http.Request) {
 	write(w, 200, map[string]any{"data": items})
 }
 func (s *Server) storefrontAdminRoutes(r chi.Router) {
+	s.themeImportRoutes(r)
 	read := s.requireAnyPermission("content.read")
 	edit := s.requireAnyPermission("content.write")
 	r.With(read).Get("/storefront/manifest", s.adminThemeManifest)

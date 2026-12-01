@@ -2,6 +2,52 @@
 
 قالب یک برنامه Next.js مستقل است. بک‌اند داده و تنظیمات قابل ویرایش را نگه می‌دارد؛ کامپوننت‌ها و CSS در مخزن قالب می‌مانند. شناسنامه JSON مشخص می‌کند هر بخش چه فیلدهایی دارد. ادمین همان فیلدها را بدون تغییر فرم‌های هسته نمایش می‌دهد.
 
+
+## SDK یکپارچه 0.2.0
+
+این تغییر در سورس آماده شده اما هنوز بیلد، تست یا منتشر نشده است. برای استفاده روی نصب موجود باید backend و admin جدید ارتقا یابند و worker نصب شود؛ ایمیج‌های قبلی دارای ایمپورت نیستند. [بسته‌بندی، نصب worker و ایمپورت](theme-package.md).
+
+منطق ارتباطی آماده در SDK است؛ قالب JSX و CSS اختصاصی خودش را حفظ می‌کند:
+
+```tsx
+import {createBrowserStorefront} from '@commerce/next-storefront/browser';
+const commerce = createBrowserStorefront();
+// در رویدادهای Client Component:
+// await commerce.auth.requestOTP(phone)
+// await commerce.auth.verifyOTP(phone, code)
+// await commerce.cart.addCartItem({product_id, variant_id, quantity: 1})
+// await commerce.storefront.createOrder(orderInput, idempotencyKey)
+```
+
+SDK نشست مشتری را از مدیر جدا نگه می‌دارد. نام کاربری/رمز staff برای ورود مدیریت است؛ ورود عمومی مشتری از مسیر OTP موجود استفاده می‌کند. API مرورگر هم‌مبدأ است و فایل proxy starter باید حفظ شود. فایل‌های قبلی `lib/api`، `shopping-cart` و `storefront-client` اکنون adapter SDK هستند.
+
+## صفحه اختصاصی با محتوای قابل ویرایش
+
+نیازی نیست برای متن و تصویر یک صفحه اختصاصی، JSX آن را با renderer عمومی عوض کنید. فیلدهای محتوایی را به یک section در manifest و سند صفحه وصل کنید؛ پنل موجود همان فیلدها را ویرایش می‌کند. این helper مخزن محتوای جدا یا صفحه خودکار نمی‌سازد.
+
+```tsx
+import {defineContent, readContent} from '@commerce/next-storefront/content';
+import {createCommerceStorefront} from '@commerce/next-storefront/server';
+const commerce = createCommerceStorefront();
+const fields = defineContent({
+  title: {label: 'عنوان', type: 'text'},
+  introduction: {label: 'معرفی', type: 'textarea'},
+});
+export default async function AboutPage() {
+  const content = await commerce.getContent('page', 'about');
+  const values = readContent(content.section('about-copy'), fields);
+  return <main className="existing-about-layout">
+    <h1>{values.title}</h1><p>{values.introduction}</p>
+  </main>;
+}
+```
+
+برای این مثال، قالب منتشرشده `kind=page,key=about` با section دارای `id=about-copy` و فیلدهای `title,introduction` لازم است. `contentDefinition` همان تعریف فیلد را به definition سازگار شناسنامه تبدیل می‌کند؛ خروجی باید در manifest ثبت‌شده قرار گیرد. اگر از مقادیر پویا مانند `{{store.name}}` استفاده می‌کنید، context واقعی را آرگومان سوم `readContent` بدهید. بلوک و visibility باید مطابق تصمیم طراح مصرف شوند؛ برای مخفی‌کردن کل بخش، نبود خروجی `content.section(...)` را نیز در JSX لحاظ کنید.
+
+توابع `productMetadata`، `productJSONLD` و `serializeJSONLD` از مسیر `@commerce/next-storefront/seo` در دسترس‌اند. تنظیم `metadataBase`، سیاست noindex قالب و canonicalهای اختصاصی همچنان وظیفه صفحه Next.js است؛ helper اطلاعات تجاری ساختگی اضافه نمی‌کند.
+
+دستورهای `commerce:check` و `commerce:pack` در starter جدید اضافه شده‌اند. `theme/capabilities.json` و endpoint شناسنامه باید صفحه‌ها، registry و نسخه واقعی قالب‌های نصب‌شده را اعلام کنند. نسخه شناسنامه قالب از نسخه SDK مستقل است.
+
 ## ساخت پروژه آماده اتصال
 
 از مخزن commerce-platform اجرا کنید. مقصد باید پوشه جدید باشد.

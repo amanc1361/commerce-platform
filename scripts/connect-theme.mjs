@@ -13,9 +13,10 @@ if(process.argv.includes('--activate')){
  const verification=await fetch(new URL('/api/commerce/manifest',origin));if(!verification.ok)throw new Error('Independent Next.js application is not ready');
  const installed=await verification.json();if(installed.manifest.id!==manifest.id||installed.manifest.version!==manifest.version||manifest.sections.some(section=>!installed.sections.includes(section.type)))throw new Error('Deployed Next.js components do not match the manifest');
  const templates=await request('/admin/storefront/templates');
- for(const template of templates.filter(t=>t.key==='default')){
+ const selected=templates.filter(t=>t.key==='default');
+ for(const template of selected){for(const section of template.document.sections){if(!installed.sections.includes(section.type))throw new Error(`Unsupported section ${section.type} in ${template.kind}`)}}
+ for(const template of selected){
   const document=structuredClone(template.document);document.theme=manifest.id;document.theme_version=manifest.version;
-  if(manifest.sections.some(s=>s.type==='size-guide')&&template.kind==='product'&&!document.sections.some(s=>s.type==='size-guide'))document.sections.push({id:'size-guide',type:'size-guide',settings:{title:'راهنمای سایز',unit:'سانتی‌متر',notice:'true'},blocks:[{id:'medium',title:'M',text:'دور سینه ۹۶ تا ۱۰۰'},{id:'large',title:'L',text:'دور سینه ۱۰۲ تا ۱۰۶'}]});
   const saved=await request(`/admin/storefront/templates/${template.id}`,'PUT',{revision:template.revision,document});
   await request(`/admin/storefront/templates/${template.id}/publish`,'POST',{revision:saved.revision});
   console.log(`Activated ${template.kind} template`);

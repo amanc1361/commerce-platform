@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type {Product as CommerceProduct,StoreProfile} from "./commerce";
 
 export type Block = { id: string; title: string; text: string };
 export type Section = { id: string; type: string; hidden?: boolean; settings: Record<string,string>; blocks?: Block[] };
@@ -6,8 +7,8 @@ export type Document = { version: 1; theme: string; theme_version?: string; seo:
 export type Template = { id: string; kind: "home"|"product"|"category"|"page"; document: Document; release_id?: string; revision?: number };
 export type SEO={title?:string;description?:string;canonicalUrl?:string;robots?:string;ogImage?:string};
 export type Category={id:string;slug:string;name:string;description?:string;seo?:SEO};
-export type Product = {seo?:SEO; id:string;slug:string;name:string;image?:string;description?:string;shortDescription?:string;brand?:string;price?:{amount:number;currency:string}|null;purchasable?:boolean;specifications?:Array<{code?:string;name:string;value:string}> };
-export type Store = {name:string;logo_url?:string;seo_title?:string;seo_description?:string;phone?:string;address?:string};
+export type Product = Partial<Omit<CommerceProduct,"id"|"slug"|"name"|"price">> & {seo?:SEO; id:string;slug:string;name:string;image?:string;description?:string;shortDescription?:string;brand?:string;price?:{amount:number;currency:string}|null;purchasable?:boolean;specifications?:Array<{code?:string;name:string;value:string}> };
+export type Store = Partial<StoreProfile> & {name:string;logo_url?:string;seo_title?:string;seo_description?:string;phone?:string;address?:string};
 export type Context = {store:Store;product?:Product;category?:{name:string;description?:string};products?:Product[];purchase?:ReactNode;productDescription?:ReactNode};
 export type SectionComponent = (props:{section:Section;context:Context})=>ReactNode;
 export type Theme = {id:string;contractVersion:1;label:string;sections:Record<string,SectionComponent>;Header:(props:{store:Store})=>ReactNode;Footer:(props:{store:Store})=>ReactNode};

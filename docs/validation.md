@@ -37,3 +37,20 @@
 تکرار مجموعه کامل با PostgreSQL ۱۸ و مسیر واقعی psql میزبان نیز موفق بود. خطای نخست CI مربوط به اتصال ابزار تست بود: URI در PGDATABASE به اتصال موردنظر تبدیل نمی‌شد؛ اسکریپت اکنون `psql --dbname URI` را صریح به‌کار می‌برد. سئوی اختصاصی دسته نیز در API عمومی، metadata سمت سرور و فیلتر canonical/noindex در sitemap متصل شد.
 
 نمونه studio نسخه ۱.۱، ویدئو، مقایسه قیمت/مشخصات دو محصول و پیشنهادهای مکمل را هم دارد. دو تست دیگر دسکتاپ/موبایل، رندر بدون JavaScript مقایسه و مکمل، حضور کنترل ویدئو بدون preload و حذف مکمل از HTML تازه پس از تغییر روابط را پاس کردند. پخش فایل ویدئوی واقعی در این تست بررسی نشده است. مهاجرت ۵۰ تغییر روابط محصولات را وارد نسخه کش می‌کند. نمونه نهایی مستقیماً از خروجی standalone و فایل‌های public/static خودش نیز اجرا شد.
+
+
+## SDK 0.2.0 and theme import implementation (2026-12-01)
+
+Implemented the shared customer browser client/models, developer-owned content bindings,
+SEO helpers, source packager, theme import API, persistent queue and host deployment worker.
+Admin changes are scoped to a collapsible importer using existing panel variables.
+Migration 052 adds imports and worker heartbeat; 053 repeats an idempotent data repair
+for stores that used an older overlay's conflicting migration number 051.
+
+Per the owner's restriction, no tests, typechecks, builds, CLI packaging, database migrations,
+worker installation, container changes or live activation were executed for this change.
+Only source review and Go formatting were performed. Prior validation results do not validate
+this implementation. No performance benchmark or rendered UI verification was performed.
+The currently published application images do not contain this feature. A new core image
+release, installation upgrade and host worker setup are required before using the importer.
+See `docs/theme-package.md` for precise installation prerequisites and limitations.
