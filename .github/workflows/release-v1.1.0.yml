@@ -1,10 +1,10 @@
-name: Publish v1.1.0 images without tests
+name: Publish independent-theme release images without tests
 
 # This release explicitly builds and publishes only, as requested by the owner.
 # Other releases continue to use the normal tested release workflow.
 on:
   push:
-    tags: ['v1.1.0']
+    tags: ['v1.1.*']
 
 permissions:
   contents: read
@@ -88,4 +88,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Commerce Platform $GITHUB_REF_NAME" --notes "Independent Next.js theme starter, SDK 0.2.0 and managed theme imports. Build and publication only; no test suite executed."
+          gh release edit v1.1.0 --prerelease --notes "Incomplete initial build; use the subsequent v1.1.1 release." || true
           gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/commerce-next-theme-starter.tar.gz" --clobber
