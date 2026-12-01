@@ -54,3 +54,22 @@ this implementation. No performance benchmark or rendered UI verification was pe
 The currently published application images do not contain this feature. A new core image
 release, installation upgrade and host worker setup are required before using the importer.
 See `docs/theme-package.md` for precise installation prerequisites and limitations.
+
+
+## v1.1.1 publication and actual local upgrade (2026-12-01)
+
+- Release run 46583065216 built/published backend, admin, storefront and the standalone
+  source starter. Anonymous GHCR metadata matched the v1.1.1 source revision.
+- Took a database dump and private deployment snapshot before upgrading the local installation.
+- Applied migrations 052 and 053; upgraded backend/admin; kept the exact existing independent
+  Banizhe storefront image digest. Product/user/order/template counts were unchanged.
+- Installed the new host worker from the pinned backend image; disabled the prior worker.
+- Authenticated API reported worker online and the prior theme still active.
+- Produced a real theme-package.zip from the existing published independent theme with the new CLI.
+- Built and published the separate design starter in run 46584632571. Its development layouts
+  are local while catalog/profile data come from the real API; production keeps published content.
+- One default main validation run was inadvertently triggered by a multi-commit push and had
+  ended before the cancellation workflow arrived. Its result is not used as release validation.
+  Subsequent pushes and tag workflows separated build/publication from application tests.
+- No separate manual, browser, checkout or different-theme activation/rollback exercise was run.
+  The evidence above covers real builds, publication, migration and current installation state.

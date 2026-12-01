@@ -2,14 +2,14 @@
 
 برای طراحی بیرون از هسته و اتصال قالب، از [راهنمای سه‌مرحله‌ای قالب مستقل](docs/connect-a-theme.md) شروع کنید.
 
-تغییر در حال توسعه: SDK `0.2.0` و بسته‌بندی/ایمپورت قالب به سورس اضافه شده‌اند؛ هنوز تست، بیلد، انتشار ایمیج و استقرار نشده‌اند. نسخه‌های منتشرشده قبلی این قابلیت جدید را ندارند. [راهنمای اتصال و ارتقا](docs/theme-package.md).
+نسخهٔ هسته `v1.1.1` شامل SDK `0.2.0` و ایمپورت قالب منتشر شده و نصب محلی به آن ارتقا یافته است. [راهنمای ساده اتصال قالب](docs/connect-a-theme.md) و [راه‌اندازی worker](docs/theme-package.md).
 
-**نسخه تک‌دامنه `v1.0.2` منتشر شد:** تگ سورس و هر سه ایمیج بک‌اند، پنل و فروشگاه به‌صورت عمومی در دسترس‌اند. طبق درخواست مالک فقط بیلد و انتشار انجام شده و تست اجرا نشده است. [جزئیات انتشار و digestها](docs/releases/v1.0.2.md).
+**نسخه فعلی `v1.1.1`:** هر سه ایمیج بک‌اند، پنل و فروشگاه عمومی‌اند و نصب‌کننده، worker ایمپورت را نیز روی میزبان systemd آماده می‌کند. [جزئیات انتشار و وضعیت بررسی‌ها](docs/releases/v1.1.1.md).
 
 برای راه‌اندازی سایت و پنل روی سرور مشتری با یک فرمان، از [نصب‌کننده تعاملی](docs/one-command-install.md) استفاده کنید:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/installer-v1.0.2.2/install -o commerce-install.sh && sudo bash commerce-install.sh
+curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/installer-v1.1.1.1/install -o commerce-install.sh && sudo bash commerce-install.sh
 ```
 
 در ساختار جدید، فروشگاه و پنل روی یک دامنه‌اند: `https://example.com` و `https://example.com/admin`. فقط DNS همان دامنه را به سرور متصل کنید. فرمان نصب، سرویس‌ها، HTTPS، مدیر اولیه و صفحات پیش‌فرض را آماده می‌کند؛ اطلاعات کالا و کلیدهای درگاه/پیامک متعلق به مشتری‌اند.
