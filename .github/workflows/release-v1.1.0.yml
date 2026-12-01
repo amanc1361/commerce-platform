@@ -1,0 +1,91 @@
+name: Publish v1.1.0 images without tests
+
+# This release explicitly builds and publishes only, as requested by the owner.
+# Other releases continue to use the normal tested release workflow.
+on:
+  push:
+    tags: ['v1.1.0']
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - component: backend
+            context: backend
+            dockerfile: backend/Dockerfile
+          - component: admin
+            context: admin
+            dockerfile: admin/Dockerfile
+          - component: storefront
+            context: .
+            dockerfile: storefront-runtime/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image coordinates
+        id: image
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}-$COMPONENT:$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+      - name: Build and publish image
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+          CONTEXT: ${{ matrix.context }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
+        shell: bash
+        run: |
+          set +e
+          docker buildx build --platform linux/amd64 --push --tag "$IMAGE" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$GITHUB_REF_NAME" \
+            --metadata-file "$RUNNER_TEMP/image-metadata.json" -f "$DOCKERFILE" "$CONTEXT" 2>&1 | tee "$RUNNER_TEMP/image-build.log"
+          status=${PIPESTATUS[0]}
+          if [[ $status != 0 ]]; then
+            python3 - <<'PYERROR'
+          import os
+          from pathlib import Path
+          message='\n'.join(Path(os.environ['RUNNER_TEMP']+'/image-build.log').read_text(errors='replace').splitlines()[-90:])[-12000:]
+          print('::error::'+message.replace('%','%25').replace('\r','%0D').replace('\n','%0A'))
+          PYERROR
+            exit "$status"
+          fi
+          python3 - <<'PYDIGEST'
+          import json,os
+          digest=json.load(open(os.environ['RUNNER_TEMP']+'/image-metadata.json'))['containerimage.digest']
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as output:
+              output.write(os.environ['IMAGE']+'@'+digest+'\n')
+          PYDIGEST
+  starter:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Package independent theme project
+        run: |
+          ./new-next-storefront "$RUNNER_TEMP/commerce-theme-starter"
+          cd "$RUNNER_TEMP/commerce-theme-starter"
+          npm install --package-lock-only --ignore-scripts
+          tar --exclude=.git --exclude=node_modules --exclude=.next -czf "$RUNNER_TEMP/commerce-next-theme-starter.tar.gz" .
+      - name: Publish starter download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Commerce Platform $GITHUB_REF_NAME" --notes "Independent Next.js theme starter, SDK 0.2.0 and managed theme imports. Build and publication only; no test suite executed."
+          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/commerce-next-theme-starter.tar.gz" --clobber
