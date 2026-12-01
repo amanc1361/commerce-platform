@@ -7,12 +7,14 @@
 Node.js 24 و npm لازم‌اند. نیازی به نصب سورس بک‌اند یا دسترسی دیتابیس در محیط طراحی نیست:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/theme-starter-v1.1.1.1/create-storefront -o create-storefront
+curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/theme-tools-v1.1.1.2/create-storefront -o create-storefront
 bash create-storefront my-shop
 cd my-shop
 npm ci
 npm run dev
 ```
+
+ابزار دریافت، رجیستری npm پروژه را به منبع رسمی تنظیم می‌کند و ارجاع‌های mirror عمومی داخل lockfile را اصلاح می‌کند؛ تنظیمات سراسری npm شما تغییر نمی‌کنند.
 
 فایل `.env.local` برای نصب محلی `http://localhost:8088/api/v1` آماده است. برنامه قالب در `http://localhost:3000` اجرا می‌شود. در محیط دیگر، فقط `INTERNAL_API_URL`، `PUBLIC_URL` و `ADMIN_ORIGIN` را مطابق نصب مقصد تنظیم کن. توکن مدیر برای دریافت محصولات و طراحی لازم نیست.
 

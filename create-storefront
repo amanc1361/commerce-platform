@@ -13,6 +13,23 @@ curl --fail --silent --show-error --location --connect-timeout 10 --max-time 180
  "https://github.com/amanc1361/commerce-platform/releases/download/$release/commerce-next-theme-starter.tar.gz" -o "$temporary/starter.tar.gz"
 mkdir -- "$target"
 tar -xzf "$temporary/starter.tar.gz" -C "$target"
+# Keep the delivered project independent of the build runner's npm mirror.
+node - "$target" <<'NODE'
+const fs=require('node:fs'),path=require('node:path'),root=process.argv[2];
+const file=path.join(root,'package-lock.json');
+if(fs.existsSync(file)){
+ const lock=JSON.parse(fs.readFileSync(file,'utf8'));
+ for(const [key,item] of Object.entries(lock.packages||{})){
+  const url=item.resolved||'';
+  if(url.startsWith('https://package-mirror.liara.ir/')&&url.includes('/-/')&&key.includes('node_modules/')){
+   const name=key.slice(key.lastIndexOf('node_modules/')+'node_modules/'.length);
+   item.resolved='https://registry.npmjs.org/'+name+'/-/'+url.split('/-/').pop();
+  }
+ }
+ fs.writeFileSync(file,JSON.stringify(lock,null,2)+'\n');
+}
+fs.writeFileSync(path.join(root,'.npmrc'),'registry=https://registry.npmjs.org/\n');
+NODE
 cp "$target/.env.example" "$target/.env.local"
 printf '\nCreated independent theme project: %s\n' "$target"
 printf 'Next: cd %q && npm ci && npm run dev\n' "$target"
