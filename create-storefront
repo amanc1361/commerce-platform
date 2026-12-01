@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Download a self-contained theme project; no checkout of the commerce core is needed.
+set -Eeuo pipefail
+release=v1.1.0
+[[ $# == 1 ]] || { echo 'Usage: bash create-storefront NEW_DIRECTORY' >&2; exit 2; }
+target=$1
+[[ ! -e $target && ! -L $target ]] || { echo 'Destination already exists; choose a new directory.' >&2; exit 1; }
+for executable in curl tar node npm; do command -v "$executable" >/dev/null || { echo "Missing: $executable" >&2; exit 1; };done
+node -e 'if(Number(process.versions.node.split(".")[0])<24)process.exit(1)' || { echo 'Node.js 24 or newer is required.' >&2;exit 1; }
+temporary=$(mktemp -d)
+trap 'rm -rf -- "$temporary"' EXIT
+curl --fail --silent --show-error --location --connect-timeout 10 --max-time 180 --retry 3 \
+ "https://github.com/amanc1361/commerce-platform/releases/download/$release/commerce-next-theme-starter.tar.gz" -o "$temporary/starter.tar.gz"
+mkdir -- "$target"
+tar -xzf "$temporary/starter.tar.gz" -C "$target"
+cp "$target/.env.example" "$target/.env.local"
+printf '\nCreated independent theme project: %s\n' "$target"
+printf 'Next: cd %q && npm ci && npm run dev\n' "$target"
+printf 'Backend connection: .env.local (default http://localhost:8088/api/v1)\n'
+printf 'Design: theme/ and components/. No core repository is required.\n'
