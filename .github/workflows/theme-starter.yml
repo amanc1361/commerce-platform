@@ -1,0 +1,39 @@
+name: Publish independent theme design starter
+on:
+  push:
+    tags: ['theme-starter-v*']
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Produce standalone project
+        run: |
+          ./new-next-storefront "$RUNNER_TEMP/commerce-theme-starter"
+          cd "$RUNNER_TEMP/commerce-theme-starter"
+          npm install --ignore-scripts
+          set +e
+          npm run build 2>&1 | tee "$RUNNER_TEMP/starter-build.log"
+          status=${PIPESTATUS[0]}
+          if [[ $status != 0 ]]; then
+            python3 - <<'PYERROR'
+          import os
+          from pathlib import Path
+          message='\n'.join(Path(os.environ['RUNNER_TEMP']+'/starter-build.log').read_text(errors='replace').splitlines()[-80:])[-12000:]
+          print('::error::'+message.replace('%','%25').replace('\r','%0D').replace('\n','%0A'))
+          PYERROR
+            exit "$status"
+          fi
+      - name: Package source and SDK
+        run: tar --exclude=.git --exclude=node_modules --exclude=.next -czf "$RUNNER_TEMP/commerce-next-theme-starter.tar.gz" -C "$RUNNER_TEMP/commerce-theme-starter" .
+      - name: Publish download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Independent Next.js theme starter" --notes "Standalone design project using SDK 0.2.0. Local design layouts and real backend data; production uses published content. Build only, no test suite."
+          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/commerce-next-theme-starter.tar.gz"

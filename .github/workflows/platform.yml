@@ -10,6 +10,7 @@ on:
       - .github/workflows/release-v1.0.2.yml
       - .github/workflows/release-v1.1.0.yml
       - .github/workflows/cancel-unintended-validation.yml
+      - .github/workflows/theme-starter.yml
 permissions:
   contents: read
 jobs:
