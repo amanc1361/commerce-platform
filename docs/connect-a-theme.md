@@ -7,7 +7,7 @@
 Node.js 24 و npm لازم‌اند. نیازی به نصب سورس بک‌اند یا دسترسی دیتابیس در محیط طراحی نیست:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/v1.1.1/create-storefront -o create-storefront
+curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/theme-starter-v1.1.1.1/create-storefront -o create-storefront
 bash create-storefront my-shop
 cd my-shop
 npm ci
@@ -15,6 +15,8 @@ npm run dev
 ```
 
 فایل `.env.local` برای نصب محلی `http://localhost:8088/api/v1` آماده است. برنامه قالب در `http://localhost:3000` اجرا می‌شود. در محیط دیگر، فقط `INTERNAL_API_URL`، `PUBLIC_URL` و `ADMIN_ORIGIN` را مطابق نصب مقصد تنظیم کن. توکن مدیر برای دریافت محصولات و طراحی لازم نیست.
+
+در حالت توسعه، `theme/pages.json` چیدمان محلی خود قالب را تأمین می‌کند و محصولات و مشخصات فروشگاه از API واقعی می‌آیند؛ لازم نیست قالب فعال فروشگاه را عوض کنید یا رمز مدیر بدهید. این حالت فقط در `next dev` فعال است. در production و پیش‌نمایش استقرار، اسناد منتشرشده بک‌اند استفاده می‌شوند. چیدمان محلی، محصول یا سفارش ساختگی ایجاد نمی‌کند و با فعال‌سازی، خودکار به محتوای پنل تبدیل نمی‌شود؛ برای فیلدهای قابل ویرایش از manifest و قرارداد صفحات استفاده کنید.
 
 طراحی در `theme/`، `components/` و صفحات `app/` انجام می‌شود. فونت، CSS و تصاویر همراه همین پروژه‌اند. SDKهای نسخه‌دار در `vendor/` هستند؛ مخزن را می‌توان به محیط دیگری منتقل کرد.
 

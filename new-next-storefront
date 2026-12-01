@@ -26,6 +26,17 @@ config=target/'next.config.ts';config.write_text(config.read_text().replace('pat
 (target/'lib/themes.ts').write_text('import {reference} from "@commerce/theme-reference";\nimport {studio} from "@/theme";\nimport type {Theme} from "@commerce/storefront-contract";\nexport const installedThemes:Record<string,Theme>={reference,studio};\nexport function installedTheme(id:string){const theme=installedThemes[id];if(!theme)throw new Error(`Theme ${id} is not installed`);return theme}\n')
 layout=target/'app/layout.tsx';layout.write_text(layout.read_text().replace('import "@commerce/theme-classic/theme.css";','import "@/theme/theme.css";'))
 (target/'theme').mkdir()
+shutil.copy2(root/'scripts/standalone-design-data.ts',target/'lib/data.ts')
+def local_document(sections):
+    return {'version':1,'theme':'studio','theme_version':'1.1.0','seo':{'title':'','description':''},'sections':sections}
+local_pages={
+ 'home':local_document([{'id':'intro','type':'hero','settings':{'title':'{{store.name}}','text':'','label':'محصولات','href':'/shop'}},{'id':'products','type':'product-grid','settings':{'title':'محصولات','limit':'8'}}]),
+ 'product':local_document([{'id':'product','type':'product-main','settings':{}},{'id':'specifications','type':'specifications','settings':{'title':'مشخصات'}}]),
+ 'category':local_document([{'id':'products','type':'product-grid','settings':{'title':'{{category.name}}','limit':'12'}}]),
+ 'page':local_document([{'id':'copy','type':'text','settings':{'title':'','text':''}}]),
+}
+(target/'theme/pages.json').write_text(json.dumps(local_pages,ensure_ascii=False,indent=2)+'\n')
+
 (target/'theme/capabilities.json').write_text(json.dumps({'home':'/','product':'/product/[slug]','category':'/category/[slug]','page':'/pages/[slug]','catalog':'/shop','account':'/account','cart':'/cart','checkout':'/checkout'},indent=2)+'\n')
 manifest={'id':'studio','version':'1.1.0','label':'استودیو پوشاک','contract_version':1,'inherits':'commerce:v1','sections':[{'type':'size-guide','label':'راهنمای سایز اختصاصی','kinds':['product'],'fields':[{'key':'title','label':'عنوان راهنما','type':'text','required':True},{'key':'unit','label':'واحد اندازه‌گیری','type':'select','options':['سانتی‌متر','اینچ']},{'key':'notice','label':'نمایش توضیح اندازه‌گیری','type':'checkbox'}],'blocks':True}]}
 manifest['sections'].extend(json.loads((root/'scripts/standalone-product-sections.json').read_text()))
@@ -43,11 +54,11 @@ with (target/'theme/theme.css').open('a') as css:css.write((root/'scripts/standa
 shutil.copy2(root/'scripts/connect-theme.mjs',target/'scripts/connect-theme.mjs')
 route=target/'app/api/commerce/manifest';route.mkdir(parents=True)
 (route/'route.ts').write_text('import manifest from "@/theme/manifest.json";\nimport {studio} from "@/theme";\nimport capabilities from "@/theme/capabilities.json";\nimport {installedThemes} from "@/lib/themes";\nexport function GET(){return Response.json({manifest,capabilities,sections:Object.keys(studio.sections),themes:Object.keys(installedThemes),versions:Object.fromEntries(Object.keys(installedThemes).map(id=>[id,id===manifest.id?manifest.version:"1.0.0"]))},{headers:{"Cache-Control":"no-store"}})}\n')
-(target/'.env.example').write_text('INTERNAL_API_URL=http://localhost:8088/api/v1\nPUBLIC_URL=http://localhost:3000\nADMIN_ORIGIN=http://localhost:8088\nSTOREFRONT_THEME=studio\nCOMMERCE_ADMIN_API_URL=http://localhost:8088/api/v1\nSTOREFRONT_VERIFY_URL=http://localhost:3000\n# Set COMMERCE_ADMIN_TOKEN or COMMERCE_ADMIN_USERNAME and COMMERCE_ADMIN_PASSWORD in your shell.\n')
+(target/'.env.example').write_text('INTERNAL_API_URL=http://localhost:8088/api/v1\nPUBLIC_URL=http://localhost:3000\nADMIN_ORIGIN=http://localhost:8088\nSTOREFRONT_THEME=studio\nCOMMERCE_DESIGN_MODE=1\nCOMMERCE_ADMIN_API_URL=http://localhost:8088/api/v1\nSTOREFRONT_VERIFY_URL=http://localhost:3000\n# Set COMMERCE_ADMIN_TOKEN or COMMERCE_ADMIN_USERNAME and COMMERCE_ADMIN_PASSWORD in your shell.\n')
 shutil.copy2(root/'scripts/standalone-storefront.Dockerfile',target/'Dockerfile')
 (target/'.dockerignore').write_text('node_modules\n.next\n.git\n.env*\n')
 (target/'.gitignore').write_text('node_modules/\n.next/\n.env*\n!.env.example\n*.tsbuildinfo\n')
 shutil.copy2(root/'admin/public/assets/font-license.txt',target/'public/assets/font-license.txt')
-shutil.copy2(root/'docs/external-next-template.md',target/'README.md')
+(target/'README.md').write_text((root/'docs/connect-a-theme.md').read_text().replace('(theme-package.md)','(https://github.com/amanc1361/commerce-platform/blob/main/docs/theme-package.md)'))
 subprocess.run(['git','init','-q','-b','main'],cwd=target,check=True)
 print(f'Created independent Next.js repository at {target}. Run npm ci after generating its lock with npm install, then follow README.md.')
