@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Download a self-contained theme project; no checkout of the commerce core is needed.
 set -Eeuo pipefail
-release=v1.1.0
+release=v1.1.1
 [[ $# == 1 ]] || { echo 'Usage: bash create-storefront NEW_DIRECTORY' >&2; exit 2; }
 target=$1
 [[ ! -e $target && ! -L $target ]] || { echo 'Destination already exists; choose a new directory.' >&2; exit 1; }

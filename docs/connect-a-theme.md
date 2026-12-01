@@ -7,7 +7,7 @@
 Node.js 24 و npm لازم‌اند. نیازی به نصب سورس بک‌اند یا دسترسی دیتابیس در محیط طراحی نیست:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/v1.1.0/create-storefront -o create-storefront
+curl -fsSL https://raw.githubusercontent.com/amanc1361/commerce-platform/v1.1.1/create-storefront -o create-storefront
 bash create-storefront my-shop
 cd my-shop
 npm ci
