@@ -1,7 +1,7 @@
 import {connection} from "next/server";
 import { AdminSEO } from "@/components/admin-seo";
 import { notFound } from "next/navigation";
-import { AdminStorefrontBuilder } from "@/components/admin-storefront-builder";
+import { AdminStorefrontContent } from "@/components/admin-storefront-content";
 import { AdminChangeHistory } from "@/components/admin-change-history";
 import { AdminCustomers } from "@/components/admin-customers";
 import { AdminClient } from "@/components/admin-client";
@@ -14,13 +14,12 @@ import { AdminContent } from "@/components/admin-content";
 import { AdminAccess } from "@/components/admin-access";
 import { AdminImports } from "@/components/admin-imports";
 import { AdminIntegrations } from "@/components/admin-integrations";
-import { AdminPalette } from "@/components/admin-palette";
 import { AdminStoreSettings } from "@/components/admin-store-settings";
 import { adminNavigation, type AdminSection } from "@/lib/admin-navigation";
 
 const sections = {
   seo: AdminSEO,
-  builder: AdminStorefrontBuilder,
+  "theme-content": AdminStorefrontContent,
   history: AdminChangeHistory,
   customers: AdminCustomers,
   orders: AdminOrders,
@@ -33,7 +32,6 @@ const sections = {
   access: AdminAccess,
   imports: AdminImports,
   settings: AdminIntegrations,
-  appearance: AdminPalette,
   store: AdminStoreSettings,
 } satisfies Record<AdminSection, React.ComponentType>;
 
@@ -53,7 +51,7 @@ export default async function AdminSectionPage({ params, searchParams }: {
   await connection();
   const { section } = await params;
   if (!Object.hasOwn(sections, section)) notFound();
-  if (section === "builder") return <AdminStorefrontBuilder storefrontOrigin={process.env.ADMIN_STOREFRONT_URL}/>;
+  if (section === "theme-content") return <AdminStorefrontContent storefrontOrigin={process.env.ADMIN_STOREFRONT_URL}/>;
   if (section === "content" || section === "store") {
     const {area,entry}=await searchParams;
     return section === "content" ? <AdminContent key={`${area??""}:${entry??""}`} initialWorkspace={area} entry={entry}/> : <AdminStoreSettings key={area} initialArea={area}/>;

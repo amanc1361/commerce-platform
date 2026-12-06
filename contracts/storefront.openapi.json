@@ -284,7 +284,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Requires settings.write. Creates a page definition supplied by the external theme."
       }
     },
     "/admin/storefront/templates/{id}": {
@@ -382,7 +383,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Requires settings.write. Technical endpoint for deploying page definitions from the external theme project."
       }
     },
     "/admin/storefront/templates/{id}/publish": {
@@ -1123,6 +1125,75 @@
             "description": "Administrator with settings.write required"
           }
         }
+      }
+    },
+    "/admin/storefront/templates/{id}/content": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "put": {
+        "summary": "Save draft using expected revision",
+        "responses": {
+          "200": {
+            "description": "Successful response; result is wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found or invalid preview"
+          },
+          "409": {
+            "description": "Revision conflict or duplicate key"
+          },
+          "422": {
+            "description": "Invalid document or assignment"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision",
+                  "document"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "document": {
+                    "$ref": "./storefront.schema.json"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "updateStorefrontContent",
+        "description": "Requires content.write. Updates content and SEO only; theme identity, section IDs, types, order, visibility and dynamic data bindings must remain unchanged."
       }
     }
   },

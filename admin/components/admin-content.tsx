@@ -71,7 +71,7 @@ export function AdminContent({initialWorkspace,entry}:{initialWorkspace?:string;
  async function removeRedirect(source:string){if(!confirm(`انتقال «${source}» حذف شود؟`))return;try{await api(`/admin/content/redirects?source=${encodeURIComponent(source)}`,{method:"DELETE"});setMessage("انتقال حذف شد.");await load()}catch(error){setMessage(error instanceof Error?error.message:"حذف انتقال انجام نشد.")}}
  const workspaces:Array<{id:Workspace;title:string;description:string;meta:string;icon:typeof Images}>=[
   {id:"showcase",title:"ویترین صفحه اصلی",description:"تصویر و پیام بزرگ ابتدای سایت",meta:"اسلایدها",icon:Images},
-  {id:"rows",title:"ردیف‌های منتخب",description:"چیدمان دستی محصولات فقط در صفحه اصلی",meta:`${rows.filter(item=>item.is_active).length.toLocaleString("fa-IR")} فعال`,icon:LayoutGrid},
+  {id:"rows",title:"ردیف‌های منتخب",description:"انتخاب محصولات برای مجموعه‌های فروشگاه",meta:`${rows.filter(item=>item.is_active).length.toLocaleString("fa-IR")} فعال`,icon:LayoutGrid},
   {id:"pages",title:"صفحات محتوایی",description:"راهنما، قوانین و مطالب ثابت",meta:`${pages.length.toLocaleString("fa-IR")} صفحه`,icon:FileText},
   {id:"redirects",title:"انتقال نشانی‌ها",description:"هدایت مسیرهای قدیمی به مسیر جدید",meta:`${redirects.length.toLocaleString("fa-IR")} قانون`,icon:Undo2},
  ];

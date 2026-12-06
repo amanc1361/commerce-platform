@@ -45,6 +45,8 @@ paths:
     $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1templates"
   /admin/storefront/templates/{id}:
     $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1templates~1{id}"
+  /admin/storefront/templates/{id}/content:
+    $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1templates~1{id}~1content"
   /admin/storefront/templates/{id}/publish:
     $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1templates~1{id}~1publish"
   /admin/storefront/templates/{id}/preview:
@@ -526,31 +528,7 @@ paths:
                 properties:
                   data: { $ref: '#/components/schemas/NullableStorefrontPalette' }
         '500': { description: سرویس موقتاً در دسترس نیست }
-  /admin/storefront-palette:
-    put:
-      tags: [Admin]
-      operationId: saveStorefrontPalette
-      description: نیازمند دسترسی `settings.write` است.
-      security: [{ accessCookie: [] }, { bearerAuth: [] }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/PaletteUpdate' }
-      responses:
-        '200':
-          description: موفق
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [data]
-                properties:
-                  data: { $ref: '#/components/schemas/StorefrontPalette' }
-        '401': { description: ورود لازم است }
-        '403': { description: دسترسی کافی نیست }
-        '422': { $ref: '#/components/responses/ValidationError' }
-        '500': { description: سرویس موقتاً در دسترس نیست }
+
   /admin/shipping-methods:
     get:
       tags: [Admin]
@@ -1905,11 +1883,6 @@ components:
       oneOf:
         - { $ref: '#/components/schemas/StorefrontPalette' }
         - { type: 'null' }
-    PaletteUpdate:
-      type: object
-      required: [colors]
-      properties:
-        colors: { $ref: '#/components/schemas/StorefrontPalette' }
     ManagedShippingList:
       type: array
       items: { $ref: '#/components/schemas/ManagedShippingMethod' }

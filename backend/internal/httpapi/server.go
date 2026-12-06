@@ -179,7 +179,6 @@ func (s *Server) Router(origin string) http.Handler {
 			r.With(s.requireAnyPermission("settings.read")).Get("/shipping-methods", s.listManagedShipping)
 			r.With(s.requireAnyPermission("settings.write")).Post("/shipping-methods", s.saveManagedShipping)
 			r.With(s.requireAnyPermission("settings.write")).Put("/shipping-methods", s.saveManagedShipping)
-			r.With(s.requireAnyPermission("settings.write")).Put("/storefront-palette", s.saveStorefrontPalette)
 			r.With(s.requireAnyPermission("catalog.read")).Get("/products", s.adminProducts)
 			r.With(s.requireAnyPermission("catalog.write")).Post("/products", s.adminCreateProduct)
 			r.With(s.requireAnyPermission("catalog.read")).Get("/products/{id}", s.adminProduct)

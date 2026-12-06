@@ -79,9 +79,10 @@ func (s *Server) storefrontAdminRoutes(r chi.Router) {
 	r.With(edit).Delete("/storefront/rules/{id}", s.storefrontRules)
 
 	r.With(read).Get("/storefront/templates", s.adminStorefrontTemplates)
-	r.With(edit).Post("/storefront/templates", s.adminStorefrontTemplates)
+	r.With(s.requireAnyPermission("settings.write")).Post("/storefront/templates", s.adminStorefrontTemplates)
 	r.With(read).Get("/storefront/templates/{id}", s.adminStorefrontTemplate)
-	r.With(edit).Put("/storefront/templates/{id}", s.adminStorefrontTemplate)
+	r.With(s.requireAnyPermission("settings.write")).Put("/storefront/templates/{id}", s.adminStorefrontTemplate)
+	r.With(edit).Put("/storefront/templates/{id}/content", s.adminStorefrontTemplate)
 	r.With(edit).Post("/storefront/templates/{id}/publish", s.publishStorefrontTemplate)
 	r.With(read).Post("/storefront/templates/{id}/preview", s.createStorefrontPreview)
 	r.With(read).Get("/storefront/templates/{id}/releases", s.storefrontReleases)
@@ -163,6 +164,10 @@ func (s *Server) adminStorefrontTemplate(w http.ResponseWriter, r *http.Request)
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
 		if decodeJSON(w, r, &in) != nil {
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/content") && !storefront.SameContentStructure(t.Document, in.Document) {
+			problem(w, 422, "structure_locked", "ساختار صفحه و منابع داده در پروژه قالب تعیین می‌شوند؛ فقط محتوا و سئو قابل ویرایش است.")
 			return
 		}
 		if storefront.ValidateDocument(r.Context(), s.db, in.Document, t.Kind) != nil {
@@ -321,12 +326,38 @@ func (s *Server) restoreStorefrontRelease(w http.ResponseWriter, r *http.Request
 		problem(w, 422, "invalid_release", "شناسه نسخه معتبر نیست.")
 		return
 	}
-	t, e := scanTemplate(s.db.QueryRow(r.Context(), `UPDATE storefront_templates t SET draft=p.document,revision=t.revision+1,updated_at=now() FROM storefront_releases p WHERE t.id=$1 AND t.revision=$2 AND p.id=$3 AND p.template_id=t.id RETURNING `+`t.id::text,t.kind,t.key,t.name,t.draft,t.revision,t.published_release_id::text,t.updated_at`, id, in.Revision, in.ReleaseID))
+	tx, e := s.db.Begin(r.Context())
+	if templateError(w, e) {
+		return
+	}
+	defer tx.Rollback(r.Context())
+	current, e := scanTemplate(tx.QueryRow(r.Context(), `SELECT `+templateColumns+` FROM storefront_templates WHERE id=$1 FOR UPDATE`, id))
+	if templateError(w, e) {
+		return
+	}
+	var document storefront.Document
+	var raw json.RawMessage
+	e = tx.QueryRow(r.Context(), `SELECT document FROM storefront_releases WHERE id=$1 AND template_id=$2`, in.ReleaseID, id).Scan(&raw)
+	if templateError(w, e) {
+		return
+	}
+	if json.Unmarshal(raw, &document) != nil || !storefront.SameContentStructure(current.Document, document) {
+		problem(w, 422, "structure_locked", "این نسخه متعلق به ساختار دیگری است؛ بازگشت قالب را از بخش بسته‌های قالب انجام دهید.")
+		return
+	}
+	if storefront.ValidateDocument(r.Context(), tx, document, current.Kind) != nil {
+		problem(w, 422, "invalid_document", "محتوای نسخه قبلی با قالب فعال سازگار نیست.")
+		return
+	}
+	t, e := scanTemplate(tx.QueryRow(r.Context(), `UPDATE storefront_templates SET draft=$1,revision=revision+1,updated_at=now() WHERE id=$2 AND revision=$3 RETURNING `+templateColumns, raw, id, in.Revision))
 	if errors.Is(e, pgx.ErrNoRows) {
 		problem(w, 409, "restore_conflict", "نسخه پیدا نشد یا قالب تغییر کرده است.")
 		return
 	}
 	if templateError(w, e) {
+		return
+	}
+	if templateError(w, tx.Commit(r.Context())) {
 		return
 	}
 	write(w, 200, map[string]any{"data": t})

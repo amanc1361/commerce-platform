@@ -48,11 +48,6 @@ html[data-palette-roles] :is(.hero .exhibit[data-centered="true"],.campaign-cate
 
 html[data-palette-roles] .product-card { background: var(--palette-cream-warm); }
 
-.palette-preview > header {
-  background: var(--palette-navigation, var(--palette-olive-dark));
-  color: var(--palette-navigation-text, var(--palette-cream-light));
-}
-
 /* The saved hex array identifies the preset. Roles beyond the persisted
    fields and translucent treatments are resolved here for the active theme. */
 [data-palette="periwinkle-mist"] {
@@ -70,26 +65,6 @@ html[data-palette-roles] .product-card { background: var(--palette-cream-warm); 
   --theme-card-glass: rgb(from var(--palette-cream-warm) r g b / 0.53);
   --theme-carousel-glass: rgb(from var(--palette-showcase-panel) r g b / 0.31);
   --theme-editorial-image: url('/assets/home-masthead-periwinkle-mist.webp');
-}
-
-.palette-preview[data-palette="periwinkle-mist"] {
-  background: var(--theme-page-gradient);
-  color: var(--theme-heading);
-}
-.palette-preview[data-palette="periwinkle-mist"] > div { background: var(--theme-card-glass); }
-.palette-preview > div { flex-wrap: wrap; }
-.palette-preview .palette-preview-stock {
-  background: var(--palette-stock-background, var(--palette-cream-light));
-  color: var(--palette-stock-text, var(--palette-olive-medium));
-  border-radius: 999px;
-  font-weight: 700;
-}
-.palette-preview .palette-preview-cart {
-  background: var(--palette-cart-background, var(--palette-olive-strong));
-  color: var(--palette-cart-text, var(--palette-cream-light));
-}
-.palette-preview .palette-preview-cart:hover {
-  background: var(--palette-cart-hover, var(--palette-olive-strong));
 }
 
 html[data-palette-accent] main .eyebrow i {

@@ -186,3 +186,29 @@ func contains(items []string, value string) bool {
 	}
 	return false
 }
+
+// SameContentStructure keeps layout and dynamic data bindings owned by the theme.
+// Repeated blocks are content entries (FAQ, features), so their count can change.
+func SameContentStructure(current, next Document) bool {
+	if current.Version != next.Version || current.Theme != next.Theme ||
+		current.ThemeVersion != next.ThemeVersion || len(current.Sections) != len(next.Sections) {
+		return false
+	}
+	for i, section := range current.Sections {
+		other := next.Sections[i]
+		if section.ID != other.ID || section.Type != other.Type || section.Hidden != other.Hidden {
+			return false
+		}
+		for key, value := range section.Settings {
+			if strings.Contains(value, "{{") && other.Settings[key] != value {
+				return false
+			}
+		}
+		for key, value := range other.Settings {
+			if strings.Contains(value, "{{") && section.Settings[key] != value {
+				return false
+			}
+		}
+	}
+	return true
+}

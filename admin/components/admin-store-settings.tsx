@@ -85,7 +85,7 @@ export function AdminStoreSettings({initialArea}:{initialArea?:string} = {}) {
         <button type="button" aria-pressed={section === "images"} onClick={() => setSection("images")}>تصاویر صفحهٔ اصلی</button>
         <button type="button" aria-pressed={section === "shipping"} onClick={() => setSection("shipping")}>روش‌های ارسال</button>
       </div>
-      <nav aria-label="تنظیمات مرتبط"><Link href="/admin/appearance">ظاهر فروشگاه</Link><Link href="/admin/settings">پرداخت و پیامک</Link></nav>
+      <nav aria-label="تنظیمات مرتبط"><Link href="/admin/theme-content">محتوای قالب</Link><Link href="/admin/settings">پرداخت و پیامک</Link></nav>
     </div>
     <p role="status">{status}</p>
     {profile && section === "profile" && <form className="content-admin-card" onSubmit={saveProfile}>

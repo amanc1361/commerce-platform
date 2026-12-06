@@ -276,8 +276,7 @@
   .content-admin-card,
   .content-records,
   .brand-manager,
-  .category-manager,
-  .palette-editor
+  .category-manager
 ) {
   min-width: 0;
   border: 1px solid var(--admin-border);
@@ -379,20 +378,6 @@
 }
 .admin-shell .content-admin-list > button:hover { background: var(--admin-selected); }
 .admin-shell .content-admin-actions { gap: 8px; }
-.admin-shell .palette-editor fieldset { padding: 16px; border-color: var(--admin-border); border-radius: 10px; }
-.admin-shell .palette-presets { grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 10px; }
-.admin-shell .palette-presets button { min-height: 50px; border-radius: 9px; }
-.admin-shell .palette-fields label {
-  display: grid;
-  grid-template-columns: 1fr 44px auto;
-  align-items: center;
-  gap: 10px;
-  padding: 10px;
-  border: 1px solid var(--admin-border);
-  border-radius: 9px;
-}
-.admin-shell .palette-fields input[type="color"] { width: 44px; min-height: 36px; padding: 2px; border-radius: 7px; }
-.admin-shell .palette-preview { border-color: var(--admin-border); border-radius: 10px; box-shadow: none; }
 
 /* Product, category and brand editors */
 .admin-shell :is(.brand-manager,.category-manager) { overflow: hidden; }
@@ -453,8 +438,6 @@
   .admin-shell .promotion-list { grid-template-columns: minmax(0,1fr); }
   .admin-shell :is(.return-admin-detail,.review-admin-detail,.integration-card,.content-admin-card) { padding: 16px; }
   .admin-shell .import-form > button { justify-self: stretch; }
-  .admin-shell .palette-fields label { grid-template-columns: minmax(0,1fr) 40px; }
-  .admin-shell .palette-fields label bdi { grid-column: 1 / -1; }
 }
 
 /* Richer workspace treatment */
@@ -565,7 +548,7 @@
   .promotion-editor,.promotion-list article,.return-filter,.return-admin-list,.return-admin-detail,
   .review-admin-filters,.review-admin-list,.review-admin-detail,.access-search,.access-users,.access-roles,
   .role-create,.import-form,.import-history > article,.integration-security,.integration-card,
-  .content-admin-card,.content-records,.hero-admin,.brand-manager,.category-manager,.palette-editor
+  .content-admin-card,.content-records,.hero-admin,.brand-manager,.category-manager
 ) {
   border-color: color-mix(in srgb, var(--admin-border) 88%, var(--admin-primary-color));
   box-shadow: var(--admin-shadow);
@@ -760,7 +743,6 @@
 .admin-shell :is(.brand-list,.category-list) > button[aria-pressed="true"] {
   box-shadow: inset -3px 0 var(--admin-primary-color);
 }
-.admin-shell .palette-preview { overflow: hidden; box-shadow: var(--admin-shadow); }
 
 .admin-shell .admin-page-content :is(
   .order-status-chip,.inventory-availability,.admin-product-state,
@@ -822,8 +804,7 @@
   .content-records,
   .hero-admin,
   .brand-manager,
-  .category-manager,
-  .palette-editor
+  .category-manager
 ) {
   position: relative;
   overflow: hidden;
@@ -853,8 +834,7 @@
   .content-records,
   .hero-admin,
   .brand-manager,
-  .category-manager,
-  .palette-editor
+  .category-manager
 )::before {
   position: absolute;
   z-index: 2;
@@ -1108,11 +1088,6 @@
 .admin-shell .content-admin-inline { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px 20px; }
 .admin-shell .content-admin-card fieldset,
 .admin-shell fieldset.content-admin-card { border-color: var(--admin-border); }
-.admin-shell .palette-editor { padding: 22px 20px 20px; }
-.admin-shell .palette-editor > p { margin: -8px 0 0; color: var(--admin-secondary); }
-.admin-shell .palette-editor fieldset { background: color-mix(in srgb,var(--admin-bg) 60%,var(--admin-surface)); }
-.admin-shell .palette-presets button { border-width: 1px; box-shadow: none; }
-.admin-shell .palette-presets button[aria-pressed="true"] { outline-color: var(--admin-primary-color); }
 
 /* Brand and category tools within products */
 .admin-shell :is(.admin-brands,.admin-categories) > header {

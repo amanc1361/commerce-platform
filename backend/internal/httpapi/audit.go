@@ -3,10 +3,10 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"time"
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"commerce-platform/backend/internal/auth"
 	"commerce-platform/backend/internal/changehistory"
@@ -79,8 +79,6 @@ func (s *Server) adminSettingsLastChange(w http.ResponseWriter, r *http.Request)
 		routes = []string{"/admin/store-profile", "/admin/shipping-methods"}
 	case "services":
 		routes = []string{"/admin/settings/integrations/{kind}"}
-	case "appearance":
-		routes = []string{"/admin/storefront-palette"}
 	default:
 		problem(w, 404, "not_found", "بخش تنظیمات پیدا نشد.")
 		return

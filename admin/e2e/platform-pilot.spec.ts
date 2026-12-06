@@ -17,8 +17,8 @@ test("real editor saves draft, previews SSR output, publishes and restores",asyn
  const template=(await made.json()).data;
  const publicURL=`${storefront}/pages/${key}`;
  expect((await request.get(publicURL)).status()).toBe(404);
- await page.goto('/admin/builder');
- await page.getByRole('combobox',{name:'قالب صفحه',exact:true}).selectOption(template.id);
+ await page.goto('/admin/theme-content');
+ await page.getByRole('combobox',{name:'صفحه',exact:true}).selectOption(template.id);
  await page.locator('.sf-builder-toolbar').getByRole('button',{name:'پیش‌نمایش',exact:true}).click();
  const preview=page.frameLocator('iframe[title="پیش‌نمایش واقعی فروشگاه"]');
  await expect(preview.getByRole('heading',{name:'راهنمای خرید اولیه',exact:true})).toBeVisible();
@@ -58,8 +58,8 @@ test("real editor saves draft, previews SSR output, publishes and restores",asyn
  expect(privatePreview.headers()['x-robots-tag']).toContain('noindex');
  expect(privatePreview.headers()['content-security-policy']).toContain(new URL(baseURL!).origin);
  expect((await request.get(`${storefront}/preview/${template.id}?token=invalid`)).status()).toBe(404);
- await page.goto('/admin/builder');
- await page.getByRole('combobox',{name:'قالب صفحه',exact:true}).selectOption(template.id);
+ await page.goto('/admin/theme-content');
+ await page.getByRole('combobox',{name:'صفحه',exact:true}).selectOption(template.id);
  const sectionTab=page.getByRole('group',{name:'نمای ویرایشگر'}).getByRole('button',{name:'بخش‌ها',exact:true});
  if(await sectionTab.isVisible())await sectionTab.click();
  await page.locator('.sf-builder-history summary').click();

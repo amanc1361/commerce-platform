@@ -2,7 +2,7 @@ import {useEffect,useState} from "react";
 import {api} from "@/lib/api";
 import {useAdminPermissions} from "./admin-shell";
 
-export function AdminSettingsLastChange({section}:{section:"store"|"services"|"appearance"}) {
+export function AdminSettingsLastChange({section}:{section:"store"|"services"}) {
   const canRead=useAdminPermissions().includes("settings.read");
   const [change,setChange]=useState<{actor:string;changed_at:string}|null>();
   useEffect(()=>{

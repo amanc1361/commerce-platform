@@ -13,20 +13,20 @@ export function useAdminPermissions() { return useContext(PermissionContext); }
 
 const required = {
   seo: ["catalog.read","content.read"],
-  builder: ["content.read"],
+  "theme-content": ["content.read"],
   history: [], dashboard: ["analytics.read"], customers: ["customers.read"], orders: ["orders.read"],
   inventory: ["catalog.read"], products: ["catalog.read"], promotions: ["promotions.read"],
   returns: ["returns.read"], reviews: ["reviews.read"], content: ["content.read"],
   imports: ["imports.read"], access: ["users.read","roles.read"], settings: ["settings.read"],
-  store: ["settings.read"], appearance: ["settings.write"],
+  store: ["settings.read"],
 } satisfies Record<keyof typeof adminNavigation,string[]>;
 
 const icons = {
   seo: FileText,
-  builder: Settings2,
+  "theme-content": Settings2,
   history: History, customers: UsersRound, dashboard: BarChart3, orders: ShoppingCart, products: PackageSearch, inventory: Boxes,
   promotions: Tags, returns: RotateCcw, reviews: MessageSquareText, content: FileText,
-  access: UsersRound, imports: Upload, settings: Settings2, store: Settings2, appearance: Settings2,
+  access: UsersRound, imports: Upload, settings: Settings2, store: Settings2,
 } satisfies Record<keyof typeof adminNavigation, typeof Settings2>;
 
 const navigation = (Object.keys(adminNavigation) as Array<keyof typeof adminNavigation>).map(key => ({
@@ -35,8 +35,8 @@ const navigation = (Object.keys(adminNavigation) as Array<keyof typeof adminNavi
 
 const groups = [
   { label: "عملیات فروش", keys: ["dashboard", "orders", "inventory", "returns","customers"] },
-  { label: "کاتالوگ و محتوا", keys: ["products", "builder", "seo", "promotions", "reviews", "content", "imports"] },
-  { label: "مدیریت و تنظیمات", keys: ["store", "appearance", "settings", "access", "history"] },
+  { label: "کاتالوگ و محتوا", keys: ["products", "theme-content", "seo", "promotions", "reviews", "content", "imports"] },
+  { label: "مدیریت و تنظیمات", keys: ["store", "settings", "access", "history"] },
 ];
 
 export function AdminShell({ children, storeName, storefrontHref, customerDestination }: {

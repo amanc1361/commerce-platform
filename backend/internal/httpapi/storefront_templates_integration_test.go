@@ -37,7 +37,7 @@ func TestStorefrontPublishingIsolationAndPermissions(t *testing.T) {
 	}
 	tokens := auth.NewTokenService(strings.Repeat("a", 32), strings.Repeat("b", 32), time.Hour, time.Hour)
 	suffix := time.Now().UnixNano()
-	actor := func(readOnly bool) string {
+	actor := func(readOnly bool, designer bool) string {
 		id := one(`INSERT INTO users(phone) VALUES($1) RETURNING id::text`, fmt.Sprintf("+987%09d", (time.Now().UnixNano())%1000000000))
 		role := one(`INSERT INTO roles(code,title) VALUES($1,'Storefront test') RETURNING id::text`, fmt.Sprintf("sf-%d", time.Now().UnixNano()))
 		permission := "content.write"
@@ -50,13 +50,18 @@ func TestStorefrontPublishingIsolationAndPermissions(t *testing.T) {
 		if _, e := db.Exec(ctx, `INSERT INTO user_roles(user_id,role_id) VALUES($1,$2)`, id, role); e != nil {
 			t.Fatal(e)
 		}
+		if designer {
+			if _, e := db.Exec(ctx, `INSERT INTO role_permissions(role_id,permission_id) SELECT $1,id FROM permissions WHERE code='settings.write'`, role); e != nil {
+				t.Fatal(e)
+			}
+		}
 		access, _, e := tokens.Pair(id, "customer")
 		if e != nil {
 			t.Fatal(e)
 		}
 		return access
 	}
-	editor, reader := actor(false), actor(true)
+	editor, reader, designer := actor(false, false), actor(true, false), actor(false, true)
 	server := &Server{db: db, tokens: tokens, permissions: auth.NewPermissionService(db), development: true}
 	router := server.Router("https://shop.test")
 	call := func(token, method, path string, body any) *httptest.ResponseRecorder {
@@ -88,12 +93,13 @@ func TestStorefrontPublishingIsolationAndPermissions(t *testing.T) {
 	doc := storefront.Document{Version: 1, Theme: "reference", SEO: storefront.SEO{Title: "Published guide", Description: "Server rendered guide"}, Sections: []storefront.Section{{ID: "intro", Type: "hero", Settings: map[string]string{"title": "First public title", "text": "{{store.name}}"}}}}
 	check(call("", "GET", "/admin/storefront/templates", nil), 401)
 	check(call(reader, "POST", "/admin/storefront/templates", map[string]any{}), 403)
-	created := call(editor, "POST", "/admin/storefront/templates", map[string]any{"kind": "page", "key": key, "name": "Test guide", "document": doc})
+	check(call(editor, "POST", "/admin/storefront/templates", map[string]any{}), 403)
+	created := call(designer, "POST", "/admin/storefront/templates", map[string]any{"kind": "page", "key": key, "name": "Test guide", "document": doc})
 	check(created, 201)
 	tpl := readTemplate(created)
 	resolve := "/storefront/templates/resolve?kind=page&resource=" + key
 	check(call("", "GET", resolve, nil), 404)
-	check(call(editor, "POST", "/admin/storefront/templates", map[string]any{"kind": "page", "key": key, "name": "Duplicate", "document": doc}), 409)
+	check(call(designer, "POST", "/admin/storefront/templates", map[string]any{"kind": "page", "key": key, "name": "Duplicate", "document": doc}), 409)
 	path := "/admin/storefront/templates/" + tpl.ID
 	check(call(reader, "POST", path+"/publish", map[string]any{"revision": tpl.Revision}), 403)
 	signed := call(reader, "POST", path+"/preview", nil)
@@ -112,11 +118,15 @@ func TestStorefrontPublishingIsolationAndPermissions(t *testing.T) {
 	if !strings.Contains(published.Body.String(), "First public title") {
 		t.Fatal("published content missing")
 	}
+	check(call(editor, "PUT", path, map[string]any{"revision": tpl.Revision, "document": doc}), 403)
+	doc.Sections[0].Hidden = true
+	check(call(editor, "PUT", path+"/content", map[string]any{"revision": tpl.Revision, "document": doc}), 422)
+	doc.Sections[0].Hidden = false
 	doc.Sections[0].Settings["title"] = "Unpublished title"
-	saved := call(editor, "PUT", path, map[string]any{"revision": tpl.Revision, "document": doc})
+	saved := call(editor, "PUT", path+"/content", map[string]any{"revision": tpl.Revision, "document": doc})
 	check(saved, 200)
 	next := readTemplate(saved)
-	check(call(editor, "PUT", path, map[string]any{"revision": tpl.Revision, "document": doc}), 409)
+	check(call(editor, "PUT", path+"/content", map[string]any{"revision": tpl.Revision, "document": doc}), 409)
 	check(call(editor, "POST", path+"/publish", map[string]any{"revision": tpl.Revision}), 409)
 	check(call("", "GET", "/storefront/previews/"+tpl.ID+"?token="+preview.Data.Token, nil), 404)
 	published = call("", "GET", resolve, nil)
@@ -157,7 +167,7 @@ func TestStorefrontPublishingIsolationAndPermissions(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			codes <- call(editor, "PUT", path, map[string]any{"revision": next.Revision, "document": next.Document}).Code
+			codes <- call(editor, "PUT", path+"/content", map[string]any{"revision": next.Revision, "document": next.Document}).Code
 		}()
 	}
 	wg.Wait()
@@ -178,7 +188,7 @@ func TestStorefrontPublishingIsolationAndPermissions(t *testing.T) {
 	check(call(reader, "GET", "/admin/storefront/assignments", nil), 200)
 	latest := readTemplate(call(editor, "GET", path, nil))
 	latest.Document.SEO.Noindex = true
-	updated := call(editor, "PUT", path, map[string]any{"revision": latest.Revision, "document": latest.Document})
+	updated := call(editor, "PUT", path+"/content", map[string]any{"revision": latest.Revision, "document": latest.Document})
 	check(updated, 200)
 	latest = readTemplate(updated)
 	check(call(editor, "POST", path+"/publish", map[string]any{"revision": latest.Revision}), 200)
@@ -190,5 +200,5 @@ func TestStorefrontPublishingIsolationAndPermissions(t *testing.T) {
 	check(call("", "GET", "/storefront/index-policy", nil), 200)
 	bad := doc
 	bad.Theme = "unknown-code"
-	check(call(editor, "PUT", path, map[string]any{"revision": next.Revision + 1, "document": bad}), 422)
+	check(call(editor, "PUT", path+"/content", map[string]any{"revision": next.Revision + 1, "document": bad}), 422)
 }

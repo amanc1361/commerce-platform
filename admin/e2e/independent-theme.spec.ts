@@ -6,7 +6,7 @@ test('external theme fields, SSR publication, cache and SEO bulk flow',async({pa
  await page.goto('/admin-login');await page.getByLabel('نام کاربری',{exact:true}).fill('pilot-admin');await page.getByLabel('رمز عبور',{exact:true}).fill(process.env.PILOT_ADMIN_PASSWORD!);await page.getByRole('button',{name:'ورود به پنل',exact:true}).click();await expect(page).toHaveURL(/\/admin$/);
  const products=(await(await page.request.get(`${baseURL}/api/v1/products?view=card&limit=1`)).json()).data;const product=products[0];expect(product.slug).toBeTruthy();
  const templates=(await(await page.request.get(`${baseURL}/api/v1/admin/storefront/templates`)).json()).data;const template=templates.find((t:{kind:string;key:string})=>t.kind==='product'&&t.key==='default');expect(template.document.theme).toBe('studio');
- await page.goto('/admin/builder');await page.getByRole('combobox',{name:'قالب صفحه',exact:true}).selectOption(template.id);
+ await page.goto('/admin/theme-content');await page.getByRole('combobox',{name:'صفحه',exact:true}).selectOption(template.id);
  const sections=page.getByRole('group',{name:'نمای ویرایشگر'}).getByRole('button',{name:'بخش‌ها',exact:true});if(await sections.isVisible())await sections.click();
  await page.locator('.sf-builder-section-row').filter({hasText:/راهنمای سایز|راهنمای مستقل/}).getByRole('button').first().click();
  const title=`راهنمای مستقل ${info.project.name} ${Date.now()}`;await page.getByLabel('عنوان راهنما',{exact:true}).fill(title);await page.getByLabel('واحد اندازه‌گیری',{exact:true}).selectOption('اینچ');await page.getByLabel('نمایش توضیح اندازه‌گیری',{exact:true}).uncheck();
