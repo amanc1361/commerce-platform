@@ -1,0 +1,165 @@
+package storefront
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+// PageDefinition is supplied by the theme, never designed in the admin panel.
+type PageDefinition struct {
+	Kind       string            `json:"kind"`
+	Key        string            `json:"key"`
+	Name       string            `json:"name"`
+	Document   Document          `json:"document"`
+	SectionMap map[string]string `json:"section_map,omitempty"`
+	FieldMap   []FieldMapping    `json:"field_map,omitempty"`
+}
+type FieldMapping struct {
+	FromSection string `json:"from_section"`
+	FromField   string `json:"from_field"`
+	ToSection   string `json:"to_section"`
+	ToField     string `json:"to_field"`
+}
+
+func ValidatePages(pages []PageDefinition, m Manifest) error {
+	if len(pages) > 30 {
+		return fmt.Errorf("حداکثر ۳۰ صفحه در بسته مجاز است")
+	}
+	seen := map[string]bool{}
+	for _, p := range pages {
+		key := p.Kind + "/" + p.Key
+		if !ValidKind(p.Kind) || !ValidKey(p.Key) || (p.Kind != "page" && p.Key != "default") || p.Name == "" || len([]rune(p.Name)) > 120 || seen[key] || p.Document.Theme != m.ID || p.Document.ThemeVersion != m.Version {
+			return fmt.Errorf("تعریف صفحه یا نسخه قالب معتبر نیست: %s", key)
+		}
+		seen[key] = true
+		raw, _ := json.Marshal(p.Document)
+		if len(raw) > 256<<10 {
+			return fmt.Errorf("حجم صفحه بیش از حد مجاز است")
+		}
+		if err := p.Document.ValidateWith(p.Kind, m.Definitions()); err != nil {
+			return fmt.Errorf("صفحه %s معتبر نیست: %w", key, err)
+		}
+		targets := map[string]Section{}
+		for _, s := range p.Document.Sections {
+			targets[s.ID] = s
+		}
+		used := map[string]bool{}
+		for from, to := range p.SectionMap {
+			if !ValidKey(from) || targets[to].ID == "" || used[to] {
+				return fmt.Errorf("نگاشت بخش معتبر نیست")
+			}
+			used[to] = true
+		}
+		defs := map[string]Definition{}
+		for _, d := range m.Definitions() {
+			defs[d.Type] = d
+		}
+		fields := map[string]bool{}
+		sources := map[string]bool{}
+		for _, f := range p.FieldMap {
+			source := f.FromSection + "/" + f.FromField
+			target := f.ToSection + "/" + f.ToField
+			allowed := false
+			for _, field := range defs[targets[f.ToSection].Type].Fields {
+				if field.Key == f.ToField {
+					allowed = true
+				}
+			}
+			if !ValidKey(f.FromSection) || !ValidKey(f.FromField) || !allowed || fields[target] || sources[source] {
+				return fmt.Errorf("نگاشت فیلد معتبر نیست")
+			}
+			fields[target] = true
+			sources[source] = true
+		}
+	}
+	return nil
+}
+
+// MigratePage preserves merchant values, SEO and repeated content. Any value
+// without a destination stops activation; it is never silently discarded.
+func MigratePage(old Document, p PageDefinition, m Manifest) (Document, error) {
+	raw, _ := json.Marshal(p.Document)
+	var next Document
+	if err := json.Unmarshal(raw, &next); err != nil {
+		return next, err
+	}
+	next.SEO = old.SEO
+	defs := map[string]Definition{}
+	for _, d := range m.Definitions() {
+		defs[d.Type] = d
+	}
+	targets := map[string]*Section{}
+	for i := range next.Sections {
+		targets[next.Sections[i].ID] = &next.Sections[i]
+	}
+	assigned := map[string]string{}
+	for _, s := range old.Sections {
+		targetID := s.ID
+		if mapped, ok := p.SectionMap[s.ID]; ok {
+			targetID = mapped
+		}
+		target := targets[targetID]
+		// Implicit matching requires a stable section type; explicit mappings can
+		// intentionally move content to a redesigned component.
+		if target != nil && target.Type != s.Type && p.SectionMap[s.ID] == "" {
+			target = nil
+		}
+		for key, value := range s.Settings {
+			dest, destKey := target, key
+			for _, mapping := range p.FieldMap {
+				if mapping.FromSection == s.ID && mapping.FromField == key {
+					dest = targets[mapping.ToSection]
+					destKey = mapping.ToField
+				}
+			}
+			if dest == nil {
+				if value != "" {
+					return next, fmt.Errorf("محتوای %s.%s مقصد ندارد؛ نگاشت قالب را تکمیل کنید", s.ID, key)
+				}
+				continue
+			}
+			allowed := false
+			for _, field := range defs[dest.Type].Fields {
+				if field.Key == destKey {
+					allowed = true
+				}
+			}
+			if !allowed {
+				if value != "" {
+					return next, fmt.Errorf("فیلد %s.%s در قالب جدید مقصد ندارد", s.ID, key)
+				}
+				continue
+			}
+			destination := dest.ID + "/" + destKey
+			source := s.ID + "/" + key
+			if previous := assigned[destination]; previous != "" && previous != source {
+				return next, fmt.Errorf("دو فیلد به یک مقصد نگاشت شده‌اند: %s", destination)
+			}
+			assigned[destination] = source
+			dest.Settings[destKey] = value
+		}
+		if len(s.Blocks) > 0 || (target != nil && target.Type == s.Type && defs[target.Type].Blocks) {
+			if target == nil || !defs[target.Type].Blocks {
+				return next, fmt.Errorf("محتوای تکراری بخش %s مقصد ندارد", s.ID)
+			}
+			destination := target.ID + "/blocks"
+			if assigned[destination] != "" {
+				return next, fmt.Errorf("نگاشت محتوای تکراری تداخل دارد")
+			}
+			assigned[destination] = s.ID
+			target.Blocks = append([]Block{}, s.Blocks...)
+		}
+	}
+	if err := next.ValidateWith(p.Kind, m.Definitions()); err != nil {
+		return next, fmt.Errorf("محتوای فعلی با فیلدهای قالب جدید سازگار نیست: %w", err)
+	}
+	return next, nil
+}
+func FindPage(pages []PageDefinition, kind, key string) *PageDefinition {
+	for i := range pages {
+		if pages[i].Kind == kind && pages[i].Key == key {
+			return &pages[i]
+		}
+	}
+	return nil
+}

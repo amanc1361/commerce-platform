@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"commerce-platform/backend/internal/storefront"
@@ -15,16 +16,17 @@ import (
 )
 
 type themePackage struct {
-	Format       int               `json:"format_version"`
-	ID           string            `json:"id"`
-	Label        string            `json:"label"`
-	Version      string            `json:"version"`
-	Contract     int               `json:"contract_version"`
-	Image        string            `json:"image"`
-	Digest       string            `json:"digest"`
-	Platform     string            `json:"platform"`
-	ManifestPath string            `json:"manifest_path"`
-	Capabilities map[string]string `json:"capabilities,omitempty"`
+	Pages        []storefront.PageDefinition `json:"page_definitions,omitempty"`
+	Format       int                         `json:"format_version"`
+	ID           string                      `json:"id"`
+	Label        string                      `json:"label"`
+	Version      string                      `json:"version"`
+	Contract     int                         `json:"contract_version"`
+	Image        string                      `json:"image"`
+	Digest       string                      `json:"digest"`
+	Platform     string                      `json:"platform"`
+	ManifestPath string                      `json:"manifest_path"`
+	Capabilities map[string]string           `json:"capabilities,omitempty"`
 }
 
 var imageRef = regexp.MustCompile(`^[a-z0-9]+(?:[.-][a-z0-9]+)+(?::[0-9]{1,5})?/(?:[a-z0-9]+(?:[._-][a-z0-9]+)*/)*[a-z0-9]+(?:[._-][a-z0-9]+)*:[0-9]+\.[0-9]+\.[0-9]+$`)
@@ -44,10 +46,11 @@ func strictDecode(raw []byte, v any) error {
 func parseThemeArchive(raw []byte) (p themePackage, m storefront.Manifest, err error) {
 	invalid := errors.New("invalid theme archive")
 	z, e := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
-	if e != nil || len(z.File) != 4 {
+	if e != nil || (len(z.File) != 4 && len(z.File) != 5) {
 		return p, m, invalid
 	}
-	limits := map[string]uint64{"commerce-theme.json": 4096, "manifest.json": 128 << 10, "preview.webp": 2 << 20, "README.md": 64 << 10}
+	var pages []storefront.PageDefinition
+	limits := map[string]uint64{"page-definitions.json": 1 << 20, "commerce-theme.json": 4096, "manifest.json": 128 << 10, "preview.webp": 2 << 20, "README.md": 64 << 10}
 	for _, f := range z.File {
 		n, ok := limits[f.Name]
 		if !ok || !f.Mode().IsRegular() || f.UncompressedSize64 > n {
@@ -68,6 +71,8 @@ func parseThemeArchive(raw []byte) (p themePackage, m storefront.Manifest, err e
 			err = strictDecode(b, &p)
 		case "manifest.json":
 			err = strictDecode(b, &m)
+		case "page-definitions.json":
+			err = strictDecode(b, &pages)
 		case "preview.webp":
 			if len(b) < 12 || string(b[:4]) != "RIFF" || string(b[8:12]) != "WEBP" {
 				return p, m, invalid
@@ -76,6 +81,22 @@ func parseThemeArchive(raw []byte) (p themePackage, m storefront.Manifest, err e
 		if err != nil {
 			return p, m, invalid
 		}
+	}
+	if _, missing := limits["commerce-theme.json"]; missing {
+		return p, m, invalid
+	}
+	if _, missing := limits["manifest.json"]; missing {
+		return p, m, invalid
+	}
+	if _, missing := limits["preview.webp"]; missing {
+		return p, m, invalid
+	}
+	if _, missing := limits["README.md"]; missing {
+		return p, m, invalid
+	}
+	p.Pages = pages
+	if storefront.ValidatePages(pages, m) != nil {
+		return p, m, invalid
 	}
 	for _, section := range m.Sections {
 		if section.Fields == nil {
@@ -97,6 +118,7 @@ func parseThemeArchive(raw []byte) (p themePackage, m storefront.Manifest, err e
 }
 func (s *Server) themeImportRoutes(r chi.Router) {
 	admin := r.With(s.requireAccessAdministrator, s.requireAnyPermission("settings.write"))
+	admin.Get("/storefront/imports/{id}/plan", s.themeImportPlan)
 	admin.Get("/storefront/imports/status", s.themeImportStatus)
 	admin.Get("/storefront/imports", s.themeImports)
 	admin.Post("/storefront/imports", s.themeImports)
@@ -133,7 +155,7 @@ func (s *Server) themeImports(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) themeImportAction(w http.ResponseWriter, r *http.Request) {
 	id, action := chi.URLParam(r, "id"), chi.URLParam(r, "action")
-	states := map[string][]string{"prepare": {"uploaded", "failed"}, "activate": {"ready"}, "rollback": {"active"}}
+	states := map[string][]string{"prepare": {"uploaded", "failed", "ready"}, "activate": {"ready"}, "rollback": {"active"}}
 	allowed, ok := states[action]
 	if !ok || !editorialUUID.MatchString(id) {
 		problem(w, 404, "action", "عملیات پیدا نشد.")
@@ -157,8 +179,22 @@ func (s *Server) themeImportAction(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			seen[k] = true
-			if k != "home" && k != "category" && k != "product" && !editorialUUID.MatchString(k) {
+			if k != "home" && k != "category" && k != "product" && !editorialUUID.MatchString(k) && !(strings.HasPrefix(k, "page:") && storefront.ValidKey(strings.TrimPrefix(k, "page:"))) {
 				problem(w, 422, "scope", "دامنه نامعتبر است.")
+				return
+			}
+		}
+	}
+	if action != "rollback" {
+		var pkg themePackage
+		if templateError(w, s.db.QueryRow(r.Context(), "SELECT package FROM storefront_theme_imports WHERE id=$1", id).Scan(&pkg)) {
+			return
+		}
+		if len(pkg.Pages) > 0 {
+			var version string
+			err := s.db.QueryRow(r.Context(), "SELECT version FROM storefront_theme_worker WHERE singleton AND heartbeat_at>now()-interval '45 seconds'").Scan(&version)
+			if err != nil || !supportsPageDefinitions(version) {
+				problem(w, 409, "worker_upgrade", "برای انتقال صفحات، سرویس استقرار باید به نسخه ۰.۳ یا جدیدتر ارتقا یابد و در دسترس باشد.")
 				return
 			}
 		}
@@ -181,4 +217,20 @@ func (s *Server) themeImportStatus(w http.ResponseWriter, r *http.Request) {
 	if !templateError(w, err) {
 		write(w, 200, map[string]any{"data": map[string]any{"online": online}})
 	}
+}
+
+func supportsPageDefinitions(version string) bool {
+	parts := strings.Split(version, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	major, e := strconv.Atoi(parts[0])
+	if e != nil {
+		return false
+	}
+	minor, e := strconv.Atoi(parts[1])
+	if e != nil {
+		return false
+	}
+	return major > 0 || (major == 0 && minor >= 3)
 }

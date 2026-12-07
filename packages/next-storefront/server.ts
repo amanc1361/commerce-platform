@@ -1,4 +1,5 @@
 import "server-only";
+import {readFile} from "node:fs/promises";
 import {cache} from "react";
 import {connection} from "next/server";
 import {notFound} from "next/navigation";
@@ -23,6 +24,11 @@ export function createCommerceStorefront(config:CommerceConfig={}){
  });
  const getStore=cache(()=>publicData<Store>("/store-profile"));
  const getTemplate=cache(async(kind:Template["kind"],resource="")=>{
+  if(process.env.COMMERCE_CANDIDATE==='1'&&process.env.COMMERCE_CANDIDATE_PAGE_FILE){
+   const pages=JSON.parse(await readFile(process.env.COMMERCE_CANDIDATE_PAGE_FILE,'utf8')) as Array<{kind:string;key:string;document:Template['document']}>;
+   const page=pages.find(p=>p.kind===kind&&p.key===(kind==='page'?resource:'default'));
+   if(page)return {id:`candidate-${kind}-${page.key}`,kind,document:page.document} satisfies Template;
+  }
   const template=await publicData<Template>(`/storefront/templates/resolve?${new URLSearchParams({kind,resource})}`);
   if(process.env.COMMERCE_CANDIDATE==='1'){
    const theme=process.env.STOREFRONT_THEME,version=process.env.STOREFRONT_THEME_VERSION;

@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Build a standalone designer handoff with lockfile, SDK, guides and verified source."""
+import argparse
+import html
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+from urllib.parse import urlsplit
+
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('output',help='Destination ZIP, for example delivery/commerce-designer-kit.zip')
+parser.add_argument('--api',default='http://localhost:8088/api/v1',help='Public sandbox API URL (no credentials)')
+args=parser.parse_args()
+root=Path(__file__).resolve().parent
+output=Path(args.output).resolve()
+if output.exists():raise SystemExit('Destination exists; choose a new output path.')
+url=urlsplit(args.api)
+if url.scheme not in ('http','https') or not url.hostname or url.username or url.password or url.query or url.fragment or not url.path.rstrip('/').endswith('/api/v1'):
+    raise SystemExit('Provide a public sandbox API ending in /api/v1, without credentials.')
+env=os.environ.copy()
+env['NEXT_TELEMETRY_DISABLED']='1'
+env['npm_config_registry']='https://registry.npmjs.org/'
+with tempfile.TemporaryDirectory(prefix='commerce-designer-kit-') as temporary:
+    target=Path(temporary)/'designer-kit'
+    subprocess.run([str(root/'new-next-storefront'),str(target)],cwd=root,env=env,check=True)
+    config=target/'.env.example'
+    config.write_text(config.read_text().replace('http://localhost:8088/api/v1',args.api.rstrip('/')).replace('ADMIN_ORIGIN=http://localhost:8088','ADMIN_ORIGIN='+url.scheme+'://'+url.netloc))
+    guide=target/'START-HERE.html'
+    guide.write_text(guide.read_text().replace('value="http://localhost:8088/api/v1"','value="'+html.escape(args.api.rstrip('/'),quote=True)+'"'))
+
+    subprocess.run(['npm','install','--ignore-scripts'],cwd=target,env=env,check=True)
+    subprocess.run(['npm','run','commerce:deliver'],cwd=target,env=env,check=True)
+    source=target/'dist/studio-1.1.0-source.zip'
+    if not source.is_file():raise SystemExit('Verified source archive was not produced.')
+    output.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(source,output)
+print('Designer kit ready: '+str(output))
+print('Designer: unzip, npm run commerce:setup, npm run dev. Start with START-HERE.fa.md.')

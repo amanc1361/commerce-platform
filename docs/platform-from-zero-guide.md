@@ -307,7 +307,7 @@ acme-theme/
     theme.css
   public/                  # local images and fonts
   vendor/                  # packaged SDK dependencies
-  scripts/connect-theme.mjs
+  scripts/check-connection.mjs
   Dockerfile
   package.json
   package-lock.json
@@ -323,7 +323,6 @@ INTERNAL_API_URL=http://localhost:3020/api/v1
 PUBLIC_URL=http://localhost:3024
 ADMIN_ORIGIN=http://localhost:3020
 STOREFRONT_THEME=studio
-COMMERCE_ADMIN_API_URL=http://localhost:3020/api/v1
 STOREFRONT_VERIFY_URL=http://localhost:3021
 ```
 
@@ -502,25 +501,14 @@ pc ps
 curl -fsS http://localhost:3021/api/commerce/manifest
 ```
 
-**محل اجرای ثبت شناسنامه: پوشه `acme-theme`.** اطلاعات ورود را در shell همان ترمینال تنظیم کنید. رمز را از فایل خصوصی پایلوت بخوانید و در prompt وارد کنید؛ مقدار واقعی را داخل سورس ننویسید.
+**بررسی اتصال:** در مخزن مستقل قالب و با API عمومی فروشگاه اجرا کنید:
 
 ```bash
-export COMMERCE_ADMIN_API_URL=http://localhost:3020/api/v1
-export COMMERCE_ADMIN_USERNAME=pilot-admin
-read -rsp 'Pilot admin password: ' COMMERCE_ADMIN_PASSWORD
-printf '\n'
-export COMMERCE_ADMIN_PASSWORD
-export STOREFRONT_VERIFY_URL=http://localhost:3021
-
-npm run commerce:register
-npm run commerce:activate
-
-unset COMMERCE_ADMIN_PASSWORD
+npm run commerce:check
+npm run commerce:connect
 ```
 
-`register` شناسنامه را ثبت می‌کند. `activate` دوباره ثبت را به شکل تکرارپذیر انجام می‌دهد، وجود کامپوننت‌های شناسنامه را در برنامه در حال اجرا بررسی می‌کند و قالب‌های پیش‌فرض را با کنترل revision ذخیره و منتشر می‌کند. این دستور محتوای عمومی پیش‌فرض را تغییر می‌دهد؛ روی پایلوت یا در زمان انتقال برنامه‌ریزی‌شده اجرا شود.
-
-حالا `http://localhost:3021` و یک صفحه محصول را باز کنید و در پنل `3020` به «محتوای قالب» بروید. پیش‌نمایش باید همان قالب مستقل را نشان دهد. پیش از فعال‌سازی، ناسازگاری قالب قبلی classic با registry جدید ممکن است روی خانه خطا بدهد؛ مرحله بررسی معرفی قالب و فعال‌سازی برای رفع همین تغییر نسخه است.
+برای انتشار، بسته را با `commerce:pack` بسازید و در بخش «محتوای قالب» پنل وارد کنید. پس از آماده‌سازی و پیش‌نمایش، صفحات موردنظر را فعال کنید. ثبت و فعال‌سازی مستقیم از اسکریپت قالب حذف شده است تا مسیر استقرار و بازگشت یکسان باشد.
 
 از اینجا به بعد برای بازسازی همین storefront از دستور `pc` با override استفاده کنید. اجرای `./pilot up` به‌تنهایی فایل override را نمی‌خواند و می‌تواند موتور مرجع را دوباره جایگزین کند. برای تغییر CSS در حالت توسعه، سرور `3024` را هم می‌توانید جدا نگه دارید؛ نسخه Docker `3021` فقط پس از build دوباره کد جدید را می‌گیرد.
 
@@ -528,7 +516,7 @@ unset COMMERCE_ADMIN_PASSWORD
 
 در `/admin/theme-content` ابتدا قالب صفحه را انتخاب کنید. روی بخش در پیش‌نمایش یا در فهرست بخش‌ها کلیک کنید، متن یا تصویر را تغییر دهید و «ذخیره پیش‌نویس» را بزنید. ذخیره پیش‌نویس، نسخه عمومی را تغییر نمی‌دهد. پس از بررسی دسکتاپ و موبایل، انتشار را تأیید کنید.
 
-برای تصویر، بارگذاری یا کتابخانه رسانه را استفاده کنید. برای متن‌های وابسته به داده مانند نام محصول یا دسته، منابع پویای پشتیبانی‌شده را انتخاب کنید. تصویر محصول و توضیح از context همان محصول می‌آیند و لازم نیست برای هر کالا متن ثابت قالب را جداگانه کپی کنید.
+برای تصویر، بارگذاری یا کتابخانه رسانه را استفاده کنید. اتصال متن‌های وابسته به داده مانند نام محصول یا دسته در سورس قالب تعریف می‌شود و از پنل تغییر نمی‌کند. تصویر محصول و توضیح از context همان محصول می‌آیند و لازم نیست برای هر کالا متن ثابت قالب را جداگانه کپی کنید.
 
 ### بخش‌های اختصاصی نمونه studio
 
@@ -817,23 +805,15 @@ curl -fsS https://shop.example.com/api/commerce/manifest
 ```
 
 ```bash
-# On developer machine, in acme-theme
-export COMMERCE_ADMIN_API_URL=https://admin.example.com/api/v1
-export COMMERCE_ADMIN_USERNAME=owner-admin
-read -rsp 'Store admin password: ' COMMERCE_ADMIN_PASSWORD
-printf '\n'
-export COMMERCE_ADMIN_PASSWORD
+# In the independent theme project; no admin credentials are needed.
+export INTERNAL_API_URL=https://admin.example.com/api/v1
 export STOREFRONT_VERIFY_URL=https://shop.example.com
-
-npm run commerce:register
-npm run commerce:activate
-
-unset COMMERCE_ADMIN_PASSWORD
+npm run commerce:check
+npm run commerce:connect
 ```
 
-برای مدیر فقط OTP، به‌جای نام کاربری/رمز می‌توانید از `COMMERCE_ADMIN_TOKEN` خصوصی نشست مدیر دارای دسترسی لازم استفاده کنید. توکن نباید داخل bundle مرورگر یا مخزن قالب ثبت شود. ثبت manifest دسترسی `settings.write` و ذخیره/انتشار سند دسترسی `content.write` می‌خواهد.
+سپس ایمیج را با نسخه شناسنامه بسازید و بسته را با `commerce:pack` تحویل پنل دهید. فعال‌سازی و بازگشت فقط از مسیر مدیریت بسته قالب انجام می‌شوند. دامنه‌ها و `ADMIN_ORIGIN` و `ADMIN_STOREFRONT_URL` باید با نصب مقصد هماهنگ باشند.
 
-پیش از فعال‌سازی روی فروشگاه دارای ترافیک، سازگاری بخش‌های قالب قبلی را در نسخه جدید حفظ و انتقال را در staging بررسی کنید. activation قالب‌های پیش‌فرض را به نسخه جدید اشاره می‌دهد؛ قالب‌های اختصاصی دیگر و قواعد خاص آن‌ها را هم در پنل بررسی کنید. نام دامنه و `ADMIN_ORIGIN` و `ADMIN_STOREFRONT_URL` در Compose باید به همین دو دامنه واقعی اشاره کنند.
 
 ## ۱۷. پرداخت، ارسال و معیار تحویل
 

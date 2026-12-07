@@ -4,6 +4,7 @@ import type {Document,Template,ThemeManifest} from '@commerce/storefront-contrac
 import {contentSection} from '@commerce/next-storefront/content';
 import manifest from '@/theme/manifest.json';
 import localPages from '@/theme/pages.json';
+import contentPages from '@/theme/content-pages.json';
 import type {Product,Category} from './types';
 const remote=createCommerceStorefront();
 // Design is independent of the currently published theme. Production always
@@ -11,7 +12,7 @@ const remote=createCommerceStorefront();
 const design=process.env.NODE_ENV==='development'&&process.env.COMMERCE_DESIGN_MODE!=='0';
 const resolve=cache(async(kind:Template['kind'],resource=''):Promise<Template>=>{
  if(!design)return remote.getTemplate(kind,resource);
- const document=(localPages as unknown as Partial<Record<Template['kind'],Document>>)[kind];
+ const document=(kind==='page'?(contentPages as Record<string,Document>)[resource]:undefined)||(localPages as unknown as Partial<Record<Template['kind'],Document>>)[kind];
  if(!document)throw new Error(`Missing local design layout for ${kind}`);
  return {id:`design-${kind}`,kind,document:{...document,theme:manifest.id,theme_version:manifest.version}};
 });

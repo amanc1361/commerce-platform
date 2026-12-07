@@ -10,7 +10,11 @@
     "./client": "./client.ts",
     "./browser": "./browser.ts",
     "./content": "./content.ts",
-    "./seo": "./seo.ts"
+    "./seo": "./seo.ts",
+    "./theme-tools": {
+      "types": "./theme-tools.d.ts",
+      "default": "./theme-validation.mjs"
+    }
   },
   "files": [
     "*.ts",

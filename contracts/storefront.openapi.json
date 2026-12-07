@@ -1095,6 +1095,10 @@
                         {
                           "type": "string",
                           "format": "uuid"
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^page:[A-Za-z0-9_-]{1,80}$"
                         }
                       ]
                     }
@@ -1194,6 +1198,44 @@
         },
         "operationId": "updateStorefrontContent",
         "description": "Requires content.write. Updates content and SEO only; theme identity, section IDs, types, order, visibility and dynamic data bindings must remain unchanged."
+      }
+    },
+    "/admin/storefront/imports/{id}/plan": {
+      "get": {
+        "summary": "Read compatibility and content migration report without changing store data",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page scopes, compatibility, new pages and migration conflicts wrapped in data"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Administrator and settings.write required"
+          },
+          "404": {
+            "description": "Package not found"
+          }
+        }
       }
     }
   },

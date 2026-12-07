@@ -1803,6 +1803,8 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
   /admin/storefront/imports:
     $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1imports"
+  /admin/storefront/imports/{id}/plan:
+    $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1imports~1{id}~1plan"
   /admin/storefront/imports/{id}/{action}:
     $ref: "./storefront.openapi.json#/paths/~1admin~1storefront~1imports~1{id}~1{action}"
   /admin/storefront/imports/status:

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>شروع طراحی قالب | Commerce</title>
+<style>
+@font-face{font-family:Kit;src:url("public/assets/sans-fa.woff") format("woff");font-weight:400;font-display:swap}
+@font-face{font-family:Kit;src:url("public/assets/sans-fa-bold.woff") format("woff");font-weight:700;font-display:swap}
+:root{--ink:#182e38;--muted:#61747c;--accent:#126f67;--line:#dce6e6;--bg:#f5f8f8;--paper:#fff;--soft:#eaf4f1}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:90px}body{margin:0;font-family:Kit,Tahoma,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.9}
+button,input{font:inherit}a{color:inherit}button,a{touch-action:manipulation}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #79b9ac;outline-offset:4px}
+.top{height:74px;background:var(--paper);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 max(28px,calc((100vw - 1180px)/2));gap:16px}
+.brand{display:flex;gap:11px;align-items:center;text-decoration:none;font-weight:700}.mark{width:34px;height:34px;background:var(--accent);color:white;border-radius:10px;display:grid;place-items:center;line-height:1}.top>span{font-size:12px;color:var(--muted);border:1px solid var(--line);padding:3px 11px;border-radius:30px}
+.layout{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:210px minmax(0,1fr);gap:42px;padding:44px 24px 60px}.side{position:sticky;top:28px;align-self:start}.side>p{font-size:11px;color:var(--muted);margin:0 12px 14px}
+nav{display:grid;gap:5px}nav a{display:flex;gap:11px;align-items:center;text-decoration:none;padding:10px 12px;border-radius:8px;font-size:13px}nav a:hover,nav a[aria-current=true]{background:var(--soft);color:var(--accent)}nav a span{width:23px;height:23px;border:1px solid var(--line);border-radius:7px;display:grid;place-items:center;font-size:11px}
+.side-note{margin-top:24px;padding:16px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:12px}.side-note b{display:block;font-size:12px}.side-note p{color:var(--muted);margin:6px 0 0}
+main{min-width:0}.eyebrow{font-size:11px;letter-spacing:.06em;color:var(--accent);font-weight:700}h1{font-size:36px;line-height:1.7;margin:8px 0 12px;letter-spacing:-1px}h1 span{color:var(--accent)}.lead{max-width:660px;margin:0;color:var(--muted);font-size:14px;line-height:2.1}
+.intro{padding-bottom:30px}.facts{display:flex;flex-wrap:wrap;gap:9px;margin-top:21px}.facts span{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;background:#fff;padding:4px 10px}
+.card{scroll-margin-top:24px;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:25px 27px;margin-bottom:20px;box-shadow:0 3px 15px #223b4203}.section-heading{display:flex;gap:13px;align-items:flex-start;margin-bottom:20px}.step{display:grid;place-items:center;width:33px;height:33px;background:var(--soft);border-radius:9px;color:var(--accent);font-weight:700;flex:none}.section-heading h2{font-size:18px;line-height:1.7;margin:0}.section-heading p{font-size:12px;color:var(--muted);margin:4px 0 0}
+label{display:block;font-size:12px;font-weight:700;margin-bottom:7px}.field-row{display:flex;align-items:center;gap:10px}input{min-width:0;width:100%;padding:10px 13px;min-height:43px;border:1px solid var(--line);border-radius:8px;background:#fbfdfd;color:var(--ink);direction:ltr;text-align:left;font-size:13px}.button{border:1px solid var(--accent);background:var(--accent);color:white;min-height:42px;border-radius:8px;padding:9px 15px;display:inline-flex;justify-content:center;align-items:center;gap:6px;font-size:12px;font-weight:700;text-decoration:none;cursor:pointer;flex:none}.button.secondary{background:white;color:var(--ink);border-color:var(--line)}.button:hover{filter:brightness(.96)}
+.help{font-size:11px;color:var(--muted);line-height:1.9;margin:8px 0 0}.help.error{color:#a43d37}.notice{border:1px solid #e9dcb9;background:#fffaf0;border-radius:8px;padding:12px 14px;font-size:12px;line-height:1.9;margin:15px 0;color:#735c2b}
+.command{direction:ltr;display:flex;align-items:center;gap:12px;background:#172e37;border-radius:9px;padding:13px 14px;margin:10px 0;color:#eff8f6;min-width:0}.command code{font:12px/1.9 ui-monospace,Consolas,monospace;flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}.copy{border:1px solid #48616a;background:#27424a;color:#e7f3ef;cursor:pointer;font:11px Kit,Tahoma,sans-serif;border-radius:6px;padding:6px 11px;min-height:34px;flex:none}.command-stack{display:grid;gap:0}.inline{display:inline-block;font:11px/1.8 ui-monospace,Consolas,monospace;direction:ltr;background:var(--bg);padding:2px 6px;border:1px solid var(--line);border-radius:4px;overflow-wrap:anywhere;max-width:100%}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:16px}.actions p{margin:0;font-size:11px;color:var(--muted)}.paths{display:grid;gap:0}.path{display:grid;grid-template-columns:minmax(160px,1fr) minmax(160px,1fr);align-items:start;gap:20px;padding:13px 0;border-bottom:1px solid #edf1f1}.path:last-child{border-bottom:0}.path>div{display:grid;gap:4px}.path b{font-size:12px}.path small{font-size:11px;color:var(--muted)}.path code{justify-self:end}
+.deliver-grid{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-top:18px}.deliver{padding:17px;border:1px solid var(--line);border-radius:9px}.deliver.main{background:var(--soft);border-color:#cbe1d8}.deliver .tag{font-size:10px;background:white;border:1px solid var(--line);padding:3px 7px;border-radius:5px;display:inline-block;color:var(--accent)}.deliver h3{margin:9px 0 5px;font-size:14px}.deliver p{margin:0;font-size:12px;color:var(--muted);line-height:1.9}
+details{border-bottom:1px solid var(--line);padding:13px 0}details:last-child{border-bottom:0}summary{cursor:pointer;font-size:13px;font-weight:700}details p{font-size:12px;color:var(--muted);margin:10px 0 0;line-height:2}
+.link-cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}.link-card{display:block;text-decoration:none;border:1px solid var(--line);border-radius:9px;padding:17px;background:#fbfdfc}.link-card b{font-size:13px;display:block}.link-card span{font-size:11px;color:var(--muted)}.link-card:hover{border-color:#9fc6ba}
+footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:4px 0;color:var(--muted);font-size:11px}.live{position:fixed;bottom:22px;left:22px;max-width:calc(100vw - 44px);background:#183d36;color:white;padding:11px 18px;border-radius:9px;font-size:12px;box-shadow:0 8px 30px #142c3220}.live:empty{display:none}.skip{position:absolute;top:-100px;right:12px;background:white;padding:10px}.skip:focus{top:8px}
+@media(max-width:850px){.layout{grid-template-columns:1fr;gap:22px;padding-top:24px}.side{position:static}.side>p,.side-note{display:none}nav{display:flex;flex-wrap:wrap;gap:5px}nav a{padding:7px 10px;font-size:11px;background:white;border:1px solid var(--line)}nav a span{width:19px;height:19px}h1{font-size:30px}.top{padding:0 24px;height:65px}}
+@media(max-width:520px){body{font-size:13px}.layout{padding:22px 16px 35px}.top{padding:0 16px}.top>span{font-size:10px}.brand{font-size:12px}.intro{padding-bottom:22px}h1{font-size:27px;margin-top:10px}.lead{font-size:13px}.card{padding:20px 17px;border-radius:12px}.section-heading h2{font-size:16px}.field-row{flex-direction:column;align-items:stretch}input{font-size:16px}.path{grid-template-columns:1fr;gap:8px}.path code{justify-self:start}.deliver-grid,.link-cards{grid-template-columns:1fr}.command{gap:9px;padding:12px}.command code{font-size:11px}.copy{padding:5px 8px;font-size:10px}.facts{gap:6px}.section-heading{gap:10px}.section-heading p{font-size:11px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style></head>
+<body>
+<a class="skip" href="#main">رفتن به راهنمای شروع</a>
+<header class="top"><a class="brand" href="#"><span class="mark">C</span>کیت طراحی فروشگاه</a><span>راهنمای شروع · بدون نیاز به سورس بک‌اند</span></header>
+<div class="layout">
+<aside class="side"><p>از اولین اجرا تا تحویل</p><nav aria-label="بخش‌های راهنما">
+<a href="#setup" aria-current="true"><span>۱</span>راه‌اندازی پروژه</a><a href="#design"><span>۲</span>طراحی قالب</a><a href="#check"><span>۳</span>بررسی اتصال</a><a href="#deliver"><span>۴</span>تحویل نهایی</a><a href="#help"><span>؟</span>راهنما و رفع خطا</a></nav><div class="side-note"><b>همه چیز در همین پوشه است</b><p>طراحی در پروژه شما انجام می‌شود. مدیر فروشگاه، متن و تصویر را از پنل تغییر می‌دهد.</p></div></aside>
+<main id="main">
+<section class="intro"><span class="eyebrow">شروع یک قالب مستقل</span><h1>شما طراحی کنید،<br><span>فروشگاه از قبل متصل است.</span></h1><p class="lead">این پروژه، نقطه شروع طراحی شماست. صفحات و عملیات فروش آماده‌اند؛ ظاهر دلخواهتان را بسازید و داده واقعی فروشگاه را در همان طراحی نمایش دهید.</p><div class="facts"><span>Next.js + React</span><span>راست‌به‌چپ و فارسی</span><span>SDK همراه پروژه</span><span>بدون رمز مدیر</span></div></section>
+<section class="card" id="setup"><div class="section-heading"><span class="step">۱</span><div><h2>پروژه را روشن کنید</h2><p>Node.js 24 را نصب کنید؛ دستورها را در ترمینال همین پوشه اجرا کنید.</p></div></div>
+<label for="api">نشانی API فروشگاه آزمایشی</label><div class="field-row"><input id="api" type="url" value="http://localhost:8088/api/v1" spellcheck="false" autocomplete="off" aria-describedby="api-help"><button class="button secondary" id="apply-api" type="button">آماده‌کردن دستور</button></div><p id="api-help" class="help">اگر روی دستگاه دیگری طراحی می‌کنید، نشانی واقعی محیط آزمایشی را از مسئول فروشگاه بگیرید.</p>
+<div class="command"><code id="setup-command">npm run commerce:setup</code><button class="copy" type="button" data-copy="setup-command" aria-label="کپی دستور راه‌اندازی">کپی دستور</button></div>
+<div class="command"><code id="dev-command">npm run dev</code><button class="copy" type="button" data-copy="dev-command" aria-label="کپی دستور اجرای پروژه">کپی دستور</button></div>
+<div class="actions"><a class="button" href="http://localhost:3000" target="_blank" rel="noreferrer">بازکردن فروشگاه ↗</a><p>پس از نمایش پیام Ready در ترمینال، سایت را باز کنید.</p></div>
+<div class="notice">این فایل راهنما چیزی نصب نمی‌کند. دستور را کپی و در ترمینال اجرا کنید. راه‌اندازی، فایل تنظیمات موجود شما را بازنویسی نمی‌کند.</div>
+</section>
+<section class="card" id="design"><div class="section-heading"><span class="step">۲</span><div><h2>از فایل درست شروع کنید</h2><p>ظاهر و چیدمان متعلق به شماست؛ اطلاعات و عملیات خرید از هسته می‌آیند.</p></div></div>
+<div class="paths">
+<div class="path"><div><b>هدر، فوتر و بخش‌های بصری</b><small>کامپوننت‌های خودتان را اینجا قرار دهید.</small></div><code class="inline">theme/index.tsx</code></div>
+<div class="path"><div><b>رنگ، فونت و استایل</b><small>ظاهر اختصاصی هر صفحه و اجزای آن.</small></div><code class="inline">theme/theme.css</code></div>
+<div class="path"><div><b>خانه، محصول و دسته‌بندی</b><small>ساختار صفحات و محتوای اولیه.</small></div><code class="inline">theme/pages.json</code></div>
+<div class="path"><div><b>درباره ما و صفحات اختصاصی</b><small>هر کلید، یک صفحه مانند /pages/about است.</small></div><code class="inline">theme/content-pages.json</code></div>
+<div class="path"><div><b>متن و تصویر قابل مدیریت</b><small>فیلدهای فرم پنل را به قالب معرفی کنید.</small></div><code class="inline">theme/manifest.json</code></div>
+</div>
+<p class="help">قالب آماده دارید؟ ظاهر و کامپوننت‌های آن را به این پروژه منتقل کنید؛ اتصال محصول، سبد و تسویه موجود را حفظ کنید. نمونه اتصال در راهنمای کامل است.</p>
+<div class="actions"><a class="button secondary" href="AI-DESIGNER-PROMPT.fa.md">دستور آماده برای ابزار هوش مصنوعی ↗</a><a class="button secondary" href="START-HERE.fa.md">راهنمای کامل فارسی ↗</a></div>
+</section>
+<section class="card" id="check"><div class="section-heading"><span class="step">۳</span><div><h2>قبل از تحویل، اتصال را بررسی کنید</h2><p>ترمینال اجرای پروژه باز بماند؛ این دستورها را در ترمینال دوم اجرا کنید.</p></div></div>
+<div class="command"><code id="check-command">npm run commerce:check</code><button class="copy" type="button" data-copy="check-command" aria-label="کپی دستور بررسی قالب">کپی دستور</button></div>
+<div class="command"><code id="connect-command">npm run commerce:connect</code><button class="copy" type="button" data-copy="connect-command" aria-label="کپی دستور بررسی اتصال">کپی دستور</button></div>
+<p class="help">شناسنامه، صفحات، مسیرها و اتصال API بررسی می‌شوند. این دستورها سفارش ایجاد نمی‌کنند؛ ورود و خرید واقعی را جداگانه روی محیط آزمایشی بررسی کنید.</p>
+</section>
+<section class="card" id="deliver"><div class="section-heading"><span class="step">۴</span><div><h2>قالب را با یک دستور تحویل بدهید</h2><p>نام پروژه را یک‌بار مشخص کنید؛ بعد از هر نسخه، خروجی آماده تحویل بگیرید.</p></div></div>
+<div class="command"><code id="init-command">npm run commerce:init -- --id my-shop --name "قالب فروشگاه من"</code><button class="copy" type="button" data-copy="init-command" aria-label="کپی دستور نام‌گذاری قالب">کپی دستور</button></div>
+<div class="command"><code id="deliver-command">npm run commerce:deliver</code><button class="copy" type="button" data-copy="deliver-command" aria-label="کپی دستور تحویل قالب">کپی دستور</button></div>
+<div class="deliver-grid"><div class="deliver main"><span class="tag">مسیر پیشنهادی طراح</span><h3>سورس آماده تحویل</h3><p>فایل <code class="inline">dist/ID-VERSION-source.zip</code> را به مسئول استقرار بدهید. بررسی و بیلد پیش از ساخت فایل انجام می‌شوند.</p></div><div class="deliver"><span class="tag">برای مسئول استقرار</span><h3>بسته قابل نصب در پنل</h3><p>گزینه <code class="inline">--image</code> با Docker و رجیستری، بسته نصبی می‌سازد. فعال‌سازی پس از پیش‌نمایش در پنل انجام می‌شود.</p></div></div>
+<p class="help">سورس ZIP و بسته نصبی دو خروجی متفاوت‌اند. فایل سورس را مستقیماً در پنل بارگذاری نکنید.</p>
+</section>
+<section class="card" id="help"><div class="section-heading"><span class="step">؟</span><div><h2>اگر در مسیر متوقف شدید</h2><p>چند پاسخ کوتاه برای خطاهای رایج.</p></div></div>
+<details><summary>محصولی نمایش داده نمی‌شود یا fetch failed می‌بینم</summary><p>API آزمایشی باید روشن و دارای محصول فعال باشد. نشانی INTERNAL_API_URL را در فایل .env.local بررسی کنید. localhost روی دستگاه شما به سرور فروشگاه اشاره نمی‌کند.</p></details>
+<details><summary>قبلاً راه‌اندازی کرده‌ام و می‌خواهم API را عوض کنم</summary><p>فایل .env.local را باز و INTERNAL_API_URL و ADMIN_ORIGIN را اصلاح کنید؛ سپس سرور توسعه را دوباره اجرا کنید. راه‌اندازی، تنظیمات موجود را بازنویسی نمی‌کند.</p></details>
+<details><summary>بسته قالب در پنل نصب نمی‌شود</summary><p>فایل source.zip سورس پروژه است. مسئول استقرار باید ایمیج و theme-package.zip را بسازد. نسخه هسته و سرویس استقرار هم باید از صفحات همراه قالب پشتیبانی کنند؛ حداقل نسخه worker برابر ۰.۳ است.</p></details>
+<details><summary>چطور نسخه بعدی را بدون از بین رفتن محتوا تحویل بدهم؟</summary><p>شناسه بخش‌ها و فیلدهای قبلی را حفظ کنید. اگر تغییرشان لازم است، نگاشت انتقال را در theme/page-mappings.json تعریف کنید و نسخه قالب را افزایش دهید. پنل، محتوای بدون مقصد را گزارش می‌کند.</p></details>
+</section>
+<div class="link-cards"><a class="link-card" href="START-HERE.fa.md"><b>راهنمای کامل شروع ↗</b><span>نمونه کد، صفحات محتوا و دستورهای تحویل</span></a><a class="link-card" href="AI-DESIGNER-PROMPT.fa.md"><b>پرامپت آماده طراح ↗</b><span>قواعد اتصال برای ابزارهای هوش مصنوعی</span></a></div>
+<footer><p>این راهنما آفلاین است؛ اجرای پروژه و اتصال API به محیط توسعه نیاز دارند.</p><p>Commerce · کیت مستقل طراح</p></footer>
+</main></div><div class="live" role="status" aria-live="polite" id="notice"></div>
+<script>
+const notice=document.getElementById('notice');let timer;
+function feedback(text){notice.textContent=text;clearTimeout(timer);timer=setTimeout(()=>notice.textContent='',3500)}
+document.querySelectorAll('[data-copy]').forEach(button=>button.addEventListener('click',async()=>{
+ const text=document.getElementById(button.dataset.copy).textContent;
+ try{
+  if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(text);
+  else{const field=document.createElement('textarea');field.value=text;field.style.position='fixed';field.style.opacity='0';document.body.append(field);field.select();const ok=document.execCommand('copy');field.remove();if(!ok)throw Error();}
+  feedback('دستور کپی شد؛ در ترمینال پروژه اجرا کنید.');
+ }catch{feedback('کپی خودکار انجام نشد؛ متن دستور را انتخاب و کپی کنید.')}
+}));
+document.getElementById('apply-api').addEventListener('click',()=>{
+ const value=document.getElementById('api').value.trim(),help=document.getElementById('api-help');
+ try{
+  const url=new URL(value);
+  if(!/^https?:\/\/[A-Za-z0-9.:/_~-]+$/.test(value)||url.username||url.password||url.search||url.hash||!url.pathname.replace(/\/$/,'').endsWith('/api/v1'))throw Error();
+  document.getElementById('setup-command').textContent='npm run commerce:setup -- --api '+url.href.replace(/\/$/,'');
+  help.className='help';help.textContent='دستور آماده است؛ آن را کپی و در اولین راه‌اندازی اجرا کنید. اتصال با اجرای commerce:connect بررسی می‌شود.';
+  feedback('دستور راه‌اندازی با نشانی شما آماده شد.');
+ }catch{help.className='help error';help.textContent='نشانی معتبر http یا https، بدون رمز و با انتهای /api/v1 وارد کنید.'}
+});
+document.querySelectorAll('nav a').forEach(link=>link.addEventListener('click',()=>{document.querySelectorAll('nav a').forEach(item=>item.removeAttribute('aria-current'));link.setAttribute('aria-current','true')}));
+</script>
+</body></html>

@@ -17,48 +17,72 @@ for package in ['packages/storefront-contract','packages/next-storefront','theme
     subprocess.run(['npm','pack','--pack-destination',str(target/'vendor'),'--silent'],cwd=root/package,check=True)
 package=json.loads((target/'package.json').read_text())
 package['name']='client-storefront'
+package['engines']={'node':'>=24'}
 package['dependencies'].pop('@commerce/theme-classic',None)
 for name in ['storefront-contract','next-storefront','theme-reference']:
     package['dependencies']['@commerce/'+name]='file:vendor/commerce-'+name+'-'+json.loads((root/({'storefront-contract':'packages/storefront-contract','next-storefront':'packages/next-storefront','theme-reference':'themes/reference'}[name])/'package.json').read_text())['version']+'.tgz'
-package['scripts'].update({'commerce:check':'commerce-theme check','commerce:pack':'commerce-theme pack','commerce:register':'node scripts/connect-theme.mjs','commerce:activate':'node scripts/connect-theme.mjs --activate'})
+package['scripts'].update({'commerce:check':'commerce-theme check','commerce:pack':'commerce-theme pack','commerce:connect':'node scripts/check-connection.mjs','commerce:setup':'node scripts/setup.mjs','commerce:init':'node scripts/init.mjs','commerce:deliver':'node scripts/deliver.mjs'})
 (target/'package.json').write_text(json.dumps(package,indent=2)+'\n')
 config=target/'next.config.ts';config.write_text(config.read_text().replace('path.resolve(process.cwd(),"..")','process.cwd()').replace(',"@commerce/theme-classic"',''))
-(target/'lib/themes.ts').write_text('import {reference} from "@commerce/theme-reference";\nimport {studio} from "@/theme";\nimport type {Theme} from "@commerce/storefront-contract";\nexport const installedThemes:Record<string,Theme>={reference,studio};\nexport function installedTheme(id:string){const theme=installedThemes[id];if(!theme)throw new Error(`Theme ${id} is not installed`);return theme}\n')
+(target/'lib/themes.ts').write_text('import {reference} from "@commerce/theme-reference";\nimport {studio} from "@/theme";\nimport type {Theme} from "@commerce/storefront-contract";\nexport const installedThemes:Record<string,Theme>={reference,[studio.id]:studio};\nexport function installedTheme(id:string){const theme=installedThemes[id];if(!theme)throw new Error(`Theme ${id} is not installed`);return theme}\n')
 layout=target/'app/layout.tsx';layout.write_text(layout.read_text().replace('import "@commerce/theme-classic/theme.css";','import "@/theme/theme.css";'))
 (target/'theme').mkdir()
 shutil.copy2(root/'scripts/standalone-design-data.ts',target/'lib/data.ts')
 def local_document(sections):
     return {'version':1,'theme':'studio','theme_version':'1.1.0','seo':{'title':'','description':''},'sections':sections}
 local_pages={
- 'home':local_document([{'id':'intro','type':'hero','settings':{'title':'{{store.name}}','text':'','label':'محصولات','href':'/shop'}},{'id':'products','type':'product-grid','settings':{'title':'محصولات','limit':'8'}}]),
- 'product':local_document([{'id':'product','type':'product-main','settings':{}},{'id':'specifications','type':'specifications','settings':{'title':'مشخصات'}}]),
- 'category':local_document([{'id':'products','type':'product-grid','settings':{'title':'{{category.name}}','limit':'12'}}]),
+ 'home':local_document([{'id':'welcome','type':'hero','settings':{'title':'{{store.name}}','text':'','label':'محصولات','href':'/shop'}},{'id':'products','type':'product-grid','settings':{'title':'محصولات','limit':'8'}}]),
+ 'product':local_document([{'id':'main','type':'product-main','settings':{}},{'id':'description','type':'text','settings':{'title':'معرفی محصول','text':'{{product.description}}'}},{'id':'specifications','type':'specifications','settings':{'title':'مشخصات'}}]),
+ 'category':local_document([{'id':'intro','type':'hero','settings':{'title':'{{category.name}}','text':'{{category.description}}'}},{'id':'products','type':'product-grid','settings':{'title':'{{category.name}}','limit':'12'}}]),
  'page':local_document([{'id':'copy','type':'text','settings':{'title':'','text':''}}]),
 }
+(target/'theme/content-pages.json').write_text('{}\n')
+(target/'theme/page-mappings.json').write_text('{}\n')
 (target/'theme/pages.json').write_text(json.dumps(local_pages,ensure_ascii=False,indent=2)+'\n')
 
 (target/'theme/capabilities.json').write_text(json.dumps({'home':'/','product':'/product/[slug]','category':'/category/[slug]','page':'/pages/[slug]','catalog':'/shop','account':'/account','cart':'/cart','checkout':'/checkout'},indent=2)+'\n')
-manifest={'id':'studio','version':'1.1.0','label':'استودیو پوشاک','contract_version':1,'inherits':'commerce:v1','sections':[{'type':'size-guide','label':'راهنمای سایز اختصاصی','kinds':['product'],'fields':[{'key':'title','label':'عنوان راهنما','type':'text','required':True},{'key':'unit','label':'واحد اندازه‌گیری','type':'select','options':['سانتی‌متر','اینچ']},{'key':'notice','label':'نمایش توضیح اندازه‌گیری','type':'checkbox'}],'blocks':True}]}
+manifest={'id':'studio','version':'1.1.0','label':'قالب من','contract_version':1,'inherits':'commerce:v1','sections':[{'type':'size-guide','label':'راهنمای سایز اختصاصی','kinds':['product'],'fields':[{'key':'title','label':'عنوان راهنما','type':'text','required':True},{'key':'unit','label':'واحد اندازه‌گیری','type':'select','options':['سانتی‌متر','اینچ']},{'key':'notice','label':'نمایش توضیح اندازه‌گیری','type':'checkbox'}],'blocks':True}]}
 manifest['sections'].extend(json.loads((root/'scripts/standalone-product-sections.json').read_text()))
 (target/'theme/manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n')
 (target/'theme/index.tsx').write_text('''import {studioProductSections} from "./product-sections";
+import manifest from "./manifest.json";
 import {reference} from "@commerce/theme-reference";
 import type {Theme} from "@commerce/storefront-contract";
-export const studio:Theme={...reference,id:"studio",label:"استودیو پوشاک",Header:({store})=><div className="studio-header">{reference.Header({store})}</div>,Footer:({store})=><div className="studio-footer">{reference.Footer({store})}</div>,sections:{...reference.sections,...studioProductSections,"size-guide":({section})=><div className="studio-size-guide"><p className="studio-eyebrow">راهنمای انتخاب</p><h2>{section.settings.title}</h2><table><thead><tr><th>سایز</th><th>اندازه ({section.settings.unit||"سانتی‌متر"})</th></tr></thead><tbody>{section.blocks?.map(row=><tr key={row.id}><th>{row.title}</th><td>{row.text}</td></tr>)}</tbody></table>{section.settings.notice==="true"&&<p>اندازه لباس را با جدول مقایسه کنید.</p>}</div>}};
+export const studio:Theme={...reference,id:manifest.id,label:manifest.label,Header:({store})=><div className="studio-header">{reference.Header({store})}</div>,Footer:({store})=><div className="studio-footer">{reference.Footer({store})}</div>,sections:{...reference.sections,...studioProductSections,"size-guide":({section})=><div className="studio-size-guide"><p className="studio-eyebrow">راهنمای انتخاب</p><h2>{section.settings.title}</h2><table><thead><tr><th>سایز</th><th>اندازه ({section.settings.unit||"سانتی‌متر"})</th></tr></thead><tbody>{section.blocks?.map(row=><tr key={row.id}><th>{row.title}</th><td>{row.text}</td></tr>)}</tbody></table>{section.settings.notice==="true"&&<p>اندازه لباس را با جدول مقایسه کنید.</p>}</div>}};
 ''')
 (target/'theme/theme.css').write_text('''.studio-header .sf-header{background:#171c24;color:#fff;border:0}.studio-header .sf-brand{letter-spacing:.02em}.sf-theme-studio{--sf-accent:#2a3c50}.sf-theme-studio .sf-hero{border-radius:0;background:#e9edf1}.studio-size-guide{padding:32px;border:1px solid #d6dfe6;background:#f9fafb}.studio-eyebrow{color:#66788a;font-size:.8rem}.studio-size-guide table{width:100%;border-collapse:collapse}.studio-size-guide th,.studio-size-guide td{text-align:start;padding:12px;border-bottom:1px solid #d6dfe6}.studio-footer .sf-footer{background:#e9edf1}.sf-theme-studio .sf-product-card{border-radius:0}
 ''')
 shutil.copy2(root/'scripts/standalone-product-sections.tsx',target/'theme/product-sections.tsx')
 with (target/'theme/theme.css').open('a') as css:css.write((root/'scripts/standalone-product-sections.css').read_text())
 (target/'scripts').mkdir(exist_ok=True)
-shutil.copy2(root/'scripts/connect-theme.mjs',target/'scripts/connect-theme.mjs')
+shutil.copy2(root/'scripts/check-connection.mjs',target/'scripts/check-connection.mjs')
+for name in ['setup.mjs','init.mjs','deliver.mjs','archive.mjs']:
+    shutil.copy2(root/'scripts/designer-kit'/name,target/'scripts'/name)
+for name in ['START-HERE.html','START-HERE.fa.md','AI-DESIGNER-PROMPT.fa.md','AGENTS.md']:
+    shutil.copy2(root/'scripts/designer-kit'/name,target/name)
+(target/'.nvmrc').write_text('24\n')
+(target/'.npmrc').write_text('registry=https://registry.npmjs.org/\n')
+
 route=target/'app/api/commerce/manifest';route.mkdir(parents=True)
-(route/'route.ts').write_text('import manifest from "@/theme/manifest.json";\nimport {studio} from "@/theme";\nimport capabilities from "@/theme/capabilities.json";\nimport {installedThemes} from "@/lib/themes";\nexport function GET(){return Response.json({manifest,capabilities,sections:Object.keys(studio.sections),themes:Object.keys(installedThemes),versions:Object.fromEntries(Object.keys(installedThemes).map(id=>[id,id===manifest.id?manifest.version:"1.0.0"]))},{headers:{"Cache-Control":"no-store"}})}\n')
-(target/'.env.example').write_text('INTERNAL_API_URL=http://localhost:8088/api/v1\nPUBLIC_URL=http://localhost:3000\nADMIN_ORIGIN=http://localhost:8088\nSTOREFRONT_THEME=studio\nCOMMERCE_DESIGN_MODE=1\nCOMMERCE_ADMIN_API_URL=http://localhost:8088/api/v1\nSTOREFRONT_VERIFY_URL=http://localhost:3000\n# Set COMMERCE_ADMIN_TOKEN or COMMERCE_ADMIN_USERNAME and COMMERCE_ADMIN_PASSWORD in your shell.\n')
+(route/'route.ts').write_text('''import manifest from "@/theme/manifest.json";
+import pages from "@/theme/pages.json";
+import contentPages from "@/theme/content-pages.json";
+import mappings from "@/theme/page-mappings.json";
+import {buildPageDefinitions} from "@commerce/next-storefront/theme-tools";
+import type {ThemeManifest,Document} from "@commerce/storefront-contract";
+import {studio} from "@/theme";
+import capabilities from "@/theme/capabilities.json";
+import {installedThemes} from "@/lib/themes";
+export function GET(){
+ const definitions=buildPageDefinitions(manifest as ThemeManifest,pages as unknown as Parameters<typeof buildPageDefinitions>[1],contentPages as Record<string,Document>,mappings);
+ return Response.json({manifest,pages:definitions,capabilities,sections:Object.keys(studio.sections),themes:Object.keys(installedThemes),versions:Object.fromEntries(Object.keys(installedThemes).map(id=>[id,id===manifest.id?manifest.version:"1.0.0"]))},{headers:{"Cache-Control":"no-store"}});
+}
+''')
+(target/'.env.example').write_text('INTERNAL_API_URL=http://localhost:8088/api/v1\nPUBLIC_URL=http://localhost:3000\nADMIN_ORIGIN=http://localhost:8088\nSTOREFRONT_THEME=studio\nCOMMERCE_DESIGN_MODE=1\nSTOREFRONT_VERIFY_URL=http://localhost:3000\n')
 shutil.copy2(root/'scripts/standalone-storefront.Dockerfile',target/'Dockerfile')
 (target/'.dockerignore').write_text('node_modules\n.next\n.git\n.env*\n')
-(target/'.gitignore').write_text('node_modules/\n.next/\n.env*\n!.env.example\n*.tsbuildinfo\n')
+(target/'.gitignore').write_text('node_modules/\n.next/\n.env*\n!.env.example\n*.tsbuildinfo\ndist/\ntheme-package.zip\n')
 shutil.copy2(root/'admin/public/assets/font-license.txt',target/'public/assets/font-license.txt')
-(target/'README.md').write_text((root/'docs/connect-a-theme.md').read_text().replace('(theme-package.md)','(https://github.com/amanc1361/commerce-platform/blob/main/docs/theme-package.md)'))
+(target/'README.md').write_text('> برای اولین اجرا [صفحه شروع تصویری](START-HERE.html) را با مرورگر باز کنید. [راهنمای متنی فارسی](START-HERE.fa.md) هم همراه پروژه است.\n\n'+(root/'docs/connect-a-theme.md').read_text().replace('(theme-package.md)','(https://github.com/amanc1361/commerce-platform/blob/main/docs/theme-package.md)'))
 subprocess.run(['git','init','-q','-b','main'],cwd=target,check=True)
-print(f'Created independent Next.js repository at {target}. Run npm ci after generating its lock with npm install, then follow README.md.')
+print(f'Created independent Next.js repository at {target}. Prepare the lockfile with npm install; designers start with npm run commerce:setup. Read START-HERE.fa.md.')

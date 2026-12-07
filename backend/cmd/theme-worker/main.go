@@ -26,6 +26,7 @@ import (
 )
 
 type descriptor struct {
+	Pages                   []storefront.PageDefinition `json:"page_definitions"`
 	Image, Digest, Platform string
 	Capabilities            map[string]string
 }
@@ -39,6 +40,7 @@ type runtimeManifest struct {
 	Capabilities     map[string]string
 	Manifest         storefront.Manifest
 	Sections, Themes []string
+	Pages            []storefront.PageDefinition
 	Versions         map[string]string
 }
 type backup struct {
@@ -50,6 +52,7 @@ type backup struct {
 }
 type page struct {
 	ID, Old, New string
+	Created      bool
 	Draft        json.RawMessage
 	AfterDraft   json.RawMessage
 	Revision     int64
@@ -60,7 +63,7 @@ var ctx = context.Background()
 var db *pgxpool.Pool
 var httpClient = &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-func run(args ...string) (string, error) {
+var run = func(args ...string) (string, error) {
 	c, cancel := context.WithTimeout(ctx, 8*time.Minute)
 	defer cancel()
 	b, e := exec.CommandContext(c, "docker", args...).Output()
@@ -69,6 +72,7 @@ func run(args ...string) (string, error) {
 	}
 	return strings.TrimSpace(string(b)), nil
 }
+
 func compose(args ...string) (string, error) {
 	opt := []string{"compose", "--env-file", "store.env", "--env-file", ".env.db", "--env-file", "store.lock.env", "-f", "compose.yaml"}
 	for _, f := range []string{"compose.storefront.yaml", "compose.local.yaml"} {
@@ -111,7 +115,7 @@ func verify(base string, j job) (r runtimeManifest, e error) {
 		res, err := httpClient.Get(base + "/api/commerce/manifest")
 		if err == nil {
 			if res.StatusCode == 200 {
-				err = json.NewDecoder(io.LimitReader(res.Body, 256<<10)).Decode(&r)
+				err = json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(&r)
 			} else {
 				err = errors.New("status")
 			}
@@ -124,6 +128,16 @@ func verify(base string, j job) (r runtimeManifest, e error) {
 				b, _ := json.Marshal(j.manifest)
 				if !bytes.Equal(a, b) {
 					return r, errors.New("شناسنامه سرویس و بسته متفاوت است.")
+				}
+				if storefront.ValidatePages(j.pkg.Pages, j.manifest) != nil {
+					return r, errors.New("تعریف صفحات بسته معتبر نیست.")
+				}
+				if len(j.pkg.Pages) > 0 {
+					a, _ := json.Marshal(j.pkg.Pages)
+					b, _ := json.Marshal(r.Pages)
+					if !bytes.Equal(a, b) {
+						return r, errors.New("تعریف صفحات سرویس و بسته متفاوت است.")
+					}
 				}
 				for _, d := range j.manifest.Definitions() {
 					if !contains(r.Sections, d.Type) {
@@ -173,7 +187,45 @@ func prepare(j job) error {
 		return errors.New("شبکه یکتای فروشگاه پیدا نشد.")
 	}
 	run("rm", "-f", candidate(j))
-	_, e = run("run", "-d", "--name", candidate(j), "--network", network, "--restart", "unless-stopped", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "768m", "--pids-limit", "128", "-p", "127.0.0.1::3000", "-e", "INTERNAL_API_URL=http://backend:8080/api/v1", "-e", "PUBLIC_URL="+os.Getenv("PUBLIC_URL"), "-e", "ADMIN_ORIGIN="+os.Getenv("ADMIN_ORIGIN"), "-e", "STOREFRONT_THEME="+j.manifest.ID, "-e", "STOREFRONT_THEME_VERSION="+j.manifest.Version, "-e", "COMMERCE_CANDIDATE=1", ref)
+	args := []string{"run", "-d", "--name", candidate(j), "--network", network, "--restart", "unless-stopped", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "768m", "--pids-limit", "128", "-p", "127.0.0.1::3000", "-e", "INTERNAL_API_URL=http://backend:8080/api/v1", "-e", "PUBLIC_URL=" + os.Getenv("PUBLIC_URL"), "-e", "ADMIN_ORIGIN=" + os.Getenv("ADMIN_ORIGIN"), "-e", "STOREFRONT_THEME=" + j.manifest.ID, "-e", "STOREFRONT_THEME_VERSION=" + j.manifest.Version, "-e", "COMMERCE_CANDIDATE=1"}
+	if len(j.pkg.Pages) > 0 {
+		definitions := append([]storefront.PageDefinition(nil), j.pkg.Pages...)
+		for i, p := range definitions {
+			var raw []byte
+			err := db.QueryRow(ctx, `SELECT r.document FROM storefront_templates t JOIN storefront_releases r ON r.id=t.published_release_id WHERE t.kind=$1 AND t.key=$2`, p.Kind, p.Key).Scan(&raw)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if err == nil {
+				var old storefront.Document
+				if err = json.Unmarshal(raw, &old); err != nil {
+					return err
+				}
+				definitions[i].Document, err = storefront.MigratePage(old, p, j.manifest)
+				if err != nil {
+					return err
+				}
+			}
+		}
+		dir := filepath.Join(".store", "theme-"+j.id)
+		if err = os.MkdirAll(dir, 0700); err != nil {
+			return err
+		}
+		file, err := filepath.Abs(filepath.Join(dir, "candidate-pages.json"))
+		if err != nil {
+			return err
+		}
+		if err = save(file, definitions); err != nil {
+			return err
+		}
+		// Only already published content and theme defaults enter this preview file.
+		if err = os.Chmod(file, 0644); err != nil {
+			return err
+		}
+		args = append(args, "--mount", "type=bind,source="+file+",target=/app/commerce-candidate-pages.json,readonly", "-e", "COMMERCE_CANDIDATE_PAGE_FILE=/app/commerce-candidate-pages.json")
+	}
+	_, e = run(append(args, ref)...)
+
 	if e != nil {
 		return e
 	}
@@ -390,6 +442,24 @@ func switchTheme(j job) error {
 		if e != nil {
 			return e
 		}
+		created := map[string]bool{}
+		for _, definition := range j.pkg.Pages {
+			scope := definition.Kind
+			if definition.Kind == "page" {
+				scope = "page:" + definition.Key
+			}
+			if !contains(j.scope, scope) {
+				continue
+			}
+			var id string
+			err := tx.QueryRow(ctx, `INSERT INTO storefront_templates(kind,key,name,draft) VALUES($1,$2,$3,$4) ON CONFLICT(kind,key) DO NOTHING RETURNING id::text`, definition.Kind, definition.Key, definition.Name, definition.Document).Scan(&id)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if err == nil {
+				created[id] = true
+			}
+		}
 		rows, e := tx.Query(ctx, `SELECT t.id::text,t.kind,t.key,t.draft,t.revision,r.id::text,r.document FROM storefront_templates t LEFT JOIN storefront_releases r ON r.id=t.published_release_id ORDER BY t.id`)
 		if e != nil {
 			return e
@@ -416,7 +486,7 @@ func switchTheme(j job) error {
 		}
 		b.Others = make(map[string]string)
 		for _, p := range records {
-			selected := (p.key == "default" && contains(j.scope, p.kind)) || (p.key != "default" && contains(j.scope, p.id))
+			selected := (p.key == "default" && contains(j.scope, p.kind)) || (p.key != "default" && contains(j.scope, p.id)) || (p.kind == "page" && contains(j.scope, "page:"+p.key))
 			var nextDraft, nextPublished map[string]any
 			for i, raw := range [][]byte{p.draft, p.doc} {
 				if len(raw) == 0 {
@@ -432,17 +502,28 @@ func switchTheme(j job) error {
 					}
 					continue
 				}
-				d.Theme = j.manifest.ID
-				d.ThemeVersion = j.manifest.Version
+				if target := storefront.FindPage(j.pkg.Pages, p.kind, p.key); target != nil {
+					if created[p.id] {
+						d = target.Document
+					} else {
+						d, e = storefront.MigratePage(d, *target, j.manifest)
+						if e != nil {
+							return fmt.Errorf("%s/%s: %w", p.kind, p.key, e)
+						}
+					}
+				} else {
+					d.Theme = j.manifest.ID
+					d.ThemeVersion = j.manifest.Version
+				}
 				if e = d.ValidateWith(p.kind, j.manifest.Definitions()); e != nil {
 					return fmt.Errorf("بخش ناسازگار در %s/%s: %s", p.kind, p.key, e)
 				}
+				encoded, _ := json.Marshal(d)
 				var obj map[string]any
-				if e = json.Unmarshal(raw, &obj); e != nil {
+				if e = json.Unmarshal(encoded, &obj); e != nil {
 					return e
 				}
-				obj["theme"] = d.Theme
-				obj["theme_version"] = d.ThemeVersion
+
 				if i == 0 {
 					nextDraft = obj
 				} else {
@@ -456,13 +537,41 @@ func switchTheme(j job) error {
 				continue
 			}
 			if p.release == nil {
-				return errors.New("صفحه پیش‌فرض انتخاب‌شده نسخه منتشرشده ندارد.")
+				nextPublished = nextDraft
+				if definition := storefront.FindPage(j.pkg.Pages, p.kind, p.key); definition != nil {
+					encoded, _ := json.Marshal(definition.Document)
+					nextPublished = nil
+					if e = json.Unmarshal(encoded, &nextPublished); e != nil {
+						return e
+					}
+				}
+			}
+			if target := storefront.FindPage(j.pkg.Pages, p.kind, p.key); target != nil {
+				var previewed []storefront.PageDefinition
+				if e = read(dir+"/candidate-pages.json", &previewed); e != nil {
+					return errors.New("پیش‌نمایش صفحات آماده نیست؛ بسته را دوباره آماده کنید.")
+				}
+				before := storefront.FindPage(previewed, p.kind, p.key)
+				if before == nil {
+					return errors.New("صفحه در پیش‌نمایش وجود ندارد.")
+				}
+				a, _ := json.Marshal(before.Document)
+				var expected map[string]any
+				_ = json.Unmarshal(a, &expected)
+				a, _ = json.Marshal(expected)
+				z, _ := json.Marshal(nextPublished)
+				if !bytes.Equal(a, z) {
+					return errors.New("محتوای منتشرشده پس از پیش‌نمایش تغییر کرده است؛ بسته را دوباره آماده کنید.")
+				}
 			}
 			afterDraft, e := json.Marshal(nextDraft)
 			if e != nil {
 				return e
 			}
-			pg := page{AfterDraft: afterDraft, ID: p.id, Old: *p.release, Draft: p.draft, Revision: p.rev + 2}
+			pg := page{AfterDraft: afterDraft, ID: p.id, Created: created[p.id], Draft: p.draft, Revision: p.rev + 2}
+			if p.release != nil {
+				pg.Old = *p.release
+			}
 			e = tx.QueryRow(ctx, `INSERT INTO storefront_releases(template_id,draft_revision,document,actor_id) VALUES($1,$2,$3,$4) RETURNING id`, p.id, p.rev+1, nextPublished, j.actor).Scan(&pg.New)
 			if e != nil {
 				return e
@@ -529,7 +638,23 @@ func switchTheme(j job) error {
 			return errors.New("انتشار سایر صفحات تغییر کرده است؛ سازگاری نسخه قبلی باید بررسی شود.")
 		}
 		for _, pg := range b.Pages {
-			tag, e := tx.Exec(ctx, `UPDATE storefront_templates SET draft=$2,revision=revision+1,published_release_id=$3,updated_at=now() WHERE id=$1 AND published_release_id=$4 AND draft=$5::jsonb`, pg.ID, pg.Draft, pg.Old, pg.New, pg.AfterDraft)
+			if pg.Created {
+				tag, err := tx.Exec(ctx, `UPDATE storefront_templates SET published_release_id=NULL WHERE id=$1 AND published_release_id=$2 AND draft=$3::jsonb`, pg.ID, pg.New, pg.AfterDraft)
+				if err != nil {
+					return err
+				}
+				if tag.RowsAffected() != 1 {
+					return errors.New("صفحه جدید پس از فعال‌سازی تغییر کرده است؛ بازگشت متوقف شد.")
+				}
+				if _, err = tx.Exec(ctx, "DELETE FROM storefront_releases WHERE template_id=$1", pg.ID); err != nil {
+					return err
+				}
+				if _, err = tx.Exec(ctx, "DELETE FROM storefront_templates WHERE id=$1", pg.ID); err != nil {
+					return err
+				}
+				continue
+			}
+			tag, e := tx.Exec(ctx, `UPDATE storefront_templates SET draft=$2,revision=revision+1,published_release_id=NULLIF($3,'')::uuid,updated_at=now() WHERE id=$1 AND published_release_id=$4 AND draft=$5::jsonb`, pg.ID, pg.Draft, pg.Old, pg.New, pg.AfterDraft)
 			if e != nil {
 				return e
 			}
@@ -660,7 +785,7 @@ func main() {
 	go func() {
 		for {
 			c, cancel := context.WithTimeout(ctx, 5*time.Second)
-			_, _ = db.Exec(c, `INSERT INTO storefront_theme_worker(singleton,version,heartbeat_at) VALUES(true,'0.2.0',now()) ON CONFLICT(singleton) DO UPDATE SET version=EXCLUDED.version,heartbeat_at=now()`)
+			_, _ = db.Exec(c, `INSERT INTO storefront_theme_worker(singleton,version,heartbeat_at) VALUES(true,'0.3.0',now()) ON CONFLICT(singleton) DO UPDATE SET version=EXCLUDED.version,heartbeat_at=now()`)
 			cancel()
 			time.Sleep(10 * time.Second)
 		}
