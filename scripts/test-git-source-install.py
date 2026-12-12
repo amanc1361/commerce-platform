@@ -3,6 +3,7 @@
 import argparse
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -48,6 +49,34 @@ class SourceInstall(unittest.TestCase):
         fetched = [call.args[0][-1] for call in command.call_args_list if 'fetch' in call.args[0]]
         self.assertEqual(fetched, [state['commits']['core'], state['commits']['frontend']])
 
+    def test_git_checkout_uses_public_source_permissions(self):
+        command = self.fetch()
+        checkouts = [call for call in command.call_args_list if 'checkout' in call.args[0]]
+        self.assertEqual(len(checkouts), 2)
+        self.assertTrue(all(call.kwargs.get('umask') == 0o022 for call in checkouts))
+
+    def test_restrictive_installer_umask_does_not_hide_tracked_files(self):
+        repo = self.root / 'permission-repo'
+        subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+        migration = repo / 'migrations/001_schema.sql'
+        migration.parent.mkdir()
+        migration.write_text('SELECT 1;')
+        subprocess.run(['git', '-C', str(repo), 'add', '.'], check=True)
+        subprocess.run(['git', '-C', str(repo), '-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+                        '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'fixture'], check=True)
+        migration.unlink()
+        migration.parent.rmdir()
+        previous = os.umask(0o077)
+        try:
+            source.run(['git', '-C', str(repo), 'checkout', 'HEAD', '--', '.'], umask=0o022)
+            private = self.root / 'private.json'
+            source.atomic_json(private, {'secret': 'fixture'})
+        finally:
+            os.umask(previous)
+        self.assertEqual(migration.stat().st_mode & 0o777, 0o644)
+        self.assertEqual(migration.parent.stat().st_mode & 0o777, 0o755)
+        self.assertEqual(private.stat().st_mode & 0o777, 0o600)
+
     def test_changed_repository_preserves_previous_state(self):
         self.fetch()
         original = self.args.state.read_bytes()
@@ -66,20 +95,33 @@ class SourceInstall(unittest.TestCase):
 
     def test_three_builds_only_use_custom_frontend(self):
         args = self.prepare_build()
-        def docker(command):
+        def docker(command, **kwargs):
+            if command[-1] == 'version':
+                return
             Path(command[command.index('--iidfile') + 1]).write_text('sha256:' + 'c'*64)
-        with patch.object(source, 'run', side_effect=docker) as command:
+        with patch.object(source, 'run', side_effect=docker) as command, patch.object(source.subprocess, 'check_output', return_value='sha256:' + 'c'*64):
             source.build(args)
-        self.assertEqual(command.call_count, 3)
+        self.assertEqual(command.call_count, 4)
+        for call in command.call_args_list[1:]:
+            self.assertEqual(call.args[0][:3], ['docker', 'buildx', 'build'])
+            self.assertIn('--load', call.args[0])
         self.assertEqual(command.call_args.args[0][-1], str(self.work / 'frontend'))
         self.assertNotIn('storefront-runtime', repr(command.call_args_list))
         self.assertEqual(len((self.store / 'store.lock.env').read_text().splitlines()), 3)
 
     def test_failed_build_never_writes_lock(self):
         args = self.prepare_build()
-        with patch.object(source, 'run', side_effect=subprocess.CalledProcessError(1, 'docker')):
+        with patch.object(source, 'run', side_effect=[None, subprocess.CalledProcessError(1, 'docker')]):
             with self.assertRaises(subprocess.CalledProcessError):
                 source.build(args)
+        self.assertFalse((self.store / 'store.lock.env').exists())
+
+    def test_missing_buildx_fails_before_build_or_lock(self):
+        args = self.prepare_build()
+        with patch.object(source, 'run', side_effect=subprocess.CalledProcessError(1, 'docker')) as command:
+            with self.assertRaisesRegex(SystemExit, 'Buildx is required'):
+                source.build(args)
+        self.assertEqual(command.call_count, 1)
         self.assertFalse((self.store / 'store.lock.env').exists())
 
     def test_missing_frontend_dockerfile_fails_before_build(self):
@@ -88,6 +130,31 @@ class SourceInstall(unittest.TestCase):
         with self.assertRaises(SystemExit), patch.object(source, 'run') as command:
             source.build(args)
         command.assert_not_called()
+
+    def test_permission_repair_preserves_secrets_and_refuses_active_store(self):
+        repair_spec = importlib.util.spec_from_file_location('repair_source', ROOT / 'scripts/repair-source-permissions.py')
+        repair = importlib.util.module_from_spec(repair_spec)
+        repair_spec.loader.exec_module(repair)
+        checkout = self.root / 'checkout'
+        (checkout / 'scripts').mkdir(parents=True)
+        helper = checkout / 'scripts/git-source-build.py'
+        helper.write_text("run(['git', '-C', str(destination), 'checkout', '-q', '--detach', 'FETCH_HEAD'])")
+        (self.store / 'store.env').write_text('SHOP_DOMAIN=shop.example.com')
+        (self.store / '.env.db').write_text('private fixture')
+        (self.store / 'store.lock.env').write_text('old image ids')
+        (self.store / '.store/active').write_text('active image ids')
+        with self.assertRaises(SystemExit):
+            repair.repair(checkout, self.store)
+        self.assertNotIn('umask=', helper.read_text())
+        self.assertTrue((self.store / 'store.lock.env').exists())
+        (self.store / '.store/active').unlink()
+        repair.repair(checkout, self.store)
+        self.assertIn('umask=0o022', helper.read_text())
+        self.assertFalse((self.store / 'store.lock.env').exists())
+        backup = list((self.store / '.store').glob('images-before-permissions-*.env'))
+        self.assertEqual(len(backup), 1)
+        self.assertEqual(backup[0].read_text(), 'old image ids')
+        self.assertEqual((self.store / '.env.db').read_text(), 'private fixture')
 
     def test_existing_lock_is_preserved(self):
         args = self.prepare_build()

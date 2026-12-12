@@ -20,6 +20,8 @@ COPY --from=build /bootstrap-admin /app/bootstrap-admin
 COPY --from=build /pilot-seed /app/pilot-seed
 COPY --from=build /theme-worker /app/theme-worker
 COPY migrations_v2 /app/migrations_v2
+RUN find /app/migrations_v2 -type d -exec chmod 0755 {} + \
+    && find /app/migrations_v2 -type f -exec chmod 0644 {} +
 USER app
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=5 CMD ["/app/server", "healthcheck"]

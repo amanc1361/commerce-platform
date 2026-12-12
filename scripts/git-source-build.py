@@ -41,7 +41,9 @@ def checkout(args):
         # Avoid prompts in unattended installs; SSH agent / Git credential helper must be ready.
         env = {**os.environ, 'GIT_TERMINAL_PROMPT': '0'}
         run(['git', '-C', str(destination), 'fetch', '--depth=1', 'origin', ref], env=env)
-        run(['git', '-C', str(destination), 'checkout', '-q', '--detach', 'FETCH_HEAD'])
+        # Private installer metadata stays 0600; tracked source must remain
+        # readable by the non-root users in the final Docker images.
+        run(['git', '-C', str(destination), 'checkout', '-q', '--detach', 'FETCH_HEAD'], umask=0o022)
         commits[component] = subprocess.check_output(['git', '-C', str(destination), 'rev-parse', 'HEAD'], text=True).strip()
     atomic_json(args.state, {'request': request, 'commits': commits})
     print('Pinned core and frontend commits:', commits, flush=True)
@@ -59,17 +61,23 @@ def build(args):
     for _, context, _, _ in definitions:
         if not (context / 'Dockerfile').is_file():
             raise SystemExit(f'Missing Dockerfile: {context}. The custom frontend must provide its own production Dockerfile.')
+    try:
+        run(['docker', 'buildx', 'version'], capture_output=True, text=True)
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        raise SystemExit('Docker Buildx is required for RUN --mount. Install the matching Buildx plugin (docker-buildx-plugin for Docker CE, or docker-buildx for Ubuntu docker.io), then resume the same install. No application services were changed.') from None
     images = []
     for key, context, component, commit in definitions:
         iidfile = args.work / (component + '.iid')
-        command = ['docker', 'build', '--iidfile', str(iidfile),
+        tag = f'commerce-source/{component}:{commit}'
+        command = ['docker', 'buildx', 'build', '--load', '--provenance=false', '--iidfile', str(iidfile),
                    '--label', 'org.opencontainers.image.revision=' + commit,
                    '--build-arg', 'INTERNAL_API_URL=http://backend:8080/api/v1',
                    '--build-arg', 'NEXT_PUBLIC_API_URL=/api/v1',
                    '--build-arg', 'NEXT_PUBLIC_SITE_URL=' + args.shop_url,
-                   '-t', f'commerce-source/{component}:{commit}', str(context)]
+                   '-t', tag, str(context)]
         run(command)
-        image = iidfile.read_text().strip()
+        # Compose needs a local image ID, not a registry manifest/index digest.
+        image = subprocess.check_output(['docker', 'image', 'inspect', '--format', '{{.Id}}', tag], text=True).strip()
         if not re.fullmatch(r'sha256:[0-9a-f]{64}', image):
             raise SystemExit('Docker returned an invalid image ID; no application services were changed.')
         images.append(key + '=' + image)

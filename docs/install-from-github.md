@@ -50,3 +50,25 @@ sudo /opt/commerce/shop.example.com/store backup
 نشانی فروشگاه `https://shop.example.com` و ورود مدیر `https://shop.example.com/admin-login` است. نام کاربری پیش‌فرض `owner-admin` و فرمان نمایش رمز در پایان نصب ارائه می‌شود. کلید پیامک و درگاه و تنظیم ارسال از پنل تکمیل می‌شوند. برای نگه‌داری امکان rollback، ایمیج‌های محلی نسخه قبلی را حذف نکنید؛ dump دیتابیس، رسانه و کلیدهای خصوصی را خارج از سرور نگه دارید.
 
 این قابلیت محلی پیاده‌سازی شده؛ تا زمان انتشار تغییرات در مخزن خودتان، نسخه عمومی قبلی گزینه `--from-git` را ندارد. آزمایش‌های انجام‌شده مربوط به checkout/build شبیه‌سازی‌شده، API محلی و Compose هستند؛ نصب روی سرور مشتری و صدور SSL واقعی در این تغییر اجرا نشده است.
+
+## خطای RUN --mount و BuildKit
+
+پیغام `the --mount option requires BuildKit` یعنی builder قدیمی استفاده شده؛ این پیام نشانه مسدودبودن Docker Hub نیست. مسیر جدید صریحاً `docker buildx build --load` اجرا می‌کند و پیش از build وجود Buildx را بررسی می‌کند. خروجی به Docker محلی وارد و شناسه واقعی ایمیج از `docker image inspect` خوانده می‌شود تا Compose بتواند همان ایمیج را اجرا کند.
+
+```bash
+sudo docker buildx version
+```
+
+اگر Buildx موجود نیست، افزونه مطابق نصب فعلی Docker لازم است: بسته `docker-buildx-plugin` برای مخزن رسمی Docker CE یا `docker-buildx` برای Docker مخزن Ubuntu. نصب Docker موجود را با روش دیگری جایگزین نکنید. برای ادامه با نصب‌کننده قدیمی مبتنی بر `docker build`، در صورت آماده بودن Buildx/BuildKit همان فرمان قبلی را با `sudo env DOCKER_BUILDKIT=1 GIT_SSH_COMMAND='ssh -i /root/.ssh/commerce_frontend -o IdentitiesOnly=yes' bash ./install ...` اجرا کنید. خطای واقعی دریافت ایمیج از رجیستری باید جداگانه بررسی شود؛ این اصلاح تنظیمات registry mirror یا daemon میزبان را تغییر نمی‌دهد.
+
+## خطای permission denied روی migration در نصب اولیه
+
+علت شناخته‌شده نسخه اولیه نصب از سورس، دریافت فایل‌های Git تحت umask خصوصی `077` بود؛ فایل SQL با مجوز `600` و پوشه با مجوز `700` داخل ایمیج برای کاربر `app` قابل خواندن نبودند. اصلاح، umask دریافت فایل‌های tracked را به `022` محدود می‌کند؛ فایل‌های رمز و متادیتا همچنان با `077` ساخته می‌شوند. Dockerfile جدید بک‌اند نیز مجوز پوشه‌های migration را `755` و فایل‌ها را `644` می‌کند.
+
+اگر نصب نخست پیش از فعال‌شدن سرویس‌ها در همین مرحله شکست خورده، ابزار `scripts/repair-source-permissions.py` را به سرور منتقل و از پوشه checkout هسته اجرا کنید:
+
+```bash
+sudo python3 /path/to/repair-source-permissions.py /opt/commerce/shop.example.com
+```
+
+ابزار فقط helper محلی checkout را اصلاح می‌کند و قفل ایمیج‌های نصب ناموفق را با نام زمان‌دار داخل `.store` نگه می‌دارد تا اجرای مجدد نصب، تصاویر را از همان commitهای قبلی با مجوز صحیح بازسازی کند. دستور اصلی نصب را با همان کلید SSH و همان مخزن‌ها، refها و دامنه تکرار کنید. دیتابیس، Redis، volumeها و کلیدها حذف یا عوض نمی‌شوند. ابزار برای نصب دارای `.store/active` یا نصب تکمیل‌شده اجرا نمی‌شود؛ تعمیر نصب فعال نیازمند برنامه ارتقای جداست.
