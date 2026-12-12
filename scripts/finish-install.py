@@ -50,7 +50,7 @@ class API:
 
 
 def discover_theme(shop_url, requested):
-    if requested != "auto":
+    if requested not in ("auto", "external"):
         return requested, None, None
     request = urllib.request.Request(shop_url.rstrip("/") + "/api/commerce/manifest")
     try:
@@ -59,6 +59,8 @@ def discover_theme(shop_url, requested):
     except urllib.error.HTTPError as error:
         error.close()
         if error.code == 404:
+            if requested == "external":
+                raise SetupError("Custom frontend must expose /api/commerce/manifest; no default theme will be installed.") from None
             return "reference", None, None
         raise SetupError(f"Theme discovery returned HTTP {error.code}") from None
     except (urllib.error.URLError, TimeoutError, ValueError):
@@ -131,7 +133,7 @@ def main():
     parser.add_argument("--password-file", required=True, type=Path)
     parser.add_argument("--name", required=True)
     parser.add_argument("--expected-epoch", required=True)
-    parser.add_argument("--theme", choices=("auto", "reference", "classic"), default="auto")
+    parser.add_argument("--theme", choices=("auto", "external", "reference", "classic"), default="auto")
     parser.add_argument("--theme-output", required=True, type=Path)
     args = parser.parse_args()
     password = args.password_file.read_text().strip()

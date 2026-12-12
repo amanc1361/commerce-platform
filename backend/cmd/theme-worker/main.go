@@ -74,7 +74,11 @@ var run = func(args ...string) (string, error) {
 }
 
 func compose(args ...string) (string, error) {
-	opt := []string{"compose", "--env-file", "store.env", "--env-file", ".env.db", "--env-file", "store.lock.env", "-f", "compose.yaml"}
+	base := "compose.yaml"
+	if _, e := os.Stat(".store/shared"); e == nil {
+		base = "compose.shared.yaml"
+	}
+	opt := []string{"compose", "--env-file", "store.env", "--env-file", ".env.db", "--env-file", "store.lock.env", "-f", base}
 	for _, f := range []string{"compose.storefront.yaml", "compose.local.yaml"} {
 		if _, e := os.Stat(f); e == nil {
 			opt = append(opt, "-f", f)

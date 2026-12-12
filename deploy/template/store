@@ -6,9 +6,9 @@ mkdir -p .store backups
 exec 9>.store/install.lock
 flock 9
 fail(){ echo "$*" >&2; exit 1; }
-usage(){ fail 'usage: ./store pin ghcr.io/OWNER/PACKAGE vX.Y.Z STOREFRONT_IMAGE | init | sms | install | upgrade | check | backup | admin PHONE | rollback'; }
+usage(){ fail 'usage: ./store pin ghcr.io/OWNER/PACKAGE vX.Y.Z STOREFRONT_IMAGE | init | shared | sms | install | upgrade | check | backup | admin PHONE | rollback'; }
 cfg(){ sed -n "s/^$1=//p" "$2"; }
-valid_image(){ [[ $1 =~ ^[a-zA-Z0-9./_:-]+@sha256:[0-9a-f]{64}$ ]]; }
+valid_image(){ [[ $1 =~ ^sha256:[0-9a-f]{64}$ || $1 =~ ^[a-zA-Z0-9./_:-]+@sha256:[0-9a-f]{64}$ ]]; }
 resolve(){
   local image=$1 repo digest
   if valid_image "$image"; then printf '%s\n' "$image"; return; fi
@@ -36,7 +36,9 @@ compose(){
   local extra=()
   [[ ! -f compose.storefront.yaml ]] || extra=(-f compose.storefront.yaml)
   [[ ! -f compose.local.yaml ]] || extra+=(-f compose.local.yaml)
-  docker compose --env-file store.env --env-file .env.db --env-file "$lock" -f compose.yaml "${extra[@]}" "$@"
+  local base=compose.yaml
+  [[ ! -f .store/shared ]] || base=compose.shared.yaml
+  docker compose --env-file store.env --env-file .env.db --env-file "$lock" -f "$base" "${extra[@]}" "$@"
 }
 validate(){
   [[ -s $lock && -s .env.db && -s .env.backend ]] || fail 'Run pin and init first.'
@@ -60,8 +62,13 @@ check(){
 backup(){
   local out
   out=$(mktemp "backups/db-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX.partial")
-  compose exec -T postgres sh -ec 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' >"$out" || return 1
-  compose exec -T postgres pg_restore -l <"$out" >/dev/null || return 1
+  if [[ -f .store/shared ]]; then
+    compose run --rm -T --no-deps dbtools sh -ec 'exec pg_dump -Fc --dbname="$DATABASE_URL"' >"$out" || return 1
+    compose run --rm -T --no-deps dbtools pg_restore -l <"$out" >/dev/null || return 1
+  else
+    compose exec -T postgres sh -ec 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' >"$out" || return 1
+    compose exec -T postgres pg_restore -l <"$out" >/dev/null || return 1
+  fi
   mv "$out" "${out%.partial}.dump"
 }
 activate(){
@@ -76,6 +83,7 @@ pin)
   backend=$(resolve "$2-backend:$3"); admin=$(resolve "$2-admin:$3"); front=$(resolve "$4")
   printf 'BACKEND_IMAGE=%s\nADMIN_IMAGE=%s\nSTOREFRONT_IMAGE=%s\n' "$backend" "$admin" "$front" >.store/lock.tmp
   mv .store/lock.tmp store.lock.env;;
+shared) python3 ./configure-shared.py;;
 init) init;;
 sms)
   init
@@ -93,9 +101,22 @@ install|upgrade)
   printf '%s\n' "$project" > .store/started
   pull_args=()
   [[ ! -f compose.local.yaml ]] || pull_args=(--policy missing)
-  compose pull "${pull_args[@]}" backend admin storefront
-  if [[ ! -s .store/active ]]; then compose pull "${pull_args[@]}" postgres redis caddy; fi
-  compose up -d --no-recreate --wait --wait-timeout 180 postgres redis
+  for service in backend admin storefront; do
+    case $service in backend) key=BACKEND_IMAGE;; admin) key=ADMIN_IMAGE;; storefront) key=STOREFRONT_IMAGE;; esac
+    candidate=$(cfg "$key" "$lock")
+    if [[ $candidate == sha256:* ]]; then
+      docker image inspect "$candidate" >/dev/null || fail "Local image missing for $service; restore the saved image before continuing."
+    else
+      compose pull "${pull_args[@]}" "$service"
+    fi
+  done
+  if [[ -f .store/shared ]]; then
+    compose pull "${pull_args[@]}" dbtools caddy
+    compose run --rm -T --no-deps dbtools sh -ec 'psql -X --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT 1"' >/dev/null
+  else
+    if [[ ! -s .store/active ]]; then compose pull "${pull_args[@]}" postgres redis caddy; fi
+    compose up -d --no-recreate --wait --wait-timeout 180 postgres redis
+  fi
   if [[ ! -s .store/active || $(cfg BACKEND_IMAGE .store/active) != "$(cfg BACKEND_IMAGE "$lock")" ]]; then
     backup; compose run --rm --no-deps migrate
   fi

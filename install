@@ -10,6 +10,12 @@ shop='' admin='' email='' name='' directory='' image='' username='owner-admin'
 theme=auto source_dir='' non_interactive=false install_docker=false plan_only=false
 local_mode=false local_port=''
 temporary=''
+from_git=false
+core_repo=''
+core_ref=main
+frontend_repo=''
+frontend_ref=main
+installer_dir=$(cd "$(dirname "$0")" && pwd)
 fail(){ printf '\nخطا: %s\n' "$*" >&2; exit 1; }
 info(){ printf '\n%s\n' "$*"; }
 cleanup(){ [[ -z $temporary ]] || rm -rf -- "$temporary"; }
@@ -33,6 +39,11 @@ Usage: sudo bash install [options]
   --local                       Local HTTP install; no public DNS or SSL needed
   --local-port PORT             Localhost port (default: 8088)
   --source-dir PATH             Use a trusted local core checkout (development)
+  --from-git                   Build core/admin and mandatory custom frontend from GitHub
+  --core-repo URL              Required core/admin GitHub repository
+  --core-ref REF               Core branch/tag/commit (default: main)
+  --frontend-repo URL          Required custom frontend GitHub repository
+  --frontend-ref REF           Frontend branch/tag/commit (default: main)
   --help
 DNS for the shop domain must point to this server; ports 80/443 must be available.
 The admin panel is served at https://SHOP_DOMAIN/admin by default.
@@ -41,15 +52,18 @@ USAGE
 }
 while (($#)); do
   case $1 in
-    --shop|--admin|--email|--name|--dir|--admin-user|--storefront-image|--theme|--release|--source-dir|--local-port)
+    --shop|--admin|--email|--name|--dir|--admin-user|--storefront-image|--theme|--release|--source-dir|--local-port|--core-repo|--core-ref|--frontend-repo|--frontend-ref)
       (($# >= 2)) || fail "برای $1 مقدار وارد کنید."
       case $1 in
         --shop) shop=$2;; --admin) admin=$2;; --email) email=$2;; --name) name=$2;;
         --dir) directory=$2;; --admin-user) username=$2;; --storefront-image) image=$2;;
         --theme) theme=$2;; --release) release=$2;; --source-dir) source_dir=$2;;
         --local-port) local_port=$2; local_mode=true;;
+        --core-repo) core_repo=$2;; --core-ref) core_ref=$2;;
+        --frontend-repo) frontend_repo=$2;; --frontend-ref) frontend_ref=$2;;
       esac
       shift 2;;
+    --from-git) from_git=true; shift;;
     --non-interactive) non_interactive=true; shift;;
     --install-docker) install_docker=true; shift;;
     --plan) plan_only=true; shift;;
@@ -100,6 +114,19 @@ if $local_mode; then shop_url="http://localhost:$local_port"; admin_url=$shop_ur
 [[ $username =~ ^[a-z0-9_.-]{3,64}$ ]] || fail 'نام کاربری باید ۳ تا ۶۴ حرف کوچک انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد.'
 [[ $release =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'نسخه باید شبیه v1.0.2 باشد.'
 [[ $theme == auto || $theme == reference || $theme == classic ]] || fail 'نوع قالب معتبر نیست.'
+if [[ -n $core_repo || -n $frontend_repo ]]; then from_git=true; fi
+if $from_git; then
+  [[ -z $source_dir && -z $image && $theme == auto ]] || fail '--from-git cannot be combined with --source-dir, --storefront-image or --theme.'
+  prompt core_repo 'آدرس GitHub بک‌اند و پنل'
+  prompt frontend_repo 'آدرس GitHub قالب اختصاصی'
+  for repository in "$core_repo" "$frontend_repo"; do
+    [[ $repository =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(\.git)?$ || $repository =~ ^git@github\.com:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(\.git)?$ ]] || fail 'Use a GitHub HTTPS or SSH repository URL without embedded credentials.'
+  done
+  for ref in "$core_ref" "$frontend_ref"; do
+    [[ $ref =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && $ref != *..* ]] || fail 'Invalid Git ref.'
+  done
+  image=local/commerce-custom-storefront:git
+fi
 image=${image:-$core_package-storefront:$release}
 [[ $image =~ ^[a-zA-Z0-9][a-zA-Z0-9./_:-]+:[a-zA-Z0-9._-]+$ || $image =~ ^[a-zA-Z0-9][a-zA-Z0-9./_:-]+@sha256:[0-9a-f]{64}$ ]] || fail 'ایمیج قالب باید tag مشخص یا digest داشته باشد.'
 [[ $image != *:latest ]] || fail 'نسخه مشخص قالب را بدهید؛ latest قابل قبول نیست.'
@@ -108,6 +135,7 @@ case ${directory%/} in /etc|/usr|/var|/opt|/root|/home|/tmp) fail 'یک زیرپ
 [[ ! -L $directory ]] || fail 'پوشه نصب نباید پیوند نمادین باشد.'
 if $plan_only; then
   printf 'Shop: %s\nAdmin: %s/admin\nDirectory: %s\nCore: %s\nStorefront: %s\n' "$shop_url" "$admin_url" "$directory" "$release" "$image"
+  if $from_git; then printf 'Source core: %s (%s)\nSource frontend: %s (%s)\nNo bundled storefront will be built or installed.\n' "$core_repo" "$core_ref" "$frontend_repo" "$frontend_ref"; fi
   exit 0
 fi
 # v1.0.1 admin assets use /_next and would collide with the storefront on one host.
@@ -237,7 +265,15 @@ for port in (80,443):
 PY
 fi
 temporary=$(mktemp -d /tmp/commerce-setup.XXXXXXXX)
-if [[ -z $source_dir ]]; then
+if $from_git; then
+  [[ -f $installer_dir/scripts/git-source-build.py ]] || fail 'Run --from-git from a checkout containing scripts/git-source-build.py.'
+  python3 "$installer_dir/scripts/git-source-build.py" checkout \
+    --state "$directory/.store/git-source.json" --work "$temporary" \
+    --core-repo "$core_repo" --core-ref "$core_ref" \
+    --frontend-repo "$frontend_repo" --frontend-ref "$frontend_ref"
+  source_dir=$temporary/core
+  [[ -f $source_dir/scripts/git-source-build.py ]] || fail 'Selected core revision does not support Git source installation.'
+elif [[ -z $source_dir ]]; then
   info "دریافت ابزار نصب $INSTALLER_SOURCE_REF ..."
   curl --fail --silent --show-error --location --connect-timeout 10 --max-time 180 --retry 3 \
     "https://codeload.github.com/amanc1361/commerce-platform/tar.gz/$INSTALLER_SOURCE_REF" -o "$temporary/source.tar.gz"
@@ -314,6 +350,9 @@ Path('.store/setup-request.json').write_text(json.dumps(values,ensure_ascii=Fals
 PY
 fi
 touch .store/setup-created
+if $from_git && [[ ! -s store.lock.env ]]; then
+  python3 "$installer_dir/scripts/git-source-build.py" build --work "$temporary" --store "$directory" --shop-url "$shop_url"
+fi
 info 'قفل‌کردن نسخه‌ها، آماده‌سازی دیتابیس و نصب سرویس‌ها ...'
 if [[ ! -s store.lock.env ]]; then
   if ! ./store pin "$core_package" "$release" "$image"; then
@@ -345,10 +384,12 @@ else
   fail 'بررسی مدیر اولیه پاسخ معتبر نداد.'
 fi
 info 'تنظیم شناسنامه، شناسایی قالب و انتشار اولیه صفحات ...'
+finish_theme=$theme
+if $from_git; then finish_theme=external; fi
 python3 "$source_dir/scripts/finish-install.py" \
   --api "$admin_url/api/v1" --shop "$shop_url" \
   --username "$username" --password-file "$password_file" \
-  --name "$name" --theme "$theme" \
+  --name "$name" --theme "$finish_theme" \
   --expected-epoch "$expected_epoch" \
   --theme-output .store/setup-theme
 selected_theme=$(cat .store/setup-theme)

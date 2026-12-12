@@ -152,6 +152,16 @@ class InstallerAPI(unittest.TestCase):
         self.assertEqual(self.state["registered"]["version"], "1.1.0")
         self.assertTrue(all(item["document"]["theme_version"] == "1.1.0" for item in self.state["templates"]))
 
+    def test_external_frontend_never_falls_back_to_reference(self):
+        with self.assertRaisesRegex(finish_install.SetupError, "no default theme"):
+            self.finish(requested_theme="external")
+        self.assertFalse(any(method in ("PUT", "POST") and path.startswith("/admin/") for method, path in self.state["calls"]))
+        self.assertEqual(self.state["profile"]["name"], "")
+
+    def test_external_frontend_is_registered(self):
+        self.custom_theme(["size-guide", "hero"])
+        self.assertEqual(self.finish(requested_theme="external"), "studio")
+
     def test_conflict_is_reported_without_credentials(self):
         self.state["conflict"] = True
         with self.assertRaises(finish_install.SetupError) as caught:

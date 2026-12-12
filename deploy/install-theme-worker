@@ -14,7 +14,7 @@ if (($#)); then [[ $# == 2 && $1 == --trust-repository ]] || fail 'Invalid optio
 command -v systemctl >/dev/null || fail 'systemd is required; run run-theme-worker.py manually on other hosts.'
 exec 9>"$store/.store/install.lock"; flock 9
 image=$(sed -n 's/^BACKEND_IMAGE=//p' "$store/store.lock.env")
-[[ $image =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]] || fail 'Invalid pinned backend image.'
+[[ $image =~ ^sha256:[a-f0-9]{64}$ || $image =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]] || fail 'Invalid pinned backend image.'
 identity=$(printf %s "$store" | sha256sum | cut -c1-16)
 unit="commerce-theme-worker-$identity"
 destination="/usr/local/lib/commerce-theme-worker/$identity"

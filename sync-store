@@ -6,9 +6,9 @@ cd "$1"
 git rev-parse --show-toplevel >/dev/null
 [[ -f store.env && -f .platform-template.sha256 ]]
 sha256sum --check --status .platform-template.sha256 || { echo 'Deployment template has local edits. Merge those changes before syncing.' >&2; exit 1; }
-for file in store compose.yaml Caddyfile .gitignore; do cp -p "$template/$file" "$file"; done
+for file in store compose.yaml Caddyfile .gitignore compose.shared.yaml Caddyfile.shared configure-shared.py; do cp -p "$template/$file" "$file"; done
 shop=$(sed -n 's/^SHOP_DOMAIN=//p' store.env)
 admin=$(sed -n 's/^ADMIN_DOMAIN=//p' store.env)
 if [[ $shop != "$admin" ]]; then cp -p "$template/../Caddyfile.admin-domain" Caddyfile; fi
-sha256sum store compose.yaml Caddyfile .gitignore > .platform-template.sha256
+sha256sum store compose.yaml Caddyfile .gitignore compose.shared.yaml Caddyfile.shared configure-shared.py > .platform-template.sha256
 git diff --stat
