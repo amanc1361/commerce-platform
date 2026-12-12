@@ -60,6 +60,11 @@ func New(db *pgxpool.Pool, redisClient *redis.Client, repo *catalog.Repository, 
 	return &Server{repo: repo, db: db, redis: redisClient, otp: otp, tokens: tokens, commerce: commerceService, permissions: auth.NewPermissionService(db), access: auth.NewAccessService(db), catalogAdmin: catalog.NewAdminService(db), media: media, imports: imports, integrations: integrationService, operations: &operations.Service{DB: db}, analytics: &analytics.Service{DB: db}, promotions: promotions.New(db), afterSales: aftersales.New(db), reviews: reviews.New(db), torob: torobService, basalam: basalamService, development: development, revealOTP: revealOTP, mockPayment: mockPayment}
 }
 func (s *Server) Router(origin string) http.Handler {
+	return cors(origin, s.RouteTree())
+}
+
+// RouteTree exposes the same route registry to offline contract tooling.
+func (s *Server) RouteTree() chi.Router {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer, middleware.Timeout(15*time.Second), securityHeaders)
 	r.Get("/healthz", s.health)
@@ -194,6 +199,7 @@ func (s *Server) Router(origin string) http.Handler {
 			r.With(s.requireAnyPermission("catalog.write")).Patch("/variants/{id}", s.adminUpdateVariant)
 			r.With(s.requireAnyPermission("catalog.write")).Patch("/variants/{id}/quick", s.adminQuickUpdateVariant)
 			r.With(s.requireAnyPermission("catalog.write")).Post("/products/{id}/media", s.adminAddProductMedia)
+			r.With(s.requireAnyPermission("catalog.write")).Put("/products/{id}/media", s.adminSaveProductMedia)
 			r.With(s.requireAnyPermission("catalog.write")).Put("/products/{id}/media/order", s.adminReorderProductMedia)
 			r.With(s.requireAnyPermission("catalog.write")).Delete("/media/{id}", s.adminDeleteProductMedia)
 			r.With(s.requireAnyPermission("catalog.write")).Patch("/media/{id}", s.adminUpdateProductMedia)
@@ -282,7 +288,7 @@ func (s *Server) Router(origin string) http.Handler {
 			r.With(s.requireAnyPermission("orders.write")).Post("/integrations/basalam/parcels/{id}/{action}", s.adminBasalamParcelAction)
 		})
 	})
-	return cors(origin, r)
+	return r
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {

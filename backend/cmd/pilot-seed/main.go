@@ -117,7 +117,8 @@ func main() {
 				run(`INSERT INTO variant_attribute_values(variant_id,attribute_id,option_id) VALUES($1,$2,$3)`, variant, axis, option)
 			}
 		}
-		run(`INSERT INTO product_media(product_id,url,alt,is_primary) VALUES($1,$2,$3,true)`, product, fmt.Sprintf("/pilot/%s-%d.svg", vertical, i+1), title)
+		mediaURL := strings.TrimRight(os.Getenv("PILOT_MEDIA_BASE_URL"), "/") + fmt.Sprintf("/pilot/%s-%d.svg", vertical, i+1)
+		run(`INSERT INTO product_media(product_id,url,alt,is_primary) VALUES($1,$2,$3,true)`, product, mediaURL, title)
 		run(`SELECT refresh_catalog_listing($1)`, product)
 	}
 	run(`UPDATE storefront_templates SET draft=jsonb_set(draft,'{theme}',to_jsonb($1::text))`, theme)

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$repo"
+output=${1:-"$repo/delivery/frontend-devbox"}
+work=$(mktemp -d /tmp/commerce-devbox.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+export GOCACHE=${GOCACHE:-/tmp/commerce-go-build}
+export npm_config_cache=${npm_config_cache:-/tmp/commerce-npm-cache}
+mkdir -p "$work/backend" "$work/admin"
+for binary in api migrate devbox-init importer bootstrap-admin theme-worker; do
+  name=$binary
+  if [[ $binary == api ]]; then name=server; fi
+  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go -C backend build -trimpath -ldflags='-s -w' -o "$work/backend/$name" "./cmd/$binary"
+done
+go -C backend run ./cmd/api-catalog > "$work/routes.json"
+cp -r backend/migrations_v2 "$work/backend/"
+cp scripts/frontend-devbox/backend.Dockerfile "$work/backend/Dockerfile"
+if [[ ! -d admin/node_modules ]]; then npm --prefix admin ci; fi
+NEXT_PUBLIC_API_URL=/api/v1 INTERNAL_API_URL=http://backend:8080/api/v1 npm --prefix admin run build
+cp -r admin/.next/standalone "$work/admin/standalone"
+cp -r admin/.next/static "$work/admin/static"
+cp -r admin/public "$work/admin/public"
+cp scripts/frontend-devbox/admin.Dockerfile "$work/admin/Dockerfile"
+backend_image=commerce-frontend-backend:devbox-local
+admin_image=commerce-frontend-admin:devbox-local
+docker build --pull=false -t "$backend_image" "$work/backend"
+docker build --pull=false -t "$admin_image" "$work/admin"
+for image in postgres:16 redis:8.4-alpine caddy:2.11.9-alpine; do
+  if ! docker image inspect "$image" >/dev/null 2>&1; then docker pull --platform linux/amd64 "$image"; fi
+done
+npm pack swagger-ui-dist@5.36.0 --pack-destination "$work" --silent
+python3 scripts/frontend-devbox/package.py "$output" "$work" "$backend_image" "$admin_image"
+docker save "$backend_image" "$admin_image" postgres:16 redis:8.4-alpine caddy:2.11.9-alpine | gzip > "$output/images.tar.gz"
+python3 scripts/frontend-devbox/archive.py "$output"

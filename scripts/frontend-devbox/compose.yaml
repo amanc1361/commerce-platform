@@ -1,0 +1,95 @@
+name: commerce-frontend-devbox-empty
+services:
+  postgres:
+    image: postgres:16
+    pull_policy: never
+    environment:
+      POSTGRES_DB: commerce
+      POSTGRES_USER: commerce
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+    volumes: [database:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U commerce -d commerce]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+  redis:
+    image: redis:8.4-alpine
+    pull_policy: never
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  migrate:
+    image: ${BACKEND_IMAGE:?}
+    pull_policy: never
+    entrypoint: [/app/migrate]
+    environment:
+      DATABASE_URL: postgres://commerce:${DB_PASSWORD}@postgres:5432/commerce?sslmode=disable
+    depends_on:
+      postgres: {condition: service_healthy}
+  initialize:
+    image: ${BACKEND_IMAGE:?}
+    pull_policy: never
+    entrypoint: [/app/devbox-init]
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgres://commerce:${DB_PASSWORD}@postgres:5432/commerce?sslmode=disable
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  backend:
+    image: ${BACKEND_IMAGE:?}
+    pull_policy: never
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgres://commerce:${DB_PASSWORD}@postgres:5432/commerce?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      JWT_ACCESS_SECRET: ${ACCESS_SECRET:?}
+      JWT_REFRESH_SECRET: ${REFRESH_SECRET:?}
+      SETTINGS_ENCRYPTION_KEY: ${ENCRYPTION_KEY:?}
+      APP_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
+      PUBLIC_API_URL: http://localhost:${API_PORT:-18880}
+      MEDIA_BASE_URL: http://localhost:${API_PORT:-18880}/media
+      SMS_PROVIDER: console
+      PAYMENT_PROVIDER: disabled
+    volumes: [media:/data/media, imports:/data/imports]
+    depends_on:
+      initialize: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  admin:
+    image: ${ADMIN_IMAGE:?}
+    pull_policy: never
+    environment:
+      INTERNAL_API_URL: http://backend:8080/api/v1
+      ADMIN_STOREFRONT_URL: ${FRONTEND_ORIGIN:-http://localhost:3000}
+    ports: ['127.0.0.1:${ADMIN_PORT:-18881}:3000']
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, node, -e, 'fetch("http://127.0.0.1:3000/admin-login").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))']
+      interval: 5s
+      timeout: 5s
+      start_period: 15s
+      retries: 30
+  gateway:
+    image: caddy:2.11.9-alpine
+    pull_policy: never
+    environment:
+      ADMIN_PORT: ${ADMIN_PORT:-18881}
+    ports: ['127.0.0.1:${API_PORT:-18880}:80']
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./api:/srv/api:ro
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1/healthz]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+volumes:
+  database:
+  media:
+  imports:

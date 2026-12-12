@@ -6,10 +6,10 @@ import {useAdminProductSearch} from "./admin-product-search";
 
 
 import type {ProductServiceInfo} from "@/lib/types";
-import {FormEvent,useCallback,useEffect,useMemo,useState} from "react";
+import {FormEvent,useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {BadgeDollarSign,Box,Check,ChevronDown,Package,Plus,Search,Trash2,X} from "lucide-react";
 import {api} from "@/lib/api";
-import {AdminMediaManager} from "./admin-media-manager";
+import {AdminMediaManager, type MediaEditorHandle} from "./admin-media-manager";
 import {ProductPageHeader} from "./product-page-header";
 import {photoUploadTask,type PhotoJob} from "./variant-row-photos";
 import {VariantMatrix,type MatrixRow} from "./admin-variant-matrix";
@@ -31,6 +31,9 @@ function hasMeaningfulDescription(value:string){const blocks=decodeDescriptionBl
 
 export function AdminCatalogManager({productId,onChanged,onClose,focusSection}:{productId:string;focusSection?:string;onChanged:()=>void;onClose:()=>void}){
  const[product,setProduct]=useState<Product>();const[brands,setBrands]=useState<Brand[]>([]);const[categories,setCategories]=useState<Category[]>([]);const[attributes,setAttributes]=useState<Attribute[]>([]);const[message,setMessage]=useState("");const[busy,setBusy]=useState(false);const[dirty,setDirty]=useState(false);
+ const mediaEditor = useRef<MediaEditorHandle>(null);
+ const [mediaDirty, setMediaDirty] = useState(false);
+ const hasUnsavedChanges = dirty || mediaDirty;
  const [referencesReady,setReferencesReady]=useState(false);
  const [identity,setIdentity]=useState<{id:string;name:string;model:string;brandId:string}>();
  const load = useCallback(async () => {
@@ -53,7 +56,7 @@ export function AdminCatalogManager({productId,onChanged,onClose,focusSection}:{
    }
  }, []);
  useEffect(() => { void load(); void loadReferences(); }, [load, loadReferences]);
- useEffect(()=>{if(!dirty)return;function warn(event:BeforeUnloadEvent){event.preventDefault();event.returnValue=""}addEventListener("beforeunload",warn);return()=>removeEventListener("beforeunload",warn)},[dirty]);
+ useEffect(()=>{if(!hasUnsavedChanges)return;function warn(event:BeforeUnloadEvent){event.preventDefault();event.returnValue=""}addEventListener("beforeunload",warn);return()=>removeEventListener("beforeunload",warn)},[hasUnsavedChanges]);
  async function run(action:()=>Promise<unknown>,success:string){setBusy(true);setMessage("");try{await action();setMessage(success);await load();onChanged();return true}catch(error){setMessage(error instanceof Error?error.message:"ذخیره اطلاعات انجام نشد.");return false}finally{setBusy(false)}}
  const [revision,setRevision]=useState(0);
  const [retryPhotos,setRetryPhotos]=useState<(()=>Promise<void>) | null>(null);
@@ -65,7 +68,21 @@ export function AdminCatalogManager({productId,onChanged,onClose,focusSection}:{
  }},[loadedID,productId,focusSection]);
  if(!product || !identity || !referencesReady)return <section className="admin-editor"><div className="admin-editor-head"><h2>ویرایش محصول</h2><button type="button" onClick={onClose}>بستن</button></div><p role="status">{message||"در حال دریافت اطلاعات…"}</p>{message&&<button type="button" onClick={()=>{setMessage("");void load();void loadReferences();}}>تلاش دوباره</button>}</section>;
  const productKey=product.id;
- async function saveProduct(event:FormEvent<HTMLFormElement>){event.preventDefault();const f=new FormData(event.currentTarget);const state=String(f.get("state")||"draft");const category=String(f.get("primary_category_id")||"");const shortDescription=String(f.get("short_description")||"").trim();const description=String(f.get("description")||"");if(state==="active"){const missing=[!category&&"دسته اصلی",!shortDescription&&"معرفی کوتاه",!hasMeaningfulDescription(description)&&"توضیحات محصول",!product?.media.some(item=>item.kind==="image"&&item.is_primary)&&"تصویر اصلی",!product?.variants.some(item=>item.is_active&&(item.price_rial||0)>0)&&"قیمت معتبر"].filter(Boolean);if(missing.length){setMessage(`انتشار انجام نشد؛ این موارد را کامل کنید: ${missing.join("، ")}.`);return}}const saved=await run(()=>api(`/admin/products/${productKey}`,{method:"PATCH",body:JSON.stringify({name:f.get("name"),slug:f.get("slug"),model:f.get("model"),brand_id:f.get("brand_id")||null,primary_category_id:category||null,state,short_description:shortDescription,description,category_ids:f.getAll("category_ids").map(String)})}),state==="active"?"محصول با موفقیت منتشر شد.":"اطلاعات اصلی محصول ذخیره شد.");if(saved)setDirty(false)}
+ async function saveProduct(event:FormEvent<HTMLFormElement>) {
+   event.preventDefault(); if(busy)return;
+   const f=new FormData(event.currentTarget); const state=String(f.get("state")||"draft");
+   const category=String(f.get("primary_category_id")||""); const shortDescription=String(f.get("short_description")||"").trim(); const description=String(f.get("description")||"");
+   if(dirty && state==="active") {
+     const hasPrimary=mediaEditor.current?.hasPrimary() ?? product?.media.some(item=>item.kind==="image"&&item.is_primary);
+     const missing=[!category&&"دسته اصلی",!shortDescription&&"معرفی کوتاه",!hasMeaningfulDescription(description)&&"توضیحات محصول",!hasPrimary&&"تصویر اصلی",!product?.variants.some(item=>item.is_active&&(item.price_rial||0)>0)&&"قیمت معتبر"].filter(Boolean);
+     if(missing.length){setMessage(`انتشار انجام نشد؛ این موارد را کامل کنید: ${missing.join("، ")}.`);return;}
+   }
+   const saved=await run(async()=>{
+     if(mediaDirty)await mediaEditor.current?.save();
+     if(dirty)await api(`/admin/products/${productKey}`,{method:"PATCH",body:JSON.stringify({name:f.get("name"),slug:f.get("slug"),model:f.get("model"),brand_id:f.get("brand_id")||null,primary_category_id:category||null,state,short_description:shortDescription,description,category_ids:f.getAll("category_ids").map(String)})});
+   },"تغییرات محصول ذخیره شد.");
+   if(saved)setDirty(false);
+ }
  async function saveProductAttributes(values:ProductValue[]){await run(()=>api(`/admin/products/${productKey}/attributes`,{method:"PUT",body:JSON.stringify({attributes:values})}),"ویژگی‌های محصول ذخیره شد.")}
  async function saveVariant(value:VariantInput,id?:string){await run(()=>api(id?`/admin/variants/${id}`:`/admin/products/${productKey}/variants`,{method:id?"PATCH":"POST",body:JSON.stringify(value)}),id?"تنوع به‌روزرسانی شد.":"تنوع جدید ایجاد شد.")}
  async function saveMatrix(rows:MatrixRow[],photos:PhotoJob[]){
@@ -88,14 +105,15 @@ export function AdminCatalogManager({productId,onChanged,onClose,focusSection}:{
    if(!product || busy || !window.confirm(`فروش همهٔ تنوع‌های «${product.name}» متوقف شود؟ محصول با برچسب ناموجود نمایش داده می‌شود و تعداد انبار حفظ می‌شود.`))return;
    await run(()=>api(`/admin/products/${product.id}/stop-sales`,{method:"POST"}),"فروش متوقف شد. برای شروع دوباره، تنوع موردنظر را فعال کنید.");
  }
- function closeEditor(){if(dirty&&!window.confirm("تغییرات اطلاعات اصلی محصول ذخیره نشده است. بدون ذخیره خارج می‌شوید؟"))return;onClose()}
+ function closeEditor(){if(hasUnsavedChanges&&!window.confirm("تغییرات محصول ذخیره نشده است. بدون ذخیره خارج می‌شوید؟"))return;onClose()}
  function discardIdentity(){
    if(!product || !window.confirm("تغییرات اطلاعات محصول کنار گذاشته شود؟"))return;
    setIdentity({id:product.id,name:product.name,model:product.model||"",brandId:product.brand_id});
-   setRevision(n=>n+1);setDirty(false);setMessage("");
+   mediaEditor.current?.discard();
+   setRevision(n=>n+1);setDirty(false);setMessage("");void load();
  }
  return <section className="product-workbench" aria-busy={busy}>
-  <ProductPageHeader title={product.name} state={product.state} form="admin-product-info" dirty={dirty} busy={busy} back={closeEditor} discard={discardIdentity}/>
+  <ProductPageHeader title={product.name} state={product.state} form="admin-product-info" dirty={hasUnsavedChanges} busy={busy} back={closeEditor} discard={discardIdentity}/>
   {message && <p className="product-notice" role="status">{message}</p>}
   <div className="product-columns">
     <div className="product-main-column">
@@ -104,12 +122,12 @@ export function AdminCatalogManager({productId,onChanged,onClose,focusSection}:{
         <label className="wide">معرفی کوتاه<small>یک جمله روشن درباره کاربرد و مزیت اصلی محصول</small><input name="short_description" defaultValue={product.short_description}/></label><label className="wide">دسته اصلی<select name="primary_category_id" defaultValue={product.primary_category_id}><option value="">انتخاب دسته اصلی</option>{categories.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         <details><summary>دسته‌های تکمیلی</summary><CategoryPicker categories={categories} initial={product.category_ids}/></details>
       </form>
-  <AdminMediaManager productId={productKey} items={product.media} variants={product.variants} attributes={attributes.filter(attribute=>attribute.is_variant_axis)} refresh={load}/>
+  <AdminMediaManager key={`${productKey}:media`} editorRef={mediaEditor} disabled={busy} onDirtyChange={setMediaDirty} productId={productKey} items={product.media} variants={product.variants} attributes={attributes.filter(attribute=>attribute.is_variant_axis)}/>
       <section className="product-panel">
         <AdminDescriptionEditor key={productKey+revision} form="admin-product-info" initial={product.description} onChange={()=>setDirty(true)}/>
       </section>
   <div id="admin-product-variants" className="admin-subsection admin-variants-section"><div className="admin-section-title"><div><p>قیمت، موجودی و مدل‌های قابل خرید</p><h3>قیمت و موجودی</h3><small>هر تنوع یک SKU، قیمت و موجودی مستقل دارد. برای محصول ساده فقط یک تنوع کافی است.</small></div><span>{product.variants.length.toLocaleString("fa-IR")} تنوع</span></div><div className="admin-variant-summary"><span><Package/><b>{product.variants.filter(item=>item.is_active).length.toLocaleString("fa-IR")}</b><small>فعال</small></span><span><Box/><b>{product.variants.reduce((sum,item)=>sum+Math.max(0,item.on_hand-item.reserved),0).toLocaleString("fa-IR")}</b><small>موجودی قابل فروش</small></span><span><BadgeDollarSign/><b>{product.variants.filter(item=>(item.price_rial||0)>0).length.toLocaleString("fa-IR")}</b><small>دارای قیمت</small></span></div><div className="admin-variant-list">{product.variants.map((item,index)=><VariantForm key={`${item.id}:${item.price_rial}:${item.on_hand}:${item.is_active}`} index={index} value={item} attributes={attributes.filter(attribute=>attribute.is_variant_axis)} disabled={busy} save={value=>saveVariant(value,item.id)}/>)}</div><details className="admin-add-variant"><summary><Plus/> افزودن تنوع جدید</summary><VariantForm index={product.variants.length} attributes={attributes.filter(attribute=>attribute.is_variant_axis)} disabled={busy} save={value=>saveVariant(value)}/></details></div>
-  <VariantMatrix key={productKey} axes={attributes.filter(a=>a.is_variant_axis)} variants={product.variants} prefix={product.slug} busy={busy || !!retryPhotos} media={product.media} save={saveMatrix}/>
+  <VariantMatrix key={`${productKey}:variants`} axes={attributes.filter(a=>a.is_variant_axis)} variants={product.variants} prefix={product.slug} busy={busy || !!retryPhotos} media={product.media} save={saveMatrix}/>
   {retryPhotos && <button type="button" disabled={busy} onClick={()=>void retryPhotos()}>ادامهٔ بارگذاری عکس‌های تنوع</button>}
   <ProductAttributes attributes={attributes.filter(item=>!item.is_variant_axis)} values={product.attributes} disabled={busy} save={saveProductAttributes}/>
   <form key={productKey+"-service"} id="service-info" className="admin-editor-grid" onSubmit={event=>{
@@ -126,7 +144,7 @@ export function AdminCatalogManager({productId,onChanged,onClose,focusSection}:{
     <label>اقلام داخل جعبه<textarea name="contents" maxLength={2000} defaultValue={product.service_info?.box_contents}/></label>
     <button disabled={busy}>ذخیره اطلاعات خدمات محصول</button>
   </form>
-  <AdminProductSEO key={productKey} productId={productKey} productName={product.name} shortDescription={product.short_description} slug={product.slug} seo={product.seo} refresh={load}/>
+  <AdminProductSEO key={`${productKey}:seo`} productId={productKey} productName={product.name} shortDescription={product.short_description} slug={product.slug} seo={product.seo} refresh={load}/>
   <RelatedProductsManager productId={productKey}/>
   <AttributeManager attributes={attributes} disabled={busy} refresh={loadReferences}/>
     </div>
