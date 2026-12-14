@@ -2,6 +2,7 @@
 <html lang="fa" dir="rtl">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="studio-live" content="__LIVE__">
 <meta name="studio-token" content="__TOKEN__">
 <title>استودیوی طراحی فروشگاه</title>
 <style>
@@ -50,6 +51,13 @@ iframe{position:absolute;top:0;left:50%;border:0;transform-origin:top left;backg
 #edit button{width:auto;margin:0;padding:4px 8px;font-size:13px}
 #value{font:inherit;width:100%;margin-top:8px;resize:vertical;border:1px solid #becdc7;border-radius:8px;padding:8px}
 #library{margin-bottom:16px}
+#layoutButtons{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+#layoutButtons button{width:auto;flex:1 1 auto;padding:7px 10px;margin:0;font-size:13px;border:1px solid #bfd8d1;background:white;color:#11604e}
+#layoutButtons button:disabled{opacity:.42;cursor:default}
+#sectionHelp:not(:empty){display:block;margin-top:10px}
+
+#fields input:read-only{cursor:pointer;background:#f1f8f6;color:#105947}
+#fields input:read-only:focus{outline:2px solid #106256}
 #cancel{background:white;color:#146453;border:1px solid #aacdc2}
 #location{font-weight:bold;color:#146453;margin-top:12px}
 #current small{display:block}
@@ -62,20 +70,82 @@ iframe{position:absolute;top:0;left:50%;border:0;transform-origin:top left;backg
 #sourceHint{display:block;color:#175246}
 .row .linked{font-weight:bold;color:#086456}
 #sampleNotice{color:#175246}
+#project{margin-top:20px;padding:18px 22px}
+#project .picker{margin:0;width:auto;padding:8px 18px}
+#project #examples{width:auto;margin:0;padding:8px 14px}
+#projectResults{display:grid;gap:8px;max-height:380px;overflow:auto}
+#projectResults article{padding:12px 16px;border-radius:12px}
+#projectResults bdi{overflow-wrap:anywhere;font:14px monospace}
+#projectResults button{width:auto;margin:0;padding:6px 12px;font-size:14px}
+#projectResults [data-status=manual] .tag{background:#fff1d2;color:#764915}
+#projectResults [data-status=other] .tag{background:#eef1f3;color:#465564}
+#projectCount:not(:empty){margin:14px 0;color:#153e37;font-weight:bold}
+#projectFilter{max-width:250px;margin:10px 0}
+#contentDialog{padding:0;border:none;border-radius:18px;width:min(460px,94vw);color:inherit;font:inherit}
+#contentDialog::backdrop{background:#102e2a80}
+#contentDescription{display:block;width:100%;margin-top:8px;padding:8px;font:inherit;resize:vertical;border:1px solid #becdc7;border-radius:8px}
+#contentNoindex{width:auto;margin:0}
+#contentPath{display:block;text-align:left}
+#contentError{color:#982d1c}
+#pageActions button,#contentDialog button{width:auto;flex:1;padding:8px 12px;font-size:14px;margin-top:12px}
+#pageActions button,#cancelPage{color:#096656;background:#edf7f3}
+#pageStatus:not(:empty){display:block;color:#146453;margin-top:10px}
+#history button,#addressActions button{width:auto;flex:1;margin-top:8px;padding:8px 10px;font-size:13px}
+#history button{background:#edf7f3;color:#096656}
+#history small{display:block;margin-top:6px}
+#addressActions #removePage,#layoutButtons #removeSection{color:#973823;border:1px solid #e8bbb3;background:#fff8f5}
+#layoutButtons button:disabled{cursor:default}
+#fullPreview{margin-top:10px;background:#153e37}
+#liveDialog{border:0;border-radius:16px;width:min(1440px,96vw);max-width:96vw;padding:16px;color:inherit;font:inherit}
+#liveDialog::backdrop{background:#102e2a99}
+#liveDialog button,#liveDialog select,#liveDialog input{width:auto;max-width:100%;margin:0;padding:7px 12px}
+#liveControls{margin-block:10px}
+#liveControls>*{flex:1 1 170px}
+#liveFrame{display:block;position:static;transform:none;width:100%;max-width:100%;height:65vh;margin:12px auto 0;border:1px solid #dce5e1;border-radius:10px}
+#liveNote{display:block;margin-top:8px}
 </style>
 <header><div><strong>استودیوی طراحی فروشگاه</strong><span>نسخهٔ محلی</span></div></header>
 <main>
-<h1>طراحی و ویرایش بخش‌های فروشگاه</h1>
-<p>بخش تازه بسازید یا متن و تصویر یک بخش ذخیره‌شده را در قالب محلی تغییر دهید.</p>
+<h1>طراحی صفحه‌های فروشگاه</h1>
+<p>صفحه و بخش را انتخاب کنید یا یک طرح تازه به قالب محلی اضافه کنید.</p>
+<fieldset id="project">
+<div class="line"><h2>بررسی طرح آماده</h2>
+<div class="line"><button type="button" id="examples">بررسی چهار نمونه</button><label class="picker">انتخاب پوشهٔ طرح<input id="folder" type="file" webkitdirectory multiple aria-label="انتخاب پوشهٔ طرح"></label></div></div>
+<small>فایل‌های طراحی روی همین رایانه بررسی می‌شوند. کد طرح اجرا نمی‌شود و تا تأیید شما تغییری در قالب ثبت نمی‌شود.</small>
+<p role="status" id="projectCount"></p>
+<select hidden id="projectFilter" aria-label="فیلتر نتیجهٔ بررسی"><option value="">همهٔ فایل‌ها</option><option value="convertible">قابل تبدیل</option><option value="connected">متصل به همین کیت</option><option value="manual">نیازمند بررسی دستی</option><option value="other">بدون بخش نمایشی</option></select>
+<div id="projectResults"></div>
+</fieldset>
 <div class="grid">
 <div>
 <fieldset id="library" hidden>
-<h2>بخش‌های ذخیره‌شده</h2>
-<label id="sectionPicker">انتخاب بخش<select id="sections"></select></label>
+<h2>صفحه‌های قالب</h2>
+<div id="sectionPicker">
+<label>صفحه<select id="pageSelect"></select></label>
+<button type="button" id="fullPreview" hidden>پیش‌نمایش کامل صفحه</button>
+<div class="line" id="pageActions"><button type="button" id="newPage">+ صفحهٔ اختصاصی</button><button type="button" id="pageSettings" hidden>تنظیمات صفحه</button></div>
+<details id="addressActions" hidden>
+<summary>تغییر نشانی یا حذف صفحه</summary>
+<label>نشانی کوتاه جدید<input id="nextKey" dir="ltr" required maxlength="80" pattern="[a-z0-9][a-z0-9_\-]{0,79}"></label>
+<small>فقط در پروژهٔ محلی. تغییر نشانی صفحهٔ منتشرشده نیازمند انتقال محتوا و تنظیم پیوندها در سرور است.</small>
+<div class="line"><button type="button" id="renamePage">تغییر نشانی</button><button type="button" id="removePage">حذف از قالب</button></div>
+</details>
+<div id="history" hidden><div class="line"><button id="undo" type="button"></button><button id="redo" type="button"></button></div>
+<small>تاریخچهٔ همین اجرای استودیو بین صفحه‌ها مشترک است. تغییر ساختار قالب یا ویرایش بیرون از استودیو می‌تواند آن را پاک کند.</small></div>
+<small id="pageStatus" role="status"></small>
+<label>بخش‌های صفحه به ترتیب نمایش<select id="sections"></select></label>
+<small id="sectionHelp"></small>
+<details><summary>چیدمان و تکثیر بخش</summary>
+<small>هر تغییر بلافاصله در فایل قالب محلی ذخیره می‌شود.</small>
+<div id="layoutButtons">
+<button type="button" id="moveUp">بالاتر ↑</button><button type="button" id="moveDown">پایین‌تر ↓</button><button type="button" id="toggleSection"></button>
+<button type="button" id="copySection">تکثیر بخش</button><button type="button" id="removeSection">حذف بخش</button>
+</div></details>
+</div>
 <button id="openSection" type="button">باز کردن برای ویرایش</button>
 <div id="current" hidden>
 <p id="location"></p>
-<small>محتوا فقط در همین بخش تغییر می‌کند. نام فیلدها برای همهٔ بخش‌های هم‌نوع مشترک است.</small>
+<small id="editHelp">محتوا فقط در همین بخش تغییر می‌کند. نام فیلدها برای همهٔ بخش‌های هم‌نوع مشترک است.</small>
 <button type="button" id="cancel">بازگشت به فهرست</button>
 </div>
 </fieldset>
@@ -83,12 +153,12 @@ iframe{position:absolute;top:0;left:50%;border:0;transform-origin:top left;backg
 <fieldset>
 <div class="line"><h2>۱. انتخاب بخش</h2><button type="button" id="sample">نمونهٔ آماده</button></div>
 <label>فایل‌های طراحی
-<span class="picker">انتخاب فایل از دستگاه<input type="file" id="files" accept=".jsx,.tsx,.css" multiple></span></label>
+<span class="picker">انتخاب فایل از دستگاه<input type="file" id="files" accept=".jsx,.tsx,.html,.htm,.css" multiple></span></label>
 <p id="selection" dir="auto"></p>
-<small>یک فایل JSX یا TSX ثابت و در صورت نیاز فایل CSS آن را با هم انتخاب کنید.</small>
+<small>یک فایل HTML، JSX یا TSX ثابت و در صورت نیاز فایل CSS آن را با هم انتخاب کنید.</small>
 <label>نام بخش در پنل<input required maxlength="100" id="title" placeholder="مثلاً بنر تابستان"></label>
 <label>افزودن به انتهای<select id="kind">
-<option value="home">صفحهٔ اصلی</option><option value="category">صفحهٔ دسته‌بندی</option><option value="product">صفحهٔ محصول</option><option value="page">صفحهٔ محتوایی</option>
+<option value="home">صفحهٔ اصلی</option><option value="category">صفحهٔ دسته‌بندی</option><option value="product">صفحهٔ محصول</option><option value="page">الگوی صفحهٔ محتوایی</option>
 </select></label>
 <details id="advanced"><summary>شناسهٔ بخش</summary><input aria-label="شناسهٔ بخش" dir="ltr" id="slug" maxlength="50" required pattern="[a-z][a-z0-9\-]{0,49}"><small>از حروف کوچک انگلیسی، عدد و خط تیره استفاده کنید.</small></details>
 <button>بررسی فایل‌ها</button>
@@ -106,21 +176,47 @@ iframe{position:absolute;top:0;left:50%;border:0;transform-origin:top left;backg
 <div id="edit" hidden>
 <div class="line"><b id="editing"></b><button type="button" id="resetEdit">بازگشت به مقدار اصلی</button></div>
 <label id="bindingLabel">منبع محتوا<select id="binding"></select></label>
+<button type="button" id="projectImage" hidden>استفاده از عکس همین طرح</button>
 <small id="sourceHint"></small>
 <textarea dir="auto" id="value" aria-label="مقدار اولیه" maxlength="12000" rows="2"></textarea>
 <label id="replacement"><span class="picker">انتخاب عکس جایگزین<input id="photo" type="file" accept="image/png,image/jpeg,image/webp"></span>
 <small>PNG، JPEG یا WebP تا مجموع ۸ مگابایت. عکس قبلی حفظ می‌شود.</small></label>
 </div>
-<div class="line"><h2>۲. نام فیلدها در پنل</h2><span class="tag" id="count"></span></div>
-<p>کنار هر مقدار اولیه، نامی بنویسید که برای فروشنده روشن باشد.</p>
+<div class="line"><h2 id="fieldsTitle">۲. نام فیلدها در پنل</h2><span class="tag" id="count"></span></div>
+<p id="fieldsHelp">کنار هر مقدار اولیه، نامی بنویسید که برای فروشنده روشن باشد.</p>
 <div id="fields"></div>
 <details><summary>فایل‌هایی که تغییر می‌کنند</summary><ul dir="ltr" id="paths"></ul></details>
 <button type="button" id="apply">افزودن به قالب محلی</button>
 </fieldset></section>
-<article id="done" hidden tabindex="-1"><h2 id="success">بخش به قالب محلی اضافه شد</h2><p id="result"></p><ul dir="ltr" id="saved"></ul><p>فروشگاه آنلاین تغییری نکرده است. برای دیدن نتیجه، پیش‌نمایش محلی قالب را باز کنید.</p><button id="again">افزودن بخش دیگر</button></article>
+<article id="done" hidden tabindex="-1"><h2 id="success">بخش به قالب محلی اضافه شد</h2><p id="result"></p><ul dir="ltr" id="saved"></ul><p>فروشگاه آنلاین تغییری نکرده است. برای دیدن نتیجه، پیش‌نمایش محلی قالب را باز کنید.</p><div id="handoff" hidden><a id="downloadChanges">دانلود تغییرات برای پنل</a><p>در «محتوای قالب فروشگاه» همین صفحه و بخش را انتخاب کنید و فایل را در «دریافت تغییرات از استودیو» باز کنید. فایل فقط شامل تغییرات محتوای ثابت این ذخیره است. تغییر ساختار، عنوان فیلد یا منبع داده به انتشار نسخهٔ قالب نیاز دارد.</p></div><button id="again">افزودن بخش دیگر</button></article>
 <p id="error" hidden role="alert"></p>
 </div>
 </div>
 </main>
+<dialog id="liveDialog" aria-labelledby="liveTitle">
+<div class="line"><strong id="liveTitle"></strong><select id="liveSize" aria-label="عرض نمایش فروشگاه"><option value="100%">تمام عرض</option><option value="390px">موبایل</option></select><button type="button" id="closePreview">بازگشت</button></div>
+<div class="line" id="liveControls">
+<select id="liveChoice" aria-label="نمونه از فروشگاه"></select>
+<input dir="auto" id="liveSlug" placeholder="نشانی کوتاه محصول یا دسته" aria-label="نشانی کوتاه محصول یا دسته">
+<button id="loadPreview" type="button">نمایش</button>
+</div>
+<small id="liveNote" role="status"></small>
+<iframe hidden id="liveFrame" title="پیش‌نمایش کامل فروشگاه" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe>
+</dialog>
+<dialog id="contentDialog" aria-labelledby="dialogTitle">
+<form id="contentForm">
+<fieldset>
+<h2 id="dialogTitle">ساخت صفحهٔ اختصاصی</h2>
+<p id="contentHint"></p>
+<label>عنوان صفحه در جست‌وجو<input required maxlength="120" id="contentTitle" placeholder="دربارهٔ ما"></label>
+<label>نشانی صفحه<input required dir="ltr" id="contentKey" maxlength="80" placeholder="about" pattern="[a-z0-9][a-z0-9_\-]{0,79}"></label>
+<small dir="ltr" id="contentPath"></small>
+<label>توضیحات جست‌وجو<textarea id="contentDescription" rows="3" maxlength="400"></textarea></label>
+<label><input id="contentNoindex" type="checkbox"> در نتایج جست‌وجو نمایش داده نشود</label>
+<p id="contentError" role="alert"></p>
+<div class="line"><button id="submitPage">ساخت صفحه</button><button type="button" id="cancelPage">انصراف</button></div>
+</fieldset>
+</form>
+</dialog>
 <script src="/studio.js"></script>
 </html>

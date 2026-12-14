@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, Eye, ImagePlus, LayoutTemplate, LoaderCircle, Monitor, Plus, RotateCcw, Save, Smartphone } from "lucide-react";
+import {AdminStoreSettings,storeAreas,type StoreArea} from "./admin-store-settings";
 import Link from "next/link";
 import {useGuardedNavigation} from "./admin-navigation-guard";
 import { api } from "@/lib/api";
@@ -11,6 +12,7 @@ import {useStorefrontFeatures} from "./use-storefront-features";
 import {StorefrontNavigation} from "./storefront-navigation";
 import { ThemeImports } from "./theme-imports";
 import { StorefrontRules } from "./storefront-rules";
+import { StudioContent,uploadContentImage } from "./studio-content";
 import { EditorialImagePicker } from "./editorial-image-picker";
 
 type Block={id:string;title:string;text:string};
@@ -86,12 +88,19 @@ export function AdminStorefrontContent({storefrontOrigin}:{storefrontOrigin?:str
    return ()=>controller.abort();
  },[schemaKey,retry]);
  useEffect(()=>setQuery(""),[template?.id]);
+ const [storeArea,setStoreArea]=useState<StoreArea>();
  const [previewItem,setPreviewItem]=useState<{url:string;id:string}>();
  const [target,setTarget]=useState<{section:string;field:string}|null>(null);
  useEffect(()=>{
    function listener(event:MessageEvent){
      if(!previewOrigin || !frame.current || event.origin!==previewOrigin ||
-        event.source!==frame.current.contentWindow || event.data?.type!=="commerce:select-section") return;
+        event.source!==frame.current.contentWindow) return;
+     if(event.data?.type==="commerce:select-store"){
+       const area=event.data.area;
+       if(!busy&&typeof area==="string"&&Object.hasOwn(storeAreas,area))setStoreArea(area as StoreArea);
+       return;
+     }
+     if(event.data?.type!=="commerce:select-section")return;
      const section=template?.document.sections.find(s=>s.id===event.data.id);
      if(!section)return;
      const id=event.data.resourceId;
@@ -102,7 +111,7 @@ export function AdminStorefrontContent({storefrontOrigin}:{storefrontOrigin?:str
    }
    window.addEventListener("message",listener);
    return ()=>window.removeEventListener("message",listener);
- },[previewOrigin,template,preview]);
+ },[previewOrigin,template,preview,busy]);
  useEffect(()=>{
    if(!target || !current || target.section!==current.id)return;
    if(!definition?.fields.some(f=>f.key===target.field)&&!(productMain&&["image","name"].includes(target.field)))return;
@@ -118,7 +127,7 @@ export function AdminStorefrontContent({storefrontOrigin}:{storefrontOrigin?:str
  async function uploadImage(file:File|undefined,key:string){
   if(!file||!current||busy||!canWrite||current.settings[key]?.includes("{{"))return;
   const sectionID=current.id;setBusy(true);setMessage("");
-  try{const body=new FormData();body.set("file",file);const media=await api<{url:string}>("/admin/content/media",{method:"POST",body});setTemplate(t=>t?{...t,document:{...t.document,sections:t.document.sections.map(s=>s.id===sectionID?{...s,settings:{...s.settings,[key]:publicMediaUrl(media.url)}}:s)}}:t);setDirty(true);setPublishing(false);setMessage("تصویر بارگذاری شد؛ برای نمایش نتیجه پیش‌نویس را ذخیره کنید.")}catch(e){setMessage(e instanceof Error?e.message:"بارگذاری تصویر انجام نشد.")}finally{setBusy(false)}
+  try{const url=await uploadContentImage(file);setTemplate(t=>t?{...t,document:{...t.document,sections:t.document.sections.map(s=>s.id===sectionID?{...s,settings:{...s.settings,[key]:url}}:s)}}:t);setDirty(true);setPublishing(false);setMessage("تصویر بارگذاری شد؛ برای نمایش نتیجه پیش‌نویس را ذخیره کنید.")}catch(e){setMessage(e instanceof Error?e.message:"بارگذاری تصویر انجام نشد.")}finally{setBusy(false)}
  }
  async function showPreview(t:Template){
   if(!previewOrigin){setMessage("نشانی فروشگاه برای پیش‌نمایش تنظیم نشده است.");return}
@@ -131,17 +140,22 @@ export function AdminStorefrontContent({storefrontOrigin}:{storefrontOrigin?:str
  async function restore(release:Release){if(!template)return;setBusy(true);try{const saved=await api<Template>(`/admin/storefront/templates/${template.id}/restore`,{method:"POST",body:JSON.stringify({revision:template.revision,release_id:release.id})});setTemplate(saved);setTemplates(items=>items.map(t=>t.id===saved.id?saved:t));setDirty(false);setMessage("نسخه قبلی در پیش‌نویس باز شد. برای نمایش عمومی آن را منتشر کنید.");await showPreview(saved)}catch(e){setMessage(e instanceof Error?e.message:"بازگرداندن انجام نشد.")}finally{setBusy(false)}}
  async function assign(event:React.FormEvent<HTMLFormElement>){event.preventDefault();if(!template)return;const data=new FormData(event.currentTarget);setBusy(true);try{await api("/admin/storefront/assignments",{method:"PUT",body:JSON.stringify({kind:template.kind,resource_key:data.get("resource_key"),template_id:template.id})});setMessage("قالب به صفحه انتخاب‌شده اختصاص داده شد.")}catch(e){setMessage(e instanceof Error?e.message:"اختصاص قالب انجام نشد.")}finally{setBusy(false)}}
 
- return <section className="sf-builder"><StorefrontNavigation active="theme" features={features} dirty={dirty} busy={busy}/><div className="sf-content-intro"><span><LayoutTemplate size={25}/></span><div><h2>محتوای قالب فروشگاه</h2><p>صفحه را انتخاب کنید و «پیش‌نمایش» را بزنید. روی تصویر یا متن موردنظر کلیک کنید، تغییرات را در پیش‌نویس ذخیره کنید و پس از بررسی، «انتشار» را بزنید.</p></div></div>
+ return <section className="sf-builder">
+  {template&&storeArea&&<AdminStoreSettings editor={{area:storeArea,close:()=>setStoreArea(undefined),saved:()=>{
+    setStoreArea(undefined);setBusy(true);setMessage("تنظیمات مشترک فروشگاه ذخیره شد.");
+    void showPreview(template).catch(()=>setMessage("تنظیمات ذخیره شد. پیش‌نمایش را دوباره باز کنید.")).finally(()=>setBusy(false));
+  }}}/>}
+  <StorefrontNavigation active="theme" features={features} dirty={dirty} busy={busy}/><div className="sf-content-intro"><span><LayoutTemplate size={25}/></span><div><h2>محتوای قالب فروشگاه</h2><p>صفحه را انتخاب کنید و «پیش‌نمایش» را بزنید. روی تصویر یا متن موردنظر کلیک کنید، تغییرات را در پیش‌نویس ذخیره کنید و پس از بررسی، «انتشار» را بزنید.</p></div></div>
  {loading&&<div className="sf-content-loading" role="status"><LoaderCircle size={20} className="sf-spin"/>در حال دریافت صفحات فروشگاه…</div>}
  {loadError&&<div className="sf-notice" data-kind="error" role="alert"><AlertCircle size={19}/><p>{loadError}</p><button className="sf-secondary" type="button" onClick={()=>void refresh()}>تلاش دوباره</button></div>}
  {!loading&&!loadError&&!templates.length&&!canRegister&&<div className="sf-content-empty"><span><LayoutTemplate size={30}/></span><div><h3>هنوز صفحه‌ای برای ویرایش وجود ندارد</h3><p>از مدیر فروشگاه بخواهید صفحات قالب را فعال کند. اگر فروشگاه از اسلایدهای مستقل استفاده می‌کند، آن‌ها را از نوار بالا ویرایش کنید.</p></div></div>}
-  {template&&<><div className="sf-builder-toolbar"><label>صفحه<select aria-label="صفحه" value={template?.id||""} disabled={busy||dirty} onChange={event=>{const t=templates.find(t=>t.id===event.target.value);setTemplate(t);setPreview("");setResource("");setMessage("");setPublishing(false)}}>{templates.map(t=><option key={t.id} value={t.id}>{t.name} · {kinds[t.kind]}</option>)}</select></label><span className="sf-builder-status" data-dirty={dirty}>{dirty?"تغییرات ذخیره‌نشده":template?.published_release_id?"دارای نسخه منتشرشده":"پیش‌نویس"}</span><button className="secondary" disabled={busy||dirty||!template} onClick={()=>{if(!template)return;setBusy(true);showPreview(template).catch(e=>setMessage(e.message)).finally(()=>setBusy(false))}}><Eye size={16}/>پیش‌نمایش</button>{canWrite&&<>{dirty&&<button type="button" className="secondary" disabled={busy} onClick={()=>void reloadDraft()}>کنارگذاشتن تغییرات</button>}<button className="inventory-primary" disabled={!manifest||!dirty||busy} onClick={()=>void save()}><Save size={16}/>{busy?"در حال انجام…":"ذخیره پیش‌نویس"}</button><button className="secondary" disabled={!manifest||busy||dirty||!template} onClick={()=>setPublishing(true)}>انتشار</button></>}</div>
+  {template&&<><div className="sf-builder-toolbar"><label>صفحه<select aria-label="صفحه" value={template?.id||""} disabled={busy||dirty} onChange={event=>{const t=templates.find(t=>t.id===event.target.value);setTemplate(t);setPreview("");setResource("");setMessage("");setPublishing(false)}}>{templates.map(t=><option key={t.id} value={t.id}>{t.name} · {t.kind==="page"?"/pages/"+t.key:kinds[t.kind]+(t.key==="default"?"":" · "+t.key)}</option>)}</select></label><span className="sf-builder-status" data-dirty={dirty}>{dirty?"تغییرات ذخیره‌نشده":template?.published_release_id?"دارای نسخه منتشرشده":"پیش‌نویس"}</span><button className="secondary" disabled={busy||dirty||!template} onClick={()=>{if(!template)return;setBusy(true);showPreview(template).catch(e=>setMessage(e.message)).finally(()=>setBusy(false))}}><Eye size={16}/>پیش‌نمایش</button>{canWrite&&<>{dirty&&<button type="button" className="secondary" disabled={busy} onClick={()=>void reloadDraft()}>کنارگذاشتن تغییرات</button>}<button className="inventory-primary" disabled={!manifest||!dirty||busy} onClick={()=>void save()}><Save size={16}/>{busy?"در حال انجام…":"ذخیره پیش‌نویس"}</button><button className="secondary" disabled={!manifest||busy||dirty||!template} onClick={()=>setPublishing(true)}>انتشار</button></>}</div>
   {schema?.key===schemaKey&&schema.error&&<div role="alert" className="sf-notice">{schema.error}<button type="button" onClick={()=>setRetry(n=>n+1)}>تلاش دوباره</button></div>}
   {message&&<p role="status" className="sf-builder-feedback">{message}</p>}
   {publishing&&<div className="sf-builder-confirm"><p>محتوای ذخیره‌شده این صفحه برای مشتریان منتشر شود؟</p><button className="inventory-primary" disabled={busy} onClick={()=>void publish()}><Check size={16}/>تأیید انتشار</button><button className="secondary" disabled={busy} onClick={()=>setPublishing(false)}>انصراف</button></div>}
   <div className="sf-builder-pane-tabs" role="group" aria-label="نمای ویرایشگر">{[["sections","بخش‌ها"],["preview","پیش‌نمایش"],["settings","تنظیمات"]].map(([key,label])=><button key={key} type="button" aria-pressed={pane===key} onClick={()=>setPane(key)}>{label}</button>)}</div>
   <div className="sf-builder-grid" data-pane={pane}>
-   <div className="sf-builder-tree sf-builder-pane" data-panel="sections"><div className="sf-builder-pane-title"><b>بخش‌های محتوا</b><small>{template.document.sections.length.toLocaleString("fa-IR")} بخش</small></div>{manifest?<SectionList sections={template.document.sections} definitions={manifest.sections} selected={selected} query={query} search={setQuery}
+   <div className="sf-builder-tree sf-builder-pane" data-panel="sections"><div className="sf-builder-pane-title"><b>بخش‌های محتوا</b><small>{template.document.sections.length.toLocaleString("fa-IR")} بخش</small></div>{manifest?<SectionList origin={previewOrigin} sections={template.document.sections} definitions={manifest.sections} selected={selected} query={query} search={setQuery}
      choose={id=>{setSelected(id);setTarget(null);setPane("settings")}}/>:!schema?.error&&<p>در حال دریافت بخش‌ها…</p>}<details className="sf-builder-history"><summary>نسخه‌های منتشرشده محتوا</summary>{releases.map(release=><div key={release.id}><time>{new Date(release.created_at).toLocaleString("fa-IR")}</time>{canWrite&&<button type="button" className="secondary" disabled={busy||dirty} onClick={()=>void restore(release)}><RotateCcw size={14}/>بازگرداندن</button>}</div>)}{!releases.length&&<p>هنوز نسخه‌ای منتشر نشده است.</p>}</details></div>
    <div className="sf-builder-preview sf-builder-pane" data-panel="preview"><div className="sf-builder-preview-toolbar"><div role="group" aria-label="اندازه پیش‌نمایش"><button type="button" aria-label="پیش‌نمایش دسکتاپ" aria-pressed={device==="desktop"} onClick={()=>{setDevice("desktop");setActualSize(false)}}><Monitor size={17}/></button><button type="button" aria-label="پیش‌نمایش موبایل" aria-pressed={device==="mobile"} onClick={()=>{setDevice("mobile");setActualSize(false)}}><Smartphone size={17}/></button>
      {preview&&<button type="button" className="sf-preview-scale" aria-pressed={actualSize}
@@ -155,6 +169,13 @@ export function AdminStorefrontContent({storefrontOrigin}:{storefrontOrigin?:str
    <div className="sf-builder-properties sf-builder-pane" data-panel="settings"><div className="sf-builder-pane-title"><b>{definition?.label||"محتوای صفحه"}</b></div>{manifest&&current&&!definition&&<p role="alert">این بخش در نسخه فعلی قالب تعریف نشده است. محتوای قبلی محفوظ است.</p>}
     <fieldset disabled={!manifest||!canWrite||busy}>
     {current&&<>
+     {canWrite&&definition&&<StudioContent key={template.id+":"+current.id} lock={setBusy}
+       target={{theme:template.document.theme,version:template.document.theme_version||"1.0.0",kind:template.kind,pageKey:template.key,
+         id:current.id,type:current.type,settings:current.settings,fields:definition.fields}}
+       onApply={changes=>{
+         changeSection(section=>({...section,settings:{...section.settings,...changes}}));
+         setMessage("موارد انتخابی وارد فرم شدند. پس از بررسی، پیش‌نویس را ذخیره کنید.");
+       }}/>}
      {productMain&&<BoundField id={current.id+"-"+(target?.section===current.id&&target.field==="image"?"image":"name")}
        label="اطلاعات و عکس محصول" kind="product" itemId={previewItem?.url===preview?previewItem.id:undefined}
        value={target?.section===current.id&&target.field==="image"?"{{product.image}}":"{{product.name}}"}/>}
@@ -166,7 +187,7 @@ export function AdminStorefrontContent({storefrontOrigin}:{storefrontOrigin?:str
        return <div className="sf-builder-field" key={id}>
          <label htmlFor={id}>{f.label}</label>
          {f.type==="image" ? <div className="sf-builder-image-actions">
-           <ContentImage url={current.settings[f.key]||""}/>
+           <ContentImage url={themeMedia(current.settings[f.key]||"",previewOrigin)}/>
            <label className="sf-builder-upload">
              {current.settings[f.key]?"تغییر تصویر":"بارگذاری تصویر"}
              <input id={id} type="file" aria-label={`بارگذاری تصویر ${f.label}`} accept="image/png,image/jpeg,image/webp,image/avif"
@@ -191,14 +212,20 @@ export function AdminStorefrontContent({storefrontOrigin}:{storefrontOrigin?:str
 }
 
 
+function themeMedia(value:string,origin:string){
+ const src=publicMediaUrl(value);
+ if(!origin||!/^\/(?![\/\\])/.test(src)||src.startsWith("/media/"))return src;
+ return origin+src;
+}
+
 function ContentImage({url}:{url:string}){
  const [failed,setFailed]=useState(false);
  useEffect(()=>setFailed(false),[url]);
- return <div className="sf-content-image-preview">{url&&!failed?<img src={publicMediaUrl(url)} alt="تصویر انتخاب‌شده برای این بخش" onError={()=>setFailed(true)}/>:<><ImagePlus size={23}/><span>{failed?"تصویر بارگذاری نشد؛ نشانی را بررسی یا تصویر دیگری انتخاب کنید.":"هنوز تصویری انتخاب نشده است."}</span></>}</div>;
+ return <div className="sf-content-image-preview">{url&&!failed?<img src={url} alt="تصویر انتخاب‌شده برای این بخش" onError={()=>setFailed(true)}/>:<><ImagePlus size={23}/><span>{failed?"تصویر بارگذاری نشد؛ نشانی را بررسی یا تصویر دیگری انتخاب کنید.":"هنوز تصویری انتخاب نشده است."}</span></>}</div>;
 }
 
-function SectionList({sections,definitions,selected,query,search,choose}:{
- sections:Section[];definitions:Definition[];selected:string;query:string;
+function SectionList({origin,sections,definitions,selected,query,search,choose}:{
+ origin:string;sections:Section[];definitions:Definition[];selected:string;query:string;
  search:(value:string)=>void;choose:(id:string)=>void;
 }){
  const rows=sections.map((section,index)=>{
@@ -210,7 +237,7 @@ function SectionList({sections,definitions,selected,query,search,choose}:{
    const name=title?section.settings[title.key]:"";
    const number=(index+1).toLocaleString("fa-IR");
    const keywords=[label,name,number,...(definition?.fields.map(f=>f.label)||[])].join(" ").toLowerCase();
-   return {section,label,name,number,keywords,src:image?publicMediaUrl(section.settings[image.key]):""};
+   return {section,label,name,number,keywords,src:image?themeMedia(section.settings[image.key],origin):""};
  }).filter(row=>row.keywords.includes(query.trim().toLowerCase()));
  return <div className="sf-builder-section-list">
    {sections.length>3&&<input className="sf-section-search" type="search" aria-label="جست‌وجوی بخش‌ها" placeholder="جست‌وجوی عنوان یا بخش" value={query} onChange={e=>search(e.target.value)}/>}

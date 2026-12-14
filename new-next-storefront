@@ -17,16 +17,30 @@ for package in ['packages/storefront-contract','packages/next-storefront','theme
     subprocess.run(['npm','pack','--pack-destination',str(target/'vendor'),'--silent'],cwd=root/package,check=True)
 package=json.loads((target/'package.json').read_text())
 package['name']='client-storefront'
+package['devDependencies']['parse5']='7.3.0'
 package['devDependencies']['postcss']='8.5.23'
 package['engines']={'node':'>=24'}
 package['dependencies'].pop('@commerce/theme-classic',None)
 for name in ['storefront-contract','next-storefront','theme-reference']:
     package['dependencies']['@commerce/'+name]='file:vendor/commerce-'+name+'-'+json.loads((root/({'storefront-contract':'packages/storefront-contract','next-storefront':'packages/next-storefront','theme-reference':'themes/reference'}[name])/'package.json').read_text())['version']+'.tgz'
-package['scripts'].update({'commerce:studio':'node scripts/studio.mjs','commerce:convert':'node scripts/convert.mjs','commerce:scan':'node scripts/scan.mjs','commerce:check':'commerce-theme check','commerce:pack':'commerce-theme pack','commerce:connect':'node scripts/check-connection.mjs','commerce:setup':'node scripts/setup.mjs','commerce:init':'node scripts/init.mjs','commerce:deliver':'node scripts/deliver.mjs'})
+package['scripts'].update({'commerce:studio':'node scripts/studio.mjs','commerce:design':'node scripts/studio.mjs --design','commerce:convert':'node scripts/convert.mjs','commerce:scan':'node scripts/scan.mjs','commerce:check':'commerce-theme check','commerce:pack':'commerce-theme pack','commerce:connect':'node scripts/check-connection.mjs','commerce:setup':'node scripts/setup.mjs','commerce:init':'node scripts/init.mjs','commerce:deliver':'node scripts/deliver.mjs'})
 (target/'package.json').write_text(json.dumps(package,indent=2)+'\n')
 config=target/'next.config.ts';config.write_text(config.read_text().replace('path.resolve(process.cwd(),"..")','process.cwd()').replace(',"@commerce/theme-classic"',''))
 (target/'lib/themes.ts').write_text('import {reference} from "@commerce/theme-reference";\nimport {studio} from "@/theme";\nimport type {Theme} from "@commerce/storefront-contract";\nexport const installedThemes:Record<string,Theme>={reference,[studio.id]:studio};\nexport function installedTheme(id:string){const theme=installedThemes[id];if(!theme)throw new Error(`Theme ${id} is not installed`);return theme}\n')
 layout=target/'app/layout.tsx';layout.write_text(layout.read_text().replace('import "@commerce/theme-classic/theme.css";','import "@/theme/theme.css";'))
+shutil.copy2(root/'scripts/standalone-studio-inspector.tsx',target/'components/studio-inspector.tsx')
+renderer=target/'components/page-renderer.tsx'
+source=renderer.read_text().replace('import { CommerceSections }','import { StudioInspector } from "./studio-inspector";\nimport { CommerceSections }')
+source=source.replace(' const document=template.document', ''' const studio=process.env.NODE_ENV==="development"&&process.env.COMMERCE_STUDIO_ORIGIN;
+ const document=template.document''')
+source=source.replace('preview={preview}/>', 'preview={preview||!!studio}/>{studio&&<StudioInspector origin={studio} resource={template.id}/>}')
+if 'resource={template.id}' not in source:raise SystemExit('Page renderer changed; review studio preview integration.')
+renderer.write_text(source)
+proxy=target/'proxy.ts'
+proxy.write_text(proxy.read_text().replace(' const path=request.nextUrl.pathname;', ''' const path=request.nextUrl.pathname;
+ if(process.env.NODE_ENV==="development"&&process.env.COMMERCE_STUDIO_ORIGIN&&
+    (path==="/api/v1"||path.startsWith("/api/v1/")||path.startsWith("/media/"))&&
+    !["GET","HEAD"].includes(request.method))return new NextResponse(null,{status:405});'''))
 (target/'theme').mkdir()
 shutil.copy2(root/'scripts/standalone-design-data.ts',target/'lib/data.ts')
 def local_document(sections):
@@ -59,7 +73,7 @@ shutil.copy2(root/'scripts/standalone-product-sections.tsx',target/'theme/produc
 with (target/'theme/theme.css').open('a') as css:css.write((root/'scripts/standalone-product-sections.css').read_text())
 (target/'scripts').mkdir(exist_ok=True)
 shutil.copy2(root/'scripts/check-connection.mjs',target/'scripts/check-connection.mjs')
-for name in ['convert.mjs','conversion.mjs','studio.mjs','saved-sections.mjs','studio.html','studio.js','static-jsx.mjs','section-css.mjs','cover.jsx','cover.css','offer.jsx','scan.mjs','setup.mjs','init.mjs','deliver.mjs','archive.mjs']:
+for name in ['convert.mjs','conversion.mjs','studio.mjs','design-preview.mjs','saved-sections.mjs','page-target.mjs','studio.html','studio.js','static-jsx.mjs','static-html.mjs','section-css.mjs','cover.jsx','cover.css','collection.tsx','collection.css','look.html','look.css','offer.jsx','scan.mjs','project-review.mjs','setup.mjs','init.mjs','deliver.mjs','archive.mjs']:
     shutil.copy2(root/'scripts/designer-kit'/name,target/'scripts'/name)
 for name in ['START-HERE.html','START-HERE.fa.md','AI-DESIGNER-PROMPT.fa.md','AGENTS.md']:
     shutil.copy2(root/'scripts/designer-kit'/name,target/name)

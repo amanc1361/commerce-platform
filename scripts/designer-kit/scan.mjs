@@ -3,6 +3,20 @@ import {join} from "node:path";
 import ts from "typescript";
 import postcss from "postcss";
 
+if(process.argv[2]==="--project"){
+  const folder=process.argv[3],kind=process.argv[4]||"home";
+  if(!folder||!["home","product","category","page"].includes(kind))throw Error("commerce:scan -- --project PATH [home|product|category|page]");
+  const {inspectProject}=await import("./project-review.mjs");
+  const {convert}=await import("./conversion.mjs");
+  const {randomUUID}=await import("node:crypto");
+  const items=inspectProject(folder,kind,({file,kind})=>{
+    return convert({file,kind,id:"review-"+randomUUID(),label:"بررسی طرح"});
+  });
+  const labels={connected:"متصل به کیت",convertible:"قابل تبدیل",manual:"بررسی دستی",other:"بدون بخش نمایشی"};
+  console.table(items.map(item=>({فایل:item.name,وضعیت:labels[item.status],فیلد:item.count??"—",راهنما:item.reason??item.entry?.label??""})));
+  if(!items.length){console.error("فایل طراحی پیدا نشد.");process.exitCode=1}
+}else{
+
 let files = 0, markers = 0, findings = 0;
 function inspect(path) {
   files++;
@@ -64,3 +78,5 @@ for (const dir of roots) if (existsSync(dir)) walk(dir);
 console.log("فایل‌های بررسی‌شده",files,"نشانگرها",markers,"موارد نیازمند بررسی",findings);
 console.log("این گزارش پیشنهادی است. اتصال فیلدها و ذخیره تغییرات را در پیش‌نمایش بررسی کنید.");
 if (!files) process.exitCode = 1;
+
+}

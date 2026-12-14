@@ -20,7 +20,9 @@ const fields = {
   logo_url: "لوگوی مشترک هدر و فوتر",
 } as const;
 
-export function AdminHomeImages({ profile, onChange, disabled, features,dirty,setMessage }: {
+export function AdminHomeImages({ focus, onUploading, profile, onChange, disabled, features,dirty,setMessage }: {
+  focus?: "brand" | "seal";
+  onUploading?:(busy:boolean)=>void;
   features: StorefrontFeatures;
   dirty:boolean;
   setMessage:(message:string)=>void;
@@ -46,7 +48,7 @@ export function AdminHomeImages({ profile, onChange, disabled, features,dirty,se
   }, [showGallery,view,features.showcase,features.gallery,setMessage]);
 
   async function upload(key: keyof typeof fields, file: File) {
-    setUploading(true);
+    setUploading(true);onUploading?.(true);
     setMessage("");
     try {
       const body = new FormData();
@@ -57,7 +59,7 @@ export function AdminHomeImages({ profile, onChange, disabled, features,dirty,se
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "بارگذاری تصویر انجام نشد.");
     } finally {
-      setUploading(false);
+      setUploading(false);onUploading?.(false);
     }
   }
 
@@ -81,15 +83,7 @@ export function AdminHomeImages({ profile, onChange, disabled, features,dirty,se
     </fieldset>;
   }
 
-  return <>
-    <h2>لوگو و اینماد</h2>
-    {permissions.includes("content.read")&&<p>برای تغییر بنر یا نوشتهٔ روی تصویر، <Link prefetch={false} onNavigate={guard} href="/admin/theme-content">تصاویر و متن قالب</Link> را باز کنید.</p>}
-    {imageFields(["logo_url","favicon_url"])}
-    <details><summary>ثبت نشانی تصویر به‌صورت دستی</summary>
-      {(["logo_url","favicon_url"] as const).map(key=><label key={key}>نشانی {fields[key]}
-        <input dir="ltr" maxLength={500} disabled={disabled||uploading} value={profile[key]||""} onChange={event=>onChange({[key]:event.target.value})}/>
-      </label>)}
-    </details>
+  const sealFields=<>
     <h3>اینماد پایین سایت</h3>
     <fieldset className="content-admin-inline" disabled={disabled || uploading}>
       <label>شناسهٔ رسمی اینماد<input dir="ltr" inputMode="numeric" value={profile.enamad_id || ""} placeholder="شناسه دریافتی از اینماد"
@@ -99,6 +93,19 @@ export function AdminHomeImages({ profile, onChange, disabled, features,dirty,se
     </fieldset>
     {enamad?<a href={`https://trustseal.enamad.ir/?${enamad}`} target="_blank" rel="noopener noreferrer">پیش‌نمایش لینک استعلام اینماد</a>:<small>برای نمایش لینک استعلام، شناسه و کد اینماد را وارد کنید.</small>}
 
+  </>;
+  if(focus==="brand")return imageFields(["logo_url"]);
+  if(focus==="seal")return sealFields;
+  return <>
+    <h2>لوگو و اینماد</h2>
+    {permissions.includes("content.read")&&<p>برای تغییر بنر یا نوشتهٔ روی تصویر، <Link prefetch={false} onNavigate={guard} href="/admin/theme-content">تصاویر و متن قالب</Link> را باز کنید.</p>}
+    {imageFields(["logo_url","favicon_url"])}
+    <details><summary>ثبت نشانی تصویر به‌صورت دستی</summary>
+      {(["logo_url","favicon_url"] as const).map(key=><label key={key}>نشانی {fields[key]}
+        <input dir="ltr" maxLength={500} disabled={disabled||uploading} value={profile[key]||""} onChange={event=>onChange({[key]:event.target.value})}/>
+      </label>)}
+    </details>
+    {sealFields}
     <details onToggle={event=>setShowGallery(event.currentTarget.open)}><summary>{features.gallery===false?"تصاویر گالری و راهنما در قالب‌های دیگر":"تصاویر گالری و راهنمای خرید در قالب‌های سازگار"}</summary>
     <p>{features.gallery===false?"قالب فعلی از این تصاویر استفاده نمی‌کند. برای تغییر بنر، ویرایش فروشگاه را باز کنید.":"این گزینه‌ها مربوط به قالب‌هایی هستند که گالری و راهنمای خرید را از تنظیمات فروشگاه می‌خوانند."}</p>
     {imageFields(["gallery_image_url","guide_image_url"])}

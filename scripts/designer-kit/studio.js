@@ -2,13 +2,14 @@
 const byId=id=>document.getElementById(id);
 const source=byId("source"), files=byId("files"), slug=byId("slug"), title=byId("title");
 const error=byId("error"), review=byId("review"), done=byId("done"), empty=byId("empty");
-let sample, pending;
+let sample, pending, selectedAssets;
 function invalidate(){
   pending=undefined;
   review.hidden=done.hidden=error.hidden=true;
   empty.hidden=false;
 }
 function choose(name){
+  selectedAssets=undefined;
   invalidate();
   const base=name?.replace(/\.[^.]+$/,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
   slug.value="section-"+(base||"custom").slice(0,35)+"-"+crypto.randomUUID().slice(0,6);
@@ -18,7 +19,7 @@ slug.oninvalid=()=>byId("advanced").open=true;
 files.onchange=()=>{
   sample=undefined;
   byId("selection").textContent=Array.from(files.files,f=>f.name).join(" + ");
-  choose(Array.from(files.files).find(f=>/\.[jt]sx$/i.test(f.name))?.name);
+  choose(Array.from(files.files).find(f=>/\.(?:[jt]sx|html?)$/i.test(f.name))?.name);
 };
 async function run(task){
   error.hidden=true;
@@ -50,7 +51,7 @@ byId("sample").onclick=()=>run(async()=>{
 async function selected(){
   if(sample)return sample;
   const list=Array.from(files.files);
-  const jsx=list.filter(f=>/\.[jt]sx$/i.test(f.name)),css=list.filter(f=>/\.css$/i.test(f.name));
+  const jsx=list.filter(f=>/\.(?:[jt]sx|html?)$/i.test(f.name)),css=list.filter(f=>/\.css$/i.test(f.name));
   if(jsx.length!==1||css.length>1||jsx.length+css.length!==list.length)
     throw Error("یک کامپوننت و حداکثر یک فایل CSS انتخاب کنید.");
   if(list.reduce((sum,f)=>sum+f.size,0)>1048576)throw Error("حجم فایل‌ها بیش از یک مگابایت است.");
@@ -86,19 +87,153 @@ source.onsubmit=event=>{
     present(data,result);
   });
 };
-const sections=byId("sections");
-let entries=[];
-async function loadLibrary(selected){
-  const list=await request("/sections");
-  entries=list;
-  const pages=Object.fromEntries(Array.from(byId("kind").options,o=>[o.value,o.text]));
-  sections.replaceChildren(...entries.map(({kind,label,id},i)=>{
-    const duplicate=entries.some((other,j)=>i!==j&&other.kind===kind&&other.label===label);
-    return new Option(pages[kind]+" · "+label+(duplicate?" ("+id+")":""),String(i));
+const sections=byId("sections"),pageSelect=byId("pageSelect");
+let entries=[],library;
+function sectionInfo(){
+  const item=entries[sections.selectedIndex];
+  if(!item)return;
+  const purchase=item.type==="product-main";
+  byId("openSection").hidden=!item.editable;
+  byId("moveUp").disabled=sections.selectedIndex===0;
+  byId("moveDown").disabled=sections.selectedIndex===entries.length-1;
+  const toggle=byId("toggleSection");
+  toggle.textContent=item.hidden?"نمایش بخش":"پنهان کردن";
+  toggle.disabled=purchase||(!item.hidden&&entries.filter(e=>!e.hidden).length===1);
+  byId("copySection").disabled=purchase||entries.length>=40;
+  byId("removeSection").disabled=purchase||!entries.some(other=>other!==item&&!other.hidden);
+  byId("sectionHelp").textContent=purchase?
+    "عکس، قیمت، موجودی و تنوع‌ها از مدیریت محصولات می‌آیند. بخش خرید همیشه فعال است.":
+    !item.editable?"ویرایش محتوای این بخش در پنل مدیریت انجام می‌شود.":
+    item.hidden?"این بخش در فروشگاه نمایش داده نمی‌شود. محتوای آن محفوظ است.":"";
+}
+function listSections(selected){
+  byId("fullPreview").disabled=pageSelect.value==="page";
+  byId("fullPreview").title=pageSelect.value==="page"?"ابتدا یک صفحهٔ دارای نشانی بسازید.":"";
+  byId("pageSettings").hidden=!pageSelect.value.startsWith("page:");
+  byId("addressActions").hidden=byId("pageSettings").hidden;
+  byId("addressActions").open=false;
+  byId("nextKey").value="";
+  byId("history").hidden=!library.undo&&!library.redo;
+  for(const action of ["undo","redo"]){
+    byId(action).hidden=!library[action];
+    byId(action).textContent=(action==="undo"?"برگرداندن ":"تکرار ")+(library[action]||"");
+  }
+  byId("pageStatus").textContent="";
+  entries=library.pages.find(p=>p.kind===pageSelect.value)?.sections??[];
+  sections.replaceChildren(...entries.map(({label,id,hidden},i)=>{
+    const duplicate=entries.some((other,j)=>i!==j&&other.label===label);
+    return new Option((i+1).toLocaleString("fa-IR")+" · "+label+(duplicate?" ("+id+")":"")+(hidden?" · پنهان":""),id);
   }));
-  const index=entries.findIndex(e=>e.id===selected?.id&&e.kind===selected?.kind);
-  if(index>=0)sections.selectedIndex=index;
-  byId("library").hidden=!list.length;
+  if(entries.some(e=>e.id===selected))sections.value=selected;
+  sectionInfo();
+}
+const destination=byId("kind");
+const pageNames=Object.fromEntries(Array.from(destination.options,o=>[o.value,o.text]));
+const pageLabel=p=>p.kind.startsWith("page:")?
+  (p.seo.title||"صفحهٔ اختصاصی")+" · \u2066/pages/"+p.kind.slice(5)+"\u2069":pageNames[p.kind];
+function showPages(data,selected){
+  library=data;
+  const previous=destination.value;
+  for(const select of [pageSelect,destination]){
+    select.replaceChildren(...library.pages.map(p=>new Option(pageLabel(p),p.kind)));
+  }
+  if(library.pages.some(p=>p.kind===previous))destination.value=previous;
+  if(library.pages.some(p=>p.kind===selected?.kind))pageSelect.value=selected.kind;
+  listSections(selected?.id);
+  byId("library").hidden=!library.pages.length;
+}
+const pageDialog=byId("contentDialog"),pageForm=byId("contentForm"),keyInput=byId("contentKey");
+function displayPath(){
+  byId("contentPath").textContent="/pages/"+(keyInput.value||"about");
+}
+function editPage(create){
+  if(pending&&!canLeave())return;
+  const current=library.pages.find(p=>p.kind===pageSelect.value);
+  pageForm.reset();
+  byId("dialogTitle").textContent=create?"ساخت صفحهٔ اختصاصی":"تنظیمات صفحه";
+  byId("contentHint").textContent=create?"صفحه از روی الگوی محتوایی ساخته می‌شود. برای نشانی از حروف کوچک انگلیسی، عدد، خط تیره یا زیرخط استفاده کنید.":"برای ویرایش نشانی، بخش «تغییر نشانی یا حذف صفحه» را باز کنید.";
+  byId("contentTitle").value=create?"":current.seo.title;
+  byId("contentDescription").value=create?"":current.seo.description;
+  byId("contentNoindex").checked=!create&&!!current.seo.noindex;
+  keyInput.readOnly=!create;
+  keyInput.value=create?"":current.kind.slice(5);
+  byId("contentError").textContent="";
+  byId("submitPage").textContent=create?"ساخت صفحه":"ذخیرهٔ تنظیمات";
+  displayPath();
+  pageDialog.showModal();
+}
+byId("newPage").onclick=()=>editPage(true);
+byId("pageSettings").onclick=()=>editPage(false);
+byId("cancelPage").onclick=()=>pageDialog.close();
+keyInput.oninput=displayPath;
+pageForm.onsubmit=async event=>{
+  event.preventDefault();
+  const controls=pageForm.querySelector("fieldset");
+  if(controls.disabled)return;
+  controls.disabled=true;
+  const key=keyInput.value,create=!keyInput.readOnly;
+  try{
+    const updated=await request("/content-page",{key,create,revision:library.revision,
+      title:byId("contentTitle").value,description:byId("contentDescription").value,noindex:byId("contentNoindex").checked});
+    invalidate();
+    showPages(updated,{kind:"page:"+key,id:create?undefined:sections.value});
+    destination.value=pageSelect.value;
+    byId("pageStatus").textContent=(create?"صفحه ساخته شد. بخش دلخواه را باز کنید.":"تنظیمات صفحه ذخیره شد.")+" تغییرات فقط در قالب محلی است.";
+    pageDialog.close();
+  }catch(error){byId("contentError").textContent=error.message}
+  finally{controls.disabled=false}
+};
+pageDialog.oncancel=e=>{if(pageForm.querySelector("fieldset").disabled)e.preventDefault()};
+async function loadLibrary(selected){
+  showPages(await request("/pages"),selected);
+}
+pageSelect.onchange=()=>{
+  byId("pageStatus").textContent="";
+  listSections();
+  if(!pending)byId("kind").value=pageSelect.value;
+};
+sections.onchange=()=>{byId("pageStatus").textContent="";sectionInfo()};
+function finishOperation(updated,selection,message){
+  invalidate();
+  showPages(updated,selection);
+  destination.value=pageSelect.value;
+  byId("pageStatus").textContent=message;
+}
+for(const [button,action] of [["moveUp","up"],["moveDown","down"],["toggleSection","toggle"],["copySection","duplicate"],["removeSection","remove"]]){
+  byId(button).onclick=()=>{
+    const entry=entries[sections.selectedIndex];
+    if(!canLeave())return;
+    if(action==="remove"&&!confirm("بخش «"+sections.selectedOptions[0].text+"» از این صفحهٔ محلی حذف شود؟"))return;
+    run(async()=>{
+      const updated=await request("/layout",{kind:entry.kind,id:entry.id,revision:library.revision,action});
+      finishOperation(updated,{kind:entry.kind,id:updated.selected},action==="duplicate"?"نسخهٔ مستقل بخش انتخاب شد. برای تغییر محتوا آن را باز کنید.":"چیدمان محلی ذخیره شد.");
+    });
+  };
+}
+for(const action of ["undo","redo"]){
+  byId(action).onclick=()=>{
+    if(!canLeave())return;
+    run(async()=>{
+      const updated=await request("/history",{revision:library.revision,action});
+      const kind=updated.pages.some(p=>p.kind===updated.focus)?updated.focus:pageSelect.value;
+      finishOperation(updated,{kind,id:sections.value},"تغییر در نسخهٔ محلی ثبت شد.");
+    });
+  };
+}
+for(const [button,action] of [["renamePage","rename"],["removePage","remove"]]){
+  byId(button).onclick=()=>{
+    const kind=pageSelect.value;
+    if(!kind.startsWith("page:")||!canLeave())return;
+    const old=kind.slice(5);
+    const key=action==="rename"?byId("nextKey").value.trim():undefined;
+    if(action==="rename"&&!byId("nextKey").reportValidity())return;
+    const question=action==="rename"?"نشانی /pages/"+old+" به /pages/"+key+" تغییر کند؟":"صفحهٔ /pages/"+old+" و محتوای آن از قالب محلی حذف شود؟";
+    if(!confirm(question+"\nاین تغییر فقط محلی است. پیوندهای بیرونی و صفحهٔ منتشرشده تغییر نمی‌کنند."))return;
+    run(async()=>{
+      const updated=await request("/manage-page",{kind,revision:library.revision,action,key});
+      finishOperation(updated,{kind:key?"page:"+key:"page"},key?"نشانی محلی تغییر کرد. پیوندهای بیرونی را بررسی کنید.":"صفحه از پروژهٔ محلی حذف شد.");
+    });
+  };
 }
 function mode(existing){
   source.hidden=existing;
@@ -116,13 +251,20 @@ function canLeave(){
 }
 function present(data,result){
     mode(!!data.existing);
+    byId("editHelp").textContent=result.builtin?
+      "نمای سادهٔ فیلدهای این بخش را می‌بینید. ظاهر نهایی و اطلاعات زنده در پیش‌نمایش فروشگاه نمایش داده می‌شوند.":
+      "محتوا فقط در همین بخش تغییر می‌کند. نام فیلدها برای همهٔ بخش‌های هم‌نوع مشترک است.";
+    byId("fieldsTitle").textContent=result.builtin?"محتوای بخش":"۲. نام فیلدها در پنل";
+    byId("fieldsHelp").textContent=result.builtin?"برای ویرایش مقدار، نام فیلد را انتخاب کنید.":"کنار هر مقدار اولیه، نامی بنویسید که برای فروشنده روشن باشد.";
     done.hidden=true;
     const previous=!data.existing&&pending&&JSON.stringify(data)===JSON.stringify(pending.data)?labels():{};
     const edits=Object.keys(previous).length?pending.edits:{};
-    pending={data,ticket:result.ticket,edits,result,fixed:Object.keys(previous).length?pending.fixed:{}};
+    pending={assets:data.existing?undefined:selectedAssets,data,ticket:result.ticket,edits,result,fixed:Object.keys(previous).length?pending.fixed:{}};
+    if(result.builtin)device.value=window.innerWidth<760?"390":"1280";
     byId("edit").hidden=true;
     byId("count").textContent=result.fields.length.toLocaleString("fa-IR")+" فیلد";
     byId("fields").replaceChildren(...result.fields.map(f=>row({...f,label:previous[f.key]??f.label})));
+    for(const input of inputs())input.readOnly=!!result.builtin;
     paths("paths",result.files);
     empty.hidden=true;
     review.hidden=false;
@@ -131,11 +273,11 @@ function present(data,result){
  }
 byId("openSection").onclick=()=>{
   const entry=entries[sections.selectedIndex];
-  if(!entry||!canLeave())return;
+  if(!entry?.editable||!canLeave())return;
   run(async()=>{
     const data={existing:true,kind:entry.kind,id:entry.id};
     const result=await request("/review",data);
-    byId("location").textContent="در حال ویرایش "+sections.selectedOptions[0].text;
+    byId("location").textContent=pageSelect.selectedOptions[0].text+" · "+sections.selectedOptions[0].text;
     present(data,result);
   });
 };
@@ -147,11 +289,32 @@ byId("cancel").onclick=()=>{
 loadLibrary().catch(e=>{error.hidden=false;error.textContent=e.message});
 const inputs=()=>Array.from(review.querySelectorAll("#fields input"));
 const labels=()=>Object.fromEntries(inputs().map(input=>[input.name,input.value.trim()]));
+function prepareDownload({data,result,edits}){
+  const link=byId("downloadChanges");
+  if(link.href)URL.revokeObjectURL(link.href);
+  link.removeAttribute("href");
+  byId("handoff").hidden=true;
+  if(!data.existing)return;
+  const {theme,version,id,type}=result;
+  const [kind,pageKey]=result.kind.split(":");
+  const changes=result.fields.flatMap(({key,type,value:before,source})=>{
+    const value=edits[key];
+    const gridLimit=result.builtin&&result.type==="product-grid"&&key==="limit"&&type==="number";
+    return !source&&typeof value==="string"&&value!==before&&(gridLimit||["text","textarea","url","image"].includes(type))
+      ?[{key,type,before,value}]:[];
+  });
+  if(!changes.length)return;
+  const content={format:"commerce-section-v1",theme,version,kind,pageKey:pageKey??"default",id,type,changes};
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(content)],{type:"application/json"}));
+  link.download=kind+(pageKey?"-"+pageKey:"")+"-"+id+".json";
+  byId("handoff").hidden=false;
+}
 byId("apply").onclick=()=>{
   if(!pending||inputs().some(input=>!input.reportValidity()))return;
   run(async()=>{
     const {data,ticket}=pending;
     const result=await request("/apply",{...data,ticket,edits:pending.edits,labels:labels()});
+    prepareDownload(pending);
     pending=undefined;
     review.hidden=true;
     done.hidden=false;
@@ -160,8 +323,9 @@ byId("apply").onclick=()=>{
     byId("result").textContent="«"+(data.label??entries.find(e=>e.id===data.id&&e.kind===data.kind)?.label)+"» با "+result.fields.length.toLocaleString("fa-IR")+" فیلد قابل ویرایش";
     paths("saved",result.files);
     source.reset();
+    byId("kind").value=data.kind;
     slug.value="section-"+crypto.randomUUID().slice(0,6);
-    sample=undefined;
+    sample=selectedAssets=undefined;
     byId("selection").textContent="";
     done.focus();
     await loadLibrary(data);
@@ -178,7 +342,7 @@ device.onchange=()=>resize?.();
 function showDesign({fields,preview:{tree,css,images}}){
   const doc=frame.contentDocument;
   const values=new Map(fields.map(f=>[f.key,f.value]));
-  const missing=fields.filter(f=>f.type==="image"&&!images[f.key]&&!f.connected);
+  const missing=fields.filter(f=>f.type==="image"&&f.value&&!images[f.key]&&!f.connected);
   byId("notice").textContent=missing.length?"تصویرهای خارج از پوشهٔ public، ناموجود یا بیش از سقف ۸ مگابایت در پیش‌نمایش نمایش داده نمی‌شوند.":"";
   const style=doc.createElement("style");
   style.textContent=`
@@ -220,7 +384,7 @@ function showDesign({fields,preview:{tree,css,images}}){
       node.dataset.bg=prefix+"field";
       for(const key of view.backgrounds)node.style.setProperty(prefix+key,'url("'+imageURL(key)+'")');
     }
-    if(view.field&&view.children[0]?.text===view.field)node.textContent=values.get(view.field);
+    if(view.field&&view.children[0]?.text===view.field)node.textContent=values.get(view.field)||view.placeholder||"";
     else node.append(...view.children.map(element));
     return node;
   }
@@ -252,6 +416,7 @@ function showDesign({fields,preview:{tree,css,images}}){
     while(node){
       const input=inputs().find(i=>i.name===activeKey(node));
       if(input){
+        if(document.activeElement===input)selectField(input.name);
         input.focus({preventScroll:true});
         input.select();
         edit.scrollIntoView({block:"nearest"});
@@ -303,9 +468,14 @@ function selectField(key){
     "فروشنده این مقدار را از "+({"product":"صفحهٔ ویرایش محصول","category":"بخش دسته‌بندی‌ها","store":"شناسنامهٔ فروشگاه"})[linked.key.split(".")[0]]+" تغییر می‌دهد."
   ):image&&field.source&&!pending.edits[key]?"برای قطع اتصال، عکس جایگزین را انتخاب کنید.":"";
   valueInput.hidden=image||!!linked;
+  valueInput.inputMode=field.type==="number"?"numeric":"text";
   byId("replacement").hidden=!image||!!linked;
   valueInput.value=valueInput.hidden?"":pending.edits[key]??field.value;
   photo.value="";
+  const original=image&&!linked&&originalImage(field);
+  const use=byId("projectImage");
+  use.hidden=!original;
+  if(original)use.textContent="استفاده از عکس طرح · "+original.name;
   byId("resetEdit").hidden=!Object.hasOwn(pending.edits,key);
 }
 binding.onchange=()=>{
@@ -343,7 +513,7 @@ function refreshDesign(){
         thumb.src=images[key];
         thumb.alt=field.label;
         cell.replaceChildren(thumb);
-      }else cell.textContent=linked?"":"تصویر در دسترس نیست";
+      }else cell.textContent=linked?"":!field.value?"هنوز عکسی انتخاب نشده است":originalImage(field)?"برای انتخاب عکس طرح کلیک کنید":"تصویر در دسترس نیست";
       if(!linked&&edits[key]){
         const note=document.createElement("small");
         note.textContent="عکس جایگزین انتخاب شد";
@@ -366,7 +536,9 @@ function refreshDesign(){
 byId("fields").addEventListener("focusin",event=>onFieldFocus?.(event));
 byId("fields").oninput=e=>byId("editing").textContent=e.target.value;
 valueInput.oninput=()=>{
-  pending.edits[edit.dataset.key]=valueInput.value;
+  const field=pending.result.fields.find(f=>f.key===edit.dataset.key);
+  pending.edits[edit.dataset.key]=field.type==="number"?
+    valueInput.value.replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)&15)).trim():valueInput.value;
   refreshDesign();
 };
 byId("resetEdit").onclick=()=>{
@@ -375,9 +547,31 @@ byId("resetEdit").onclick=()=>{
   selectField(edit.dataset.key);
   refreshDesign();
 };
+function originalImage(field){
+  if(!pending.assets||!field)return;
+  try{
+    const {files,directory,html}=pending.assets;
+    const path=decodeURIComponent(field.value.split(/[?#]/)[0]);
+    if(/^\/(?!\/)/.test(path))return files.get("public"+path)??(html?files.get(path.slice(1)):undefined);
+    if(!html||/[:\\]/.test(path))return;
+    const parts=[];
+    for(const segment of (directory+path).split("/")){
+      if(!segment||segment===".")continue;
+      if(segment===".."){
+        if(!parts.length)return;
+        parts.pop();
+      }else parts.push(segment);
+    }
+    return files.get(parts.join("/"));
+  }catch{return}
+}
+byId("projectImage").onclick=()=>usePhoto(originalImage(pending.result.fields.find(f=>f.key===edit.dataset.key)));
 photo.onchange=()=>{
   const file=photo.files[0];
   photo.value="";
+  usePhoto(file);
+};
+function usePhoto(file){
   if(!file)return;
   const key=edit.dataset.key;
   run(async()=>{
@@ -397,3 +591,206 @@ photo.onchange=()=>{
     refreshDesign();
   });
 };
+
+// Browser-selected paths only identify sibling files in this selection. The
+// local server receives text, never a path for opening a file on the machine.
+const folder=byId("folder"),projectCount=byId("projectCount"),filter=byId("projectFilter");
+const results=byId("projectResults");
+const statusNames={convertible:"قابل تبدیل",connected:"متصل به همین کیت",manual:"بررسی دستی",other:"بدون بخش نمایشی"};
+filter.onchange=()=>{
+  for(const row of results.children)row.hidden=!!filter.value&&row.dataset.status!==filter.value;
+};
+function reportItem(name,result,select){
+  const row=document.createElement("article");
+  row.dataset.status=result.status;
+  const header=document.createElement("div");
+  header.className="line";
+  const path=document.createElement("bdi");
+  path.dir="ltr";
+  path.textContent=name;
+  const badge=document.createElement("span");
+  badge.className="tag";
+  badge.textContent=statusNames[result.status];
+  header.append(path,badge);
+  const info=document.createElement("div");
+  info.className="line";
+  const note=document.createElement("small");
+  const match=library?.pages.find(p=>p.kind===result.entry?.kind);
+  note.textContent=result.reason||[match?pageLabel(match):"",result.entry?.label,result.count.toLocaleString("fa-IR")+" فیلد",
+    result.images?result.images.toLocaleString("fa-IR")+" تصویر":""].filter(Boolean).join(" · ");
+  info.append(note);
+  if(select){
+    const button=document.createElement("button");
+    button.type="button";
+    button.textContent=result.entry?"ویرایش بخش موجود":"انتخاب برای تبدیل";
+    button.onclick=()=>{if(canLeave())run(select)};
+    info.append(button);
+  }
+  row.append(header,info);
+  results.append(row);
+}
+byId("examples").onclick=()=>run(async()=>{
+  const examples=await request("/examples");
+  await inspectFiles(new Map(examples.map(({name,text})=>[name,new File([text],name)])));
+});
+folder.onchange=()=>run(async()=>{
+  const selected=new Map();
+  for(const file of folder.files){
+    const parts=file.webkitRelativePath.split("/").slice(1);
+    if(parts.some(part=>part.startsWith(".")||["node_modules","dist","build","out","vendor","coverage"].includes(part)))continue;
+    if(/\.(?:[jt]sx|js|css|html?|vue|svelte|php)$/i.test(file.name)||
+       /\.(?:jpe?g|png|webp)$/i.test(file.name))selected.set(parts.join("/"),file);
+  }
+  folder.value="";
+  await inspectFiles(selected);
+});
+async function inspectFiles(selected){
+  filter.hidden=true;
+  filter.value="";
+  results.replaceChildren();
+  const candidates=[...selected].filter(([name])=>!/\.(?:css|png|jpe?g|webp)$/i.test(name));
+  const counts={convertible:0,connected:0,manual:0,other:0};
+  for(const [index,[name,file]] of candidates.entries()){
+    projectCount.textContent="بررسی فایل "+(index+1).toLocaleString("fa-IR")+" از "+candidates.length.toLocaleString("fa-IR");
+    let result,sheet;
+    const read=async()=>({jsx:{name:file.name,text:await file.text()},kind:byId("kind").value,
+      css:sheet?{name:sheet.name,text:await sheet.text()}:undefined});
+    try{
+      if(!/\.(?:[jt]sx?|html?)$/i.test(file.name))throw Error("برای اتصال این نوع طرح، بخش‌های نمایشی را به React یا SDK منتقل کنید.");
+      if(file.size>1048576)throw Error("حجم فایل بیش از یک مگابایت است.");
+      result=await request("/inspect",await read());
+      if(result.status==="css"){
+        sheet=selected.get(name.slice(0,name.lastIndexOf("/")+1)+result.style);
+        if(!sheet)throw Error("فایل "+result.style+" کنار کامپوننت پیدا نشد.");
+        if(sheet.size+file.size>1048576)throw Error("حجم فایل‌ها بیش از یک مگابایت است.");
+        result=await request("/inspect",await read());
+      }
+    }catch(e){result={status:"manual",reason:e.message}}
+    counts[result.status]++;
+    let select;
+    if(result.status==="connected")select=async()=>{
+      const data={existing:true,kind:result.entry.kind,id:result.entry.id};
+      const response=await request("/review",data);
+      await loadLibrary(result.entry);
+      byId("location").textContent=pageSelect.selectedOptions[0].text+" · "+result.entry.label;
+      present(data,response);
+    };
+    if(result.status==="convertible")select=async()=>{
+      const input=await read();
+      mode(false);
+      choose(file.name);
+      selectedAssets={files:selected,directory:name.slice(0,name.lastIndexOf("/")+1),html:/\.html?$/i.test(name)};
+      files.value="";
+      sample={jsx:{...input.jsx,name:/\.html?$/i.test(file.name)?"component.html":"component.tsx"},css:input.css};
+      byId("selection").textContent=name+(sheet?" + "+sheet.name:"");
+      title.value=file.name.replace(/\.[^.]+$/,"").slice(0,100);
+      title.focus();
+      title.select();
+    };
+    reportItem(name,result,select);
+  }
+  projectCount.textContent=candidates.length?Object.entries(counts).filter(([,n])=>n)
+    .map(([status,n])=>n.toLocaleString("fa-IR")+" "+statusNames[status]).join("  ·  "):"فایل طراحی پیدا نشد. پوشهٔ دیگری انتخاب کنید.";
+  filter.hidden=!candidates.length;
+}
+
+// Full storefront preview is served by a separate loopback origin. Only the
+// selected document may request focus. All writes still require Studio's form.
+const liveOrigin=document.querySelector('meta[name="studio-live"]').content;
+const liveDialog=byId("liveDialog"),liveFrame=byId("liveFrame"),liveNote=byId("liveNote");
+const liveChoice=byId("liveChoice"),liveSlug=byId("liveSlug");
+let liveScope,liveResource,liveTimer,liveRun=0;
+byId("fullPreview").hidden=!liveOrigin;
+byId("closePreview").onclick=()=>liveDialog.close();
+liveDialog.onclose=()=>{
+  liveRun++;
+  clearTimeout(liveTimer);
+  liveFrame.removeAttribute("src");
+};
+byId("liveSize").onchange=()=>liveFrame.style.width=byId("liveSize").value;
+function renderLive(){
+  clearTimeout(liveTimer);
+  liveResource=null;
+  liveFrame.hidden=true;
+  const [kind,key]=liveScope.split(":");
+  const resource=kind==="page"?key:kind==="home"?"":liveSlug.value.trim();
+  if(kind!=="home"&&(!resource||/[/\\?#]/.test(resource)||resource==="."||resource==="..")){
+    liveNote.textContent=liveChoice.hidden?"نمونهٔ منتشرشده پیدا نشد. نشانی کوتاه را وارد کنید یا ابتدا از پنل یک مورد منتشر کنید.":"نشانی کوتاه معتبر وارد کنید.";
+    return;
+  }
+  liveResource="design-"+kind+":"+resource;
+  const path=kind==="home"?"/":"/"+(kind==="page"?"pages":kind)+"/"+encodeURIComponent(resource);
+  liveNote.textContent="در حال دریافت پیش‌نمایش…";
+  liveFrame.hidden=false;
+  liveTimer=setTimeout(()=>{
+    liveNote.textContent="پیش‌نمایش هنوز آماده نیست. اتصال به فروشگاه و نشانی را بررسی کنید.";
+  },25000);
+  liveFrame.src=liveOrigin+path;
+}
+liveChoice.onchange=()=>{
+  liveSlug.value=liveChoice.value;
+  renderLive();
+};
+byId("loadPreview").onclick=renderLive;
+byId("fullPreview").onclick=async()=>{
+  if(!canLeave())return;
+  invalidate();
+  const runId=++liveRun;
+  liveScope=pageSelect.value;
+  liveResource=null;
+  const needsItem=["category","product"].includes(liveScope);
+  byId("liveTitle").textContent=pageSelect.selectedOptions[0].text;
+  byId("liveControls").hidden=!needsItem;
+  liveChoice.replaceChildren();
+  liveSlug.value="";
+  liveFrame.hidden=true;
+  liveDialog.showModal();
+  liveNote.textContent="در حال اتصال به فروشگاه محلی…";
+  try{
+    const options=await request("/choices",{kind:liveScope});
+    if(runId!==liveRun)return;
+    if(needsItem){
+      liveChoice.replaceChildren(...options.map(o=>new Option(o.name||o.slug,o.slug)));
+      liveChoice.hidden=!options.length;
+      liveSlug.value=liveChoice.value;
+    }
+    renderLive();
+  }catch(e){if(runId===liveRun)liveNote.textContent=e.message}
+};
+window.addEventListener("message",e=>{
+  if(!liveDialog.open||!liveResource||e.origin!==liveOrigin||e.source!==liveFrame.contentWindow||
+    e.data?.resourceId!==liveResource||liveScope!==pageSelect.value)return;
+  if(e.data.type==="commerce:studio-ready"){
+    clearTimeout(liveTimer);
+    liveNote.textContent="روی متن یا عکس بخش موردنظر بزنید. پیش‌نمایش از آخرین ذخیرهٔ محلی استفاده می‌کند.";
+    return;
+  }
+  if(e.data.type==="commerce:select-store"){
+    const labels={brand:"نام و لوگو",menu:"منوی بالا",footer:"پیوندهای پایین سایت",contact:"اطلاعات تماس",seal:"اینماد",announcement:"اطلاعیه"};
+    if(Object.hasOwn(labels,e.data.area))liveNote.textContent="برای تغییر "+labels[e.data.area]+" در پنل مدیریت، «تصاویر و متن قالب» و سپس «پیش‌نمایش» را باز کنید و روی همین قسمت بزنید. این تغییر در همهٔ صفحه‌ها نمایش داده می‌شود.";
+    return;
+  }
+  if(e.data.type!=="commerce:select-section")return;
+  const entry=entries.find(item=>item.id===e.data.id);
+  if(!entry||entry.hidden)return;
+  if(!entry.editable){
+    liveNote.textContent=entry.type==="product-main"?"برای تغییر عکس، قیمت و موجودی، محصول را در پنل مدیریت باز کنید.":"این بخش در پنل مدیریت قابل بررسی است.";
+    return;
+  }
+  liveDialog.close();
+  sections.value=entry.id;
+  sectionInfo();
+  let input;
+  run(async()=>{
+    const data={existing:true,kind:entry.kind,id:entry.id};
+    const result=await request("/review",data);
+    byId("location").textContent=pageSelect.selectedOptions[0].text+" · "+entry.label;
+    present(data,result);
+    input=inputs().find(i=>i.name===e.data.field);
+  }).then(()=>{
+    if(input?.isConnected){
+      input.focus({preventScroll:true});
+      edit.scrollIntoView({block:"nearest"});
+    }
+  });
+});

@@ -181,6 +181,32 @@ try{
  assert.match(scanCSS.stdout,/fixed.css:1 تصویر پس‌زمینه ثابت/);
  assert.doesNotMatch(scanCSS.stdout,/imported-cover.css/);
  console.log("PASS isolated responsive CSS conversion, scanner and no overwrite");
+ const beforeList=snapshot();
+ for(const bad of [
+   'const list=fetch("/products");export default ()=><section>{list.map(x=><p>{x.title}</p>)}</section>',
+   'const list=[{title:"first"}];export default ()=><section>{list.map(x=><p>{x.missing}</p>)}</section>',
+   'const list=["ok"];export default ()=><section>{list.map(x=>{throw Error();return <p>{x}</p>})}</section>',
+   'const list=[{title:"ok"}];export default ()=><section>{list.map(x=><p>{x.title.toUpperCase()}</p>)}</section>',
+   'const list=["ok"];export default ()=><section>{list.map(x=><p>{list.map(y=><span>{y}</span>)}</p>)}</section>',
+   'const list='+JSON.stringify(Array(16).fill("a"))+';export default ()=><section>{list.map(x=><article><p>{x}</p><p>{x}</p></article>)}</section>'
+ ]){
+   assert.notEqual(convert(bad,true,"unsupported-list").status,0);
+   assert.deepEqual(snapshot(),beforeList);
+ }
+ const cards=`import Photo from "next/image";
+ import Link from "next/link";
+ const list=[{title:"First",src:"/first.png",url:"/a"},{title:"Second",src:"/second.png",url:"/b"}] as const;
+ export default ()=><section>{list.map(({title,src,url},i)=><Link key={i} href={url}><Photo src={src} alt={title}/><h2>{title}</h2></Link>)}</section>`;
+ const listResult=convert(cards,true,"card-list");
+ assert.equal(listResult.status,0,listResult.stderr);
+ const cardDoc=JSON.parse(snapshot()[2]).home.sections.at(-1);
+ const cardView=compile(path.join(root,"theme/imported-card-list.tsx"),{"@commerce/next-storefront/editable":sdk}).Imported_card_list;
+ assert.equal(Object.keys(cardDoc.settings).length,8);
+ Object.assign(cardDoc.settings,{text4:"Edited",image2:"/uploaded.png",url1:"/new"});
+ const cardsHTML=renderToStaticMarkup(cardView({section:cardDoc,context:{}}));
+ for(const part of ['src="/uploaded.png"','href="/new"','Edited','Second','src="/second.png"','href="/b"'])assert.ok(cardsHTML.includes(part),part);
+ assert.doesNotMatch(cardsHTML,/first.png/);
+ console.log("PASS static cards, separate image and link fields, dynamic code rejection and rollback");
  if(process.argv.includes("--browser")){
    const {chromium}=createRequire(path.resolve("admin/package.json"))("playwright");
    const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROME_PATH});

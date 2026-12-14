@@ -6,7 +6,14 @@ export function CommercePreviewInspector({adminOrigin,resourceId}:{adminOrigin:s
     function click(event: MouseEvent) {
       if (!(event.target instanceof Element)) return;
       const section = event.target.closest<HTMLElement>("[data-section-id]");
-      if (!section) return;
+      if (!section) {
+        const area=event.target.closest<HTMLElement>("[data-commerce-store]")?.dataset.commerceStore;
+        if(!area)return;
+        event.preventDefault();
+        event.stopPropagation();
+        window.parent.postMessage({type:"commerce:select-store",area,resourceId},adminOrigin);
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       let field = event.target.closest<HTMLElement>("[data-commerce-field],[data-commerce-background]");

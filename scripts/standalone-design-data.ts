@@ -14,7 +14,7 @@ const resolve=cache(async(kind:Template['kind'],resource=''):Promise<Template>=>
  if(!design)return remote.getTemplate(kind,resource);
  const document=(kind==='page'?(contentPages as Record<string,Document>)[resource]:undefined)||(localPages as unknown as Partial<Record<Template['kind'],Document>>)[kind];
  if(!document)throw new Error(`Missing local design layout for ${kind}`);
- return {id:`design-${kind}`,kind,document:{...document,theme:manifest.id,theme_version:manifest.version}};
+ return {id:`design-${kind}:${resource}`,kind,document:{...document,theme:manifest.id,theme_version:manifest.version}};
 });
 const getManifest=cache(async(id:string,version='1.0.0'):Promise<ThemeManifest>=>{
  if(!design||id!==manifest.id)return remote.getManifest(id,version);

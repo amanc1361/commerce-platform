@@ -1,0 +1,11 @@
+.collection { padding: clamp(24px, 6vw, 88px); background: #f7f4ed; color: #173c36; }
+.collectionHeading { font-size: clamp(24px, 3vw, 42px); margin: 0 0 24px; }
+.collectionGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.collectionTile { display: block; padding: 28px; border-radius: 20px; background: white; text-decoration: none; color: inherit; }
+.collectionPhoto { display: block; width: 100%; height: 190px; object-fit: contain; background: #e8f1ef; border-radius: 12px; }
+.collectionTitle { font-size: 22px; margin: 16px 0 8px; }
+.collectionBody { font-size: 16px; color: #47665f; margin: 0; }
+@media (max-width: 640px) {
+  .collectionGrid { grid-template-columns: 1fr; }
+  .collectionTile { padding: 16px; }
+}

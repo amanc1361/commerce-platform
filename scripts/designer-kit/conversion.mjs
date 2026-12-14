@@ -1,31 +1,44 @@
+import {pageTarget} from "./page-target.mjs";
+import {htmlComponent} from "./static-html.mjs";
 import fs from "node:fs";
 import ts from "typescript";
 import {sectionCSS,mediaLabel} from "./section-css.mjs";
 import {readStaticJSX} from "./static-jsx.mjs";
 import {checkProject,validateDocument,validateManifest} from "@commerce/next-storefront/theme-tools";
 
-export function convert({file,id,label,kind,apply=false,labels={},values={},preview=false}){
+export function convert({file,id,label,kind:scope,apply=false,labels={},values={},preview=false}){
+const {file:pagesPath,kind,key:pageKey}=pageTarget(scope);
 if(!/^[a-z][a-z0-9-]{0,49}$/.test(id)||!label?.trim()||!["home","category","product","page"].includes(kind))
  throw Error("نام بخش، شناسه یا صفحهٔ مقصد معتبر نیست.");
 const read=path=>fs.readFileSync(path,"utf8");
-const manifestPath="theme/manifest.json",pagesPath="theme/pages.json",registryPath="theme/imported.ts";
+const manifestPath="theme/manifest.json",registryPath="theme/imported.ts";
 const componentPath="theme/imported-"+id+".tsx";
 const registry=read(registryPath),marker="// commerce:sections";
 const manifest=JSON.parse(read(manifestPath)),pages=JSON.parse(read(pagesPath));
-if(!registry.includes(marker)||!read("theme/index.tsx").includes("...importedSections")||!pages[kind])
+if(!registry.includes(marker)||!read("theme/index.tsx").includes("...importedSections")||!Object.hasOwn(pages,pageKey))
  throw Error("ساختار کیت یا صفحه مقصد سازگار نیست.");
-if(fs.existsSync(componentPath)||manifest.sections.some(s=>s.type===id)||pages[kind].sections.some(s=>s.id===id))
+if(fs.existsSync(componentPath)||manifest.sections.some(s=>s.type===id)||pages[pageKey].sections.some(s=>s.id===id))
  throw Error("شناسه تکراری است. هیچ بخش قبلی جایگزین نشد.");
-const source=ts.createSourceFile(file,read(file),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
-const {root,literal,fail,stylesheet}=readStaticJSX(source);
+const source=ts.createSourceFile(file,/\.html?$/i.test(file)?htmlComponent(read(file)):read(file),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+const {root,literal,fail,stylesheet,expand,inRow,aliases}=readStaticJSX(source);
 const cssPath="theme/imported-"+id+".css";
 if(stylesheet&&fs.existsSync(cssPath))throw Error("فایل سبک مقصد از قبل وجود دارد.");
-const fields=[],settings={},used=new Set();
+const fields=[],settings={},used=new Set(),relativeImages=new Map();
+let rowLabel="";
 function bind(type,label,initial){
+ if(fields.length>=30)throw Error("هر بخش حداکثر ۳۰ فیلد دارد. فهرست را به چند بخش کوچک‌تر تقسیم کنید.");
+ if(rowLabel)label=rowLabel+" · "+label;
  const n=fields.length+1,key=type+n;
  const title=Object.hasOwn(labels,key)?labels[key]:label+" "+n.toLocaleString("fa-IR");
  if(typeof title!=="string"||!title.trim()||title.length>120)throw Error("برای هر فیلد یک عنوان کوتاه بنویسید.");
  fields.push({key,type,label:title.trim()});
+ if(type==="image"&&/\.html?$/i.test(file)&&typeof initial==="string"&&
+    !/^(?:\/|[a-z][a-z0-9+.-]*:)/i.test(initial)&&/\.(?:png|jpe?g|webp)(?:[?#].*)?$/i.test(initial)){
+  relativeImages.set(key,initial);
+  if(apply&&!Object.hasOwn(values,key))throw Error("برای "+initial+" در استودیو عکس طرح یا یک جایگزین انتخاب کنید.");
+  // A dry run still validates the rest of the document. Never persist this placeholder.
+  initial="/pending-image.png";
+ }
  settings[key]=Object.hasOwn(values,key)?values[key]:initial;
  return key;
 }
@@ -61,7 +74,8 @@ function render(node,parent=tree){
  if(ts.isJsxFragment(node))return "<>"+node.children.map(child=>content(child,"",null,parent)).join("")+"</>";
  if(!ts.isJsxElement(node)&&!ts.isJsxSelfClosingElement(node))fail(node);
  const open=ts.isJsxElement(node)?node.openingElement:node;
- const tag=open.tagName.getText(source);
+ const original=open.tagName.getText(source);
+ const tag=aliases.get(original)??original;
  const textTag=/^(h[1-6]|p|strong|span|small|em|b|li)$/.test(tag);
  if(!textTag&&!/^(div|article|header|footer|section|aside|nav|ul|ol|a|img|picture|source|figure|figcaption|br)$/.test(tag))fail(node);
  const attrs=new Map();
@@ -73,6 +87,7 @@ function render(node,parent=tree){
   const key=prop.name.getText(source);
   const expr=ts.isJsxExpression(prop.initializer)?prop.initializer.expression:prop.initializer;
   if(!expr)fail(prop);
+  if(key==="key"&&inRow()){literal(expr);continue}
   if(key==="style"&&!style&&/^(div|section|article|header|footer|aside|figure)$/.test(tag)){
    style=background(expr,view);
    continue;
@@ -140,6 +155,16 @@ function content(child,tag,attributes,parent){
   text=child.text;
  }else if(ts.isJsxExpression(child)){
   if(!child.expression)return "";
+  const expanded=expand(child.expression,(element,index)=>{
+   rowLabel="مورد "+(index+1).toLocaleString("fa-IR");
+   const count=fields.length;
+   try{
+    const jsx=render(element,parent);
+    if(count===fields.length)fail(element,"هر مورد باید حداقل یک فیلد قابل ویرایش داشته باشد.");
+    return jsx;
+   }finally{rowLabel=""}
+  });
+  if(expanded!==undefined)return expanded;
   text=String(literal(child.expression));
  }else return render(child,parent);
  if(!text.trim())return ts.isJsxExpression(child)?"{"+JSON.stringify(text)+"}":text;
@@ -156,13 +181,13 @@ const jsx=render(root);
 const cssOutput=css?.finish();
 if(!fields.length)throw Error("فیلد قابل ویرایش پیدا نشد.");
 manifest.sections.push({type:id,label,kinds:[kind],fields});
-pages[kind].sections.push({id,type:id,settings});
+pages[pageKey].sections.push({id,type:id,settings});
 validateManifest(manifest);
-validateDocument(pages[kind],kind,manifest);
+validateDocument(pages[pageKey],kind,manifest);
 const name="Imported_"+id.replaceAll("-","_");
 const component=(css?'import "./imported-'+id+'.css";\n':'')+'import type {SectionComponent} from "@commerce/storefront-contract";\nimport {'+[...used].join(", ")+'} from "@commerce/next-storefront/editable";\nexport const '+name+' : SectionComponent = ({section,context}) => (\n  '+jsx+'\n);\n';
 const nextRegistry='import {'+name+'} from "./imported-'+id+'";\n'+registry.replace(marker,JSON.stringify(id)+": "+name+",\n  "+marker);
-const result={fields:fields.map(f=>({...f,value:settings[f.key]})),files:[componentPath,...css?[cssPath]:[],registryPath,manifestPath,pagesPath]};
+const result={fields:fields.map(f=>({...f,value:apply?settings[f.key]:relativeImages.get(f.key)??settings[f.key]})),files:[componentPath,...css?[cssPath]:[],registryPath,manifestPath,pagesPath]};
 if(!apply&&preview)result.preview={tree,css:cssOutput||""};
 if(!apply)return result;
  const originals=new Map([manifestPath,pagesPath,registryPath].map(path=>[path,read(path)]));

@@ -1,12 +1,15 @@
+import {pageTarget} from "./page-target.mjs";
 import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {createHash,randomBytes} from "node:crypto";
-import {openSection,savedSections} from "./saved-sections.mjs";
+import {openSection,savedSections,pageLibrary,changeLayout,saveContentPage,managePage,stepHistory} from "./saved-sections.mjs";
 import {bindingOptions} from "@commerce/next-storefront/theme-tools";
+import {inspectSection} from "./project-review.mjs";
 import {convert} from "./conversion.mjs";
 
+const live=process.argv.includes("--design")?await (await import("./design-preview.mjs")).designPreview():null;
 const token=randomBytes(32).toString("hex");
 const assets=new Map([
   ["/",["scripts/studio.html","text/html; charset=utf-8"]],
@@ -68,15 +71,15 @@ function prepareEdits(fields,edits={}){
   return {values,uploads};
 }
 let preview;
-function handle(input,apply){
+function handle(input,apply,inspect=false){
   const {id,label,kind,jsx,css}=input;
   const existing=input.existing===true?openSection({kind,id}):null;
   if(!existing&&(typeof id!=="string"||typeof label!=="string"||!label.trim()||label.length>100||
      !/^[a-z][a-z0-9-]{0,49}$/.test(id)))throw Error("نام بخش یا شناسه معتبر نیست.");
-  if(!existing&&(typeof jsx?.name!=="string"||!/^[\w.-]+\.[jt]sx$/i.test(jsx?.name)||typeof jsx?.text!=="string"||
+  if(!existing&&(typeof jsx?.name!=="string"||!/^[\w.-]+\.(?:[jt]sx|html?)$/i.test(jsx?.name)||typeof jsx?.text!=="string"||
      (css&&(typeof css.name!=="string"||!/^[\w-]+\.css$/.test(css.name)||typeof css.text!=="string"))))
-    throw Error("یک فایل JSX یا TSX و در صورت نیاز یک فایل CSS هم‌نام با مسیر واردشده انتخاب کنید.");
-  const digest=hash([existing?.revision,id,label,kind,jsx,css,...["manifest.json","pages.json","imported.ts","index.tsx"].map(f=>fs.readFileSync("theme/"+f,"utf8"))]);
+    throw Error("یک فایل HTML، JSX یا TSX و در صورت نیاز یک فایل CSS هم‌نام با مسیر واردشده انتخاب کنید.");
+  const digest=hash([existing?.revision,id,label,kind,jsx,css,...["manifest.json","pages.json","content-pages.json","imported.ts","index.tsx"].map(f=>fs.readFileSync("theme/"+f,"utf8"))]);
   if(apply&&(!preview||preview.digest!==digest||input.ticket!==preview.ticket))
     throw Error("فایل‌ها یا پروژه تغییر کرده‌اند. بررسی را دوباره اجرا کنید.");
   const {values,uploads}=apply?prepareEdits(preview.fields,input.edits):{values:{},uploads:[]};
@@ -98,9 +101,10 @@ function handle(input,apply){
       ? (apply?existing.save(values,input.labels):existing.result)
       : convert({file,id,values,label:label.trim(),kind,apply,preview:!apply,labels:apply?input.labels:{}});
     if(!existing&&!apply&&css&&!result.files.some(f=>f.endsWith(".css")))throw Error("فایل CSS انتخاب شده ولی در کامپوننت وارد نشده است.");
+    if(inspect)return result;
     if(apply){preview=undefined;result.files.push(...created);return result}
     for(const f of result.fields){
-      f.options=bindingOptions(kind,f.type);
+      f.options=bindingOptions(pageTarget(kind).kind,f.type);
       f.source=f.options.find(o=>f.value==="{{"+o.key+"}}")?.key;
     }
     result.preview.images=localImages(result.fields);
@@ -116,14 +120,19 @@ const server=http.createServer(async(req,res)=>{
   const host="127.0.0.1:"+server.address().port;
   res.setHeader("Cache-Control","no-store");
   res.setHeader("X-Content-Type-Options","nosniff");
-  res.setHeader("Content-Security-Policy","default-src 'self'; img-src data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+  res.setHeader("Content-Security-Policy","default-src 'self'; frame-src 'self' "+(live?.origin||"")+"; img-src data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
   function json(status,value){
     res.writeHead(status,{"Content-Type":"application/json; charset=utf-8"});
     res.end(JSON.stringify(value));
   }
   if(req.headers.host!==host)return json(403,{});
   try{
+    if(req.method==="GET"&&req.url==="/pages")return json(200,pageLibrary());
     if(req.method==="GET"&&req.url==="/sections")return json(200,savedSections());
+    if(req.method==="GET"&&req.url==="/examples"){
+      const names=["collection.tsx","collection.css","look.html","look.css","offer.jsx","cover.jsx","cover.css"];
+      return json(200,names.map(name=>({name,text:fs.readFileSync("scripts/"+name,"utf8")})));
+    }
     if(req.method==="GET"&&req.url==="/sample"){
       const sample=name=>({name,text:fs.readFileSync("scripts/"+name,"utf8")});
       return json(200,{jsx:sample("cover.jsx"),css:sample("cover.css")});
@@ -132,9 +141,9 @@ const server=http.createServer(async(req,res)=>{
       const [file,type]=assets.get(req.url);
       const data=fs.readFileSync(file);
       res.setHeader("Content-Type",type);
-      return res.end(req.url==="/"?data.toString().replace("__TOKEN__",token):data);
+      return res.end(req.url==="/"?data.toString().replace("__TOKEN__",token).replace("__LIVE__",live?.origin||""):data);
     }
-    if(req.method!=="POST"||!["/review","/apply"].includes(req.url))return json(404,{});
+    if(req.method!=="POST"||!["/review","/apply","/inspect","/layout","/content-page","/manage-page","/history","/choices"].includes(req.url))return json(404,{});
     if(req.headers.origin!=="http://"+host||req.headers["x-studio-token"]!==token||
        req.headers["content-type"]!=="application/json")return json(403,{});
     const chunks=[];
@@ -144,7 +153,22 @@ const server=http.createServer(async(req,res)=>{
       if(size>(req.url==="/apply"?13:1)*1048576)return json(413,{error:"حجم فایل‌های طراحی یا تصاویر بیش از حد مجاز است."});
       chunks.push(chunk);
     }
-    json(200,handle(JSON.parse(Buffer.concat(chunks).toString()),req.url==="/apply"));
+    const input=JSON.parse(Buffer.concat(chunks).toString());
+    if(req.url==="/choices"&&live)return json(200,await live.choices(input.kind));
+    if(req.url==="/manage-page")return json(200,managePage(input));
+    if(req.url==="/history")return json(200,stepHistory(input));
+    if(req.url==="/content-page")return json(200,saveContentPage(input));
+    if(req.url==="/layout")return json(200,changeLayout(input));
+    if(req.url==="/inspect")return json(200,inspectSection(input,data=>handle({
+      ...data,id:"review-"+randomBytes(8).toString("hex"),label:"بررسی طرح"
+    },false,true)));
+    json(200,handle(input,req.url==="/apply"));
   }catch(error){json(422,{error:error.message})}
 });
-server.listen(0,"127.0.0.1",()=>console.log("Design Studio  http://127.0.0.1:"+server.address().port));
+const port=Number(process.env.COMMERCE_STUDIO_PORT??0);
+if(!Number.isInteger(port)||port<0||port>65535)throw Error("شمارهٔ پورت استودیو معتبر نیست.");
+server.listen(port,"127.0.0.1",()=>{
+  const origin="http://127.0.0.1:"+server.address().port;
+  console.log("Design Studio  "+origin);
+  live?.start(origin);
+});

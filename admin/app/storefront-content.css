@@ -285,3 +285,19 @@
 }
 .admin-shell .sf-bound-field:focus {outline:2px solid #19766b;outline-offset:2px}
 .admin-shell .sf-bound-field a {color:#075b50;text-decoration:underline;text-underline-offset:4px;font-weight:600}
+
+.sf-store-dialog {
+  width: min(44rem, 94vw);
+  max-height: 88dvh;
+  padding: clamp(14px, 3vw, 28px);
+  border: 0;
+  border-radius: 18px;
+  color: inherit;
+  background: white;
+  overscroll-behavior: contain;
+}
+.sf-store-dialog::backdrop {background: rgb(15 23 42 / 50%)}
+.sf-store-dialog > .content-admin-actions {justify-content: space-between}
+.sf-store-dialog > p {line-height: 1.9; margin-block: 12px}
+.sf-store-dialog fieldset {min-width: 0}
+.sf-store-dialog .content-admin-inline {grid-template-columns: repeat(auto-fit,minmax(min(100%, 14rem),1fr))}

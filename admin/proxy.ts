@@ -7,6 +7,24 @@ async function routeRequest(request:NextRequest){
   } catch {
     return new NextResponse("Bad Request", { status: 400 });
   }
+  // In a split-origin preview the editor cannot read the storefront's
+  // public file through its own static assets. Forward no session headers.
+  if(path==="/commerce-editor.json"&&process.env.INTERNAL_STOREFRONT_URL){
+    const headers={"Cache-Control":"no-store"};
+    try{
+      const url=new URL("/commerce-editor.json",process.env.INTERNAL_STOREFRONT_URL);
+      const response=await fetch(url,{cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(2200)});
+      if(response.ok){
+        const data=await response.json();
+        if(data?.version===1&&data.features&&typeof data.features==="object"){
+          const features=Object.fromEntries(["showcase","rows","gallery","menu","announcement"]
+            .filter(key=>typeof data.features[key]==="boolean").map(key=>[key,data.features[key]]));
+          return NextResponse.json({version:1,features},{headers});
+        }
+      }
+    }catch{ /* Missing declarations leave the original editor available. */ }
+    return new NextResponse(null,{status:404,headers});
+  }
   const isAPI = path === "/api/v1" || path.startsWith("/api/v1/");
   const isMedia = path.startsWith("/media/");
   if (isAPI || isMedia) {

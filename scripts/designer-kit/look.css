@@ -1,0 +1,4 @@
+.look { display: grid; justify-items: center; gap: 12px; padding: 40px; background-color: #edf4ee; color: #173a30; border-radius: 20px; }
+.lookTitle { font-size: 30px; margin: 0; }
+.lookMark { object-fit: contain; }
+.lookButton { background-color: #164b3c; color: white; padding: 12px 24px; border-radius: 8px; }
