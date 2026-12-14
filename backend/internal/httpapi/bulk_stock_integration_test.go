@@ -33,9 +33,9 @@ func TestBulkStockExactPackagePrice(t *testing.T) {
 	router := chi.NewRouter()
 	router.Put("/{id}", server.bulkStock)
 	router.Get("/{id}", server.bulkStock)
-	check := func(method string, price, previous, status int) {
+	check := func(method string, price, previous, previousPrice, grams, status int) {
 		t.Helper()
-		body := fmt.Sprintf(`{"step":250,"price_per_kg":%d,"grams":1000,"previous":%d}`, price, previous)
+		body := fmt.Sprintf(`{"step":250,"price_per_kg":%d,"grams":%d,"previous":%d,"previous_price":%d}`, price, grams, previous, previousPrice)
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, httptest.NewRequest(method, "/"+id, strings.NewReader(body)))
 		if w.Code != status {
@@ -54,10 +54,16 @@ func TestBulkStockExactPackagePrice(t *testing.T) {
 			t.Fatalf("unexpected package %+v", result.Data)
 		}
 	}
-	check("PUT", 1001, 0, 422)
-	check("PUT", 1004, 0, 200)
-	check("PUT", 2000, 0, 409)
-	check("GET", 0, 0, 200)
+	check("PUT", 1001, 0, 0, 1000, 422)
+	check("PUT", 1004, 0, 0, 1000, 200)
+	check("PUT", 2000, 0, 251, 1000, 409)
+	check("PUT", 2000, 1000, 250, 2000, 409)
+	check("PUT", 1004, 1000, 251, 1000, 200)
+	check("GET", 0, 0, 0, 0, 200)
+	var history int
+	if err = db.QueryRow(ctx, "SELECT count(*) FROM price_history WHERE variant_id=$1", id).Scan(&history); err != nil || history != 1 {
+		t.Fatalf("history=%d err=%v", history, err)
+	}
 	var units int
 	if err := db.QueryRow(ctx, "SELECT on_hand FROM inventory WHERE variant_id=$1", id).Scan(&units); err != nil || units != 4 {
 		t.Fatalf("units=%d err=%v", units, err)

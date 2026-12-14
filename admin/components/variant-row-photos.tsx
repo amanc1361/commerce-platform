@@ -44,7 +44,7 @@ export function VariantRowPhotos({title,files,existing,change}:{
 }
 
 // Keep the uncompleted jobs when retrying after a partial media upload.
-export function photoUploadTask(productId:string,photos:PhotoJob[]) {
+export function photoUploadTask(productId:string,photos:PhotoJob[],onSaved?:()=>Promise<void>) {
   let index=0;
   return async ()=>{
     if(index===photos.length)return;
@@ -60,7 +60,7 @@ export function photoUploadTask(productId:string,photos:PhotoJob[]) {
       } catch(error) {
         throw new Error(`عکس «${title}» ذخیره نشد. ${error instanceof Error?error.message:""}`);
       }
-      index++;position++;
+      index++;position++;await onSaved?.();
     }
   };
 }

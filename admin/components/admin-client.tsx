@@ -11,7 +11,11 @@ import {displayToman,editToman,parseToman} from "@/lib/catalog-money";
 import { publicMediaUrl } from "@/lib/media-url";
 import {CatalogIssues,CatalogAliases} from "./catalog-operations";
 import { AdminBrands } from "./admin-brands";
+import {LocalProductForms} from "./local-product-forms";
+import type {LocalForm} from "@/lib/product-form-drafts";
+import {ProductRecovery} from "./product-recovery";
 import { AdminCatalogCreate } from "./admin-catalog-create";
+import {ProductOverview} from "./product-overview";
 import { AdminCatalogManager } from "./admin-catalog-manager";
 import { AdminCategories } from "./admin-categories";
 
@@ -46,6 +50,13 @@ export function AdminClient({ initialCategory = "", initialTab, initialProduct, 
       return next;
     });
   },[]);
+  const [localForm,setLocalForm]=useState<LocalForm>();
+  const [formKey,setFormKey]=useState(0);
+  function openForm(form?:LocalForm){
+    setLocalForm(form);
+    setFormKey(key=>key+1);
+    setTab("create");
+  }
   const [tab, setTab] = useState<"list" | "create" | "brands" | "categories" | "issues" | "aliases">("list");
   const [products, setProducts] = useState<Product[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -137,9 +148,12 @@ export function AdminClient({ initialCategory = "", initialTab, initialProduct, 
       setMessage("قیمت و موجودی باید عدد صحیح و نامنفی باشند.");
       throw new Error("قیمت یا موجودی معتبر نیست.");
     }
-    const changes: { price_rial?: number; on_hand?: number } = {};
+    const changes: { price_rial?: number; on_hand?: number; previous_stock?: number } = {};
     if (price !== null && price !== product.price_rial) changes.price_rial = price;
-    if (!managedStock(product) && onHand !== product.on_hand) changes.on_hand = onHand;
+    if (!managedStock(product) && onHand !== product.on_hand) {
+      changes.on_hand = onHand;
+      changes.previous_stock = product.on_hand;
+    }
     if (!Object.keys(changes).length) return;
     try {
       const saved = await api<Pick<Product, "price_rial" | "on_hand" | "reserved">>(`/admin/variants/${product.id}/quick`, {
@@ -185,7 +199,7 @@ export function AdminClient({ initialCategory = "", initialTab, initialProduct, 
   const outOfStock = products.filter(product => product.on_hand - product.reserved <= 0).length;
   return (
     <>
-      {tab !== "create" && !(tab === "list" && selectedProduct) && <div className="admin-route-heading"><h1>محصولات</h1>{canWrite && <button className="admin-primary" type="button" onClick={() => mayLeave()&&setTab("create")}><CirclePlus size={18}/> محصول جدید</button>}</div>}
+      {tab !== "create" && !(tab === "list" && selectedProduct) && <div className="admin-route-heading"><h1>محصولات</h1>{canWrite && <button className="admin-primary" type="button" onClick={() => mayLeave()&&openForm()}><CirclePlus size={18}/> محصول جدید</button>}</div>}
       {tab !== "create" && !(tab === "list" && selectedProduct) && <div className="admin-product-tabs" role="group" aria-label="بخش‌های محصولات">
         {([ ["list", "فهرست و قیمت"], ["brands", "برندها"], ["categories", "دسته‌بندی‌ها"], ["issues","نیازمند رسیدگی"], ["aliases","مترادف‌های جست‌وجو"] ] as const).filter(([value]) => canWrite || value === "list").map(([value, label]) => <button key={value} type="button" aria-pressed={tab === value} onClick={() => tab!==value&&mayLeave()&&setTab(value)}>{label}</button>)}
       </div>}
@@ -204,8 +218,10 @@ export function AdminClient({ initialCategory = "", initialTab, initialProduct, 
         </table></div>
         <div className="admin-row-actions"><button type="button" disabled={busy || preview.rows.some(row=>row.error)} onClick={()=>void confirmBulk()}>{busy?"در حال ثبت…":"تأیید و ثبت تغییرات"}</button><button type="button" disabled={busy} onClick={()=>setPreview(undefined)}>انصراف</button></div>
       </dialog>}
-      {tab === "create" && <AdminCatalogCreate onNewCategory={addCategory} onBack={() => { setSelectedProduct(undefined); setTab("list"); }} onProductCreated={(id, notice, focus) => { setFocusSection(focus || ""); setMessage(notice); setSelectedProduct(id); setTab("list"); void loadProducts(); }} />}
+      {tab === "create" && <AdminCatalogCreate key={formKey} initial={localForm} reset={()=>openForm()} onNewCategory={addCategory} onBack={() => { setLocalForm(undefined); setSelectedProduct(undefined); setTab("list"); }} onProductCreated={(id, notice, focus) => { setLocalForm(undefined); setFocusSection(focus || ""); setMessage(notice); setSelectedProduct(id); setTab("list"); void loadProducts(); }} />}
       {tab === "list" && !selectedProduct && <section id="products" className="admin-products-workspace">
+        {canWrite&&<LocalProductForms canLeave={mayLeave} resume={openForm}/>}
+        {canWrite&&<ProductRecovery canLeave={mayLeave} open={id=>{setFocusSection("");setMessage("ذخیره کامل شد. پیش‌نویس را برای انتشار بررسی کنید.");setSelectedProduct(id);void loadProducts();}}/>}
         <div className="admin-catalog-kpis"><article><span><Boxes/></span><div><small>محصولات این صفحه</small><b>{uniqueProducts.toLocaleString("fa-IR")}</b></div></article><article><span><PackageCheck/></span><div><small>فعال و منتشرشده</small><b>{activeProducts.toLocaleString("fa-IR")}</b></div></article><article data-tone={outOfStock ? "warning" : "neutral"}><span><Archive/></span><div><small>تنوع ناموجود</small><b>{outOfStock.toLocaleString("fa-IR")}</b></div></article></div>
         {editingRows&&<p role="status">پیش از جست‌وجو یا تغییر گروهی، ویرایش {pendingRows.size.toLocaleString("fa-IR")} ردیف را ذخیره یا لغو کنید.</p>}
         <div hidden={editingRows}><AdminSavedViews section="products" filters={filters} apply={applyFilters}/></div>
@@ -243,7 +259,7 @@ export function AdminClient({ initialCategory = "", initialTab, initialProduct, 
               ))}
             </tbody>
           </table>
-        </div> : <div className="admin-empty compact"><h3>{query || stateFilter!=="all" || categoryFilter ? "محصولی با این فیلتر پیدا نشد" : "هنوز محصولی ثبت نشده است"}</h3><p>{query || stateFilter!=="all" || categoryFilter ? "عبارت جست‌وجو، دسته‌بندی یا وضعیت انتخابی را تغییر دهید." : "اولین محصول را بسازید و تصاویر و محتوای آن را تکمیل کنید."}</p>{canWrite && !query && stateFilter==="all" && !categoryFilter && <button type="button" className="admin-primary" onClick={() => mayLeave()&&setTab("create")}>افزودن محصول</button>}</div>}
+        </div> : <div className="admin-empty compact"><h3>{query || stateFilter!=="all" || categoryFilter ? "محصولی با این فیلتر پیدا نشد" : "هنوز محصولی ثبت نشده است"}</h3><p>{query || stateFilter!=="all" || categoryFilter ? "عبارت جست‌وجو، دسته‌بندی یا وضعیت انتخابی را تغییر دهید." : "اولین محصول را بسازید و تصاویر و محتوای آن را تکمیل کنید."}</p>{canWrite && !query && stateFilter==="all" && !categoryFilter && <button type="button" className="admin-primary" onClick={() => mayLeave()&&openForm()}>افزودن محصول</button>}</div>}
         <div className="admin-pager">
           <span>صفحه {page.toLocaleString("fa-IR")}</span>
           <button
@@ -261,7 +277,8 @@ export function AdminClient({ initialCategory = "", initialTab, initialProduct, 
         </div>
         </div>
       </section>}
-      {tab === "list" && selectedProduct && (
+      {tab==="list"&&selectedProduct&&!canWrite&&<ProductOverview key={selectedProduct} id={selectedProduct} close={()=>setSelectedProduct(undefined)}/>}
+      {tab === "list" && selectedProduct && canWrite && (
         <AdminCatalogManager onNewCategory={addCategory}
           key={selectedProduct}
           focusSection={focusSection}
@@ -315,15 +332,15 @@ function ProductRow({
               {product.image_url ? <img src={publicMediaUrl(product.image_url)} alt="" loading="lazy"/> : <span><ImageIcon/><small>تصویر محصول ثبت نشده است</small></span>}
             </span>
           </span>
-          {canWrite?<strong>{product.name}</strong>:<button type="button" onClick={edit}>{product.name}</button>}
+          <strong>{product.name}</strong>
         </div>
       </td>
       <td>
         <bdi dir="ltr">{product.sku}</bdi>
       </td>
       <td>
-        <input
-          readOnly={saving || !canWrite || !product.id} type="text"
+        {!canWrite?<span>{price||"ثبت نشده"}</span>:<input
+          readOnly={saving || !product.id} type="text"
           inputMode="decimal"
           dir="ltr"
           aria-label={product.price_rial==null && !price ? "قیمت ثبت نشده" : "قیمت به تومان"}
@@ -331,11 +348,11 @@ function ProductRow({
           onBlur={()=>{const rial=parseToman(price);if(rial!==null)setPrice(displayToman(rial));}}
           placeholder="—"
           onChange={(event) => {setRowMessage("");setPrice(editToman(price,event.target.value,event.nativeEvent as InputEvent))}}
-        />
+        />}
       </td>
       <td>
-        {managedStock(product)?<ManagedStock item={product}/>:<input
-          readOnly={saving || !canWrite || !product.id} type="number"
+        {managedStock(product)?<ManagedStock readOnly={!canWrite} item={product}/>:!canWrite?<span>{product.on_hand.toLocaleString("fa-IR")}</span>:<input
+          readOnly={saving || !product.id} type="number"
           min={product.reserved}
           aria-label="موجودی"
           value={onHand}
@@ -374,7 +391,7 @@ function ProductRow({
             ویرایش کامل
           </button>
           {rowMessage && <small role="status">{rowMessage}</small>}
-        </div> : "فقط مشاهده"}
+        </div> : <button className="secondary" type="button" onClick={edit}>مشاهده جزئیات</button>}
       </td>
     </tr>
   );

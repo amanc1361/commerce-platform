@@ -12,10 +12,11 @@ func (s *Server) bulkStock(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if r.Method == "PUT" {
 		var in struct {
-			Step       int   `json:"step"`
-			PricePerKg int64 `json:"price_per_kg"`
-			Grams      int   `json:"grams"`
-			Previous   int   `json:"previous"`
+			Step          int   `json:"step"`
+			PricePerKg    int64 `json:"price_per_kg"`
+			Grams         int   `json:"grams"`
+			Previous      int   `json:"previous"`
+			PreviousPrice int64 `json:"previous_price"`
 		}
 		if decodeJSON(w, r, &in) != nil {
 			return
@@ -41,6 +42,17 @@ func (s *Server) bulkStock(w http.ResponseWriter, r *http.Request) {
 			problem(w, 409, "stock", "برای تغییر واحد کالای دارای سابقه، تنوع جدید با موجودی صفر بسازید.")
 			return
 		}
+		// The form reads the package price in rials, even though it edits a kilo price.
+		var currentPrice int64
+		err = tx.QueryRow(ctx, `SELECT price_rial FROM variant_prices WHERE variant_id=$1 FOR UPDATE`, id).Scan(&currentPrice)
+		if err != nil && err != pgx.ErrNoRows {
+			problem(w, 409, "stock", "بررسی قیمت فعلی انجام نشد. دوباره تلاش کنید.")
+			return
+		}
+		if currentPrice != in.PreviousPrice {
+			problem(w, 409, "price_changed", "قیمت این مدل تغییر کرده است. قیمت و موجودی جدید را دریافت و دوباره بررسی کنید.")
+			return
+		}
 		if _, err = tx.Exec(ctx, `INSERT INTO bulk_stock(product_id,grams) VALUES($1,0) ON CONFLICT DO NOTHING`, product); err == nil {
 			tag, e := tx.Exec(ctx, `UPDATE bulk_stock SET grams=$2 WHERE product_id=$1 AND grams=$3 AND reserved_grams<=$2`, product, in.Grams, in.Previous)
 			err = e
@@ -52,8 +64,14 @@ func (s *Server) bulkStock(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			_, err = tx.Exec(ctx, `INSERT INTO inventory(variant_id) VALUES($1) ON CONFLICT DO NOTHING`, id)
 		}
-		if err == nil {
-			_, err = tx.Exec(ctx, `INSERT INTO variant_prices(variant_id,price_rial) VALUES($1,$2) ON CONFLICT(variant_id) DO UPDATE SET price_rial=excluded.price_rial`, id, in.PricePerKg*int64(in.Step)/1000)
+		packagePrice := in.PricePerKg * int64(in.Step) / 1000
+		if err == nil && packagePrice != currentPrice {
+			_, err = tx.Exec(ctx, `WITH changed AS (
+            INSERT INTO variant_prices(variant_id,price_rial) VALUES($1,$2)
+            ON CONFLICT(variant_id) DO UPDATE SET price_rial=excluded.price_rial,updated_at=now()
+            RETURNING variant_id,price_rial,compare_at_rial
+          ) INSERT INTO price_history(variant_id,price_rial,compare_at_rial)
+            SELECT variant_id,price_rial,compare_at_rial FROM changed`, id, packagePrice)
 		}
 		if err == nil {
 			_, err = tx.Exec(ctx, `SELECT sync_bulk_stock($1)`, product)

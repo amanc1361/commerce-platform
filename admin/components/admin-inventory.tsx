@@ -5,6 +5,7 @@ import { AdminSavedViews, useAdminListUrl, type AdminFilters } from "./admin-sav
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUpLeft, Boxes, ChevronLeft, ChevronRight, Package, Search, X } from "lucide-react";
 import { useAdminPermissions } from "./admin-shell";
+import {useMayLeave,useNavigationGuard} from "./admin-navigation-guard";
 import {parseCatalogNumber} from "@/lib/catalog-money";
 import { api } from "@/lib/api";
 
@@ -27,6 +28,7 @@ const movementLabels: Record<string,string> = {
 
 export function AdminInventory() {
   const canAdjust = useAdminPermissions().includes("catalog.write");
+  const mayLeave=useMayLeave();
   const [page, setPage] = useState<Page>();
   const [offset, setOffset] = useState(0);
   const [query, setQuery] = useState("");
@@ -36,6 +38,7 @@ export function AdminInventory() {
   const [selected, setSelected] = useState<Inventory>();
   const [movements, setMovements] = useState<Movement[]>();
   const [message, setMessage] = useState("");
+  const [success,setSuccess]=useState("");
   const [detailMessage, setDetailMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -104,7 +107,7 @@ export function AdminInventory() {
     setDetailMessage("");
     try {
       const updated = await api<Inventory>(`/admin/inventory/${encodeURIComponent(selectedId)}/adjustments`, {
-        method: "POST", body: JSON.stringify({ delta, reason }),
+        method: "POST", body: JSON.stringify({ delta, reason, previous_stock:selected?.on_hand }),
       });
       setSelected(updated);
       setDetailMessage("اصلاح موجودی ثبت شد.");
@@ -143,6 +146,7 @@ export function AdminInventory() {
           <label className="inventory-toggle"><input type="checkbox" checked={outOfStock} onChange={event=>{setOutOfStock(event.target.checked);setOffset(0)}}/> فقط ناموجود</label>
           <button className="inventory-primary">جست‌وجو</button>
         </form>
+        {success&&<p className="inventory-feedback" role="status">{success}</p>}
         {message && <p className="inventory-feedback" role="alert">{message}</p>}
         {loading && !page ? <p className="inventory-empty" role="status">در حال دریافت موجودی…</p> :
           page && items.length === 0 ? <p className="inventory-empty">کالایی مطابق فیلترها پیدا نشد.</p> :
@@ -155,7 +159,7 @@ export function AdminInventory() {
               <td><span className="inventory-availability" data-empty={item.available <= 0}>{number.format(item.available)}</span></td>
               <td><button type="button" disabled={busy} className="inventory-row-action"
                 aria-label={`جزئیات موجودی ${item.product_name} ${item.sku}`}
-                onClick={() => { if (selectedId !== item.variant_id) setDetailMessage(""); setSelected(item); }}>
+                onClick={() => { if(selectedId===item.variant_id||!mayLeave())return; setSuccess("");setDetailMessage(""); setSelected(item); }}>
                 جزئیات <ArrowUpLeft size={15} aria-hidden="true"/>
               </button></td>
             </tr>)}</tbody>
@@ -171,17 +175,15 @@ export function AdminInventory() {
       {selected && <aside ref={detailRef} className="inventory-detail" aria-label="جزئیات موجودی">
         <div className="inventory-register-head">
           <div><h2>{selected.product_name}</h2><small><bdi dir="ltr">{selected.sku}</bdi></small></div>
-          <button type="button" className="inventory-icon-button" aria-label="بستن جزئیات" disabled={busy} onClick={() => setSelected(undefined)}><X size={17}/></button>
+          <button type="button" className="inventory-icon-button" aria-label="بستن جزئیات" disabled={busy} onClick={() => {if(mayLeave())setSelected(undefined)}}><X size={17}/></button>
         </div>
         <div className="inventory-detail-metrics">
           <span>کل<strong>{number.format(selected.on_hand)}</strong></span>
           <span>رزرو<strong>{number.format(selected.reserved)}</strong></span>
           <span>قابل فروش<strong>{number.format(selected.available)}</strong></span>
         </div>
-        {!selected.weighted&&(canAdjust||selected.tracking_mode!=="none")&&<StockReceipts onHand={selected.on_hand} reserved={selected.reserved} tracking={selected.tracking_mode} key={"trace"+selected.variant_id} id={selected.variant_id} canWrite={canAdjust} refresh={()=>{setVersion(v=>v+1);setSelected(undefined)}}/>}
-        {(selected.weighted||(canAdjust&&selected.on_hand===0))&&selected.tracking_mode==="none"&&<BulkStock canAdjust={canAdjust} key={selected.variant_id} id={selected.variant_id} changed={()=>{setVersion(v=>v+1);setSelected(undefined)}}/>}
-        {canAdjust&&!selected.weighted&&selected.tracking_mode==="none"&&
-          <QuantityAdjustment key={selectedId} item={selected} busy={busy} save={adjust}/>}
+        <InventoryActions key={selectedId} item={selected} canAdjust={canAdjust} busy={busy} save={adjust}
+          done={notice=>{setSuccess(notice);setVersion(v=>v+1);setSelected(undefined)}}/>
         {detailMessage && <p className="inventory-feedback" role="status">{detailMessage}</p>}
         <div className="inventory-history">
           <h3>آخرین گردش‌ها</h3>
@@ -195,12 +197,40 @@ export function AdminInventory() {
   </section>;
 }
 
+function InventoryActions({item,canAdjust,busy,save,done}:{
+  item:Inventory;canAdjust:boolean;busy:boolean;save:(delta:number,reason:string)=>Promise<boolean>;done:(notice:string)=>void;
+}){
+  const [operation,setOperation]=useState("quantity");
+  const mayLeave=useMayLeave();
+  const tracked=!!item.tracking_mode&&item.tracking_mode!=="none";
+  if(!canAdjust&&!tracked&&!item.weighted)return null;
+  return <>
+    {!tracked&&!item.weighted&&<div className="inventory-adjust">
+      <label>عملیات انبار<select disabled={busy} value={operation} onChange={event=>{
+        if(mayLeave())setOperation(event.target.value);
+      }}>
+        <option value="quantity">اصلاح موجودی</option>
+        <option value="trace" disabled={item.reserved>0}>فعال‌سازی رهگیری کالا</option>
+        <option value="weight" disabled={item.on_hand>0}>فعال‌سازی فروش وزنی</option>
+      </select></label>
+      {item.reserved>0&&<small>شروع رهگیری پس از تعیین تکلیف رزروها امکان‌پذیر است.</small>}
+      {item.on_hand>0&&<small>برای فروش وزنی یک مدل جدید با موجودی صفر بسازید.</small>}
+    </div>}
+    {item.weighted||operation==="weight"
+      ?<BulkStock canAdjust={canAdjust} id={item.variant_id} changed={()=>done("موجودی و قیمت وزنی ثبت شد.")}/>
+      :tracked||operation==="trace"
+        ?<StockReceipts onHand={item.on_hand} reserved={item.reserved} tracking={item.tracking_mode} id={item.variant_id} canWrite={canAdjust} refresh={()=>done("رسید انبار ثبت شد.")}/>
+        :<QuantityAdjustment item={item} busy={busy} save={save}/>}
+  </>;
+}
+
 function QuantityAdjustment({item,busy,save}:{
   item:Inventory;busy:boolean;save:(delta:number,reason:string)=>Promise<boolean>;
 }){
   const [direction,setDirection]=useState("add");
   const [raw,setRaw]=useState("");
   const [reason,setReason]=useState("");
+  useNavigationGuard(!!raw||!!reason,busy);
   const count=parseCatalogNumber(raw);
   const delta=(count??0)*(direction==="add"?1:-1);
   const next=item.on_hand+delta;
@@ -215,7 +245,6 @@ function QuantityAdjustment({item,busy,save}:{
     }
   }
   return <form className="inventory-adjust" onSubmit={submit}>
-    <h3>اصلاح موجودی</h3>
     <label>نوع تغییر<select disabled={busy} value={direction} onChange={e=>setDirection(e.target.value)}>
       <option value="add">افزایش موجودی</option><option value="remove">کاهش موجودی</option>
     </select></label>

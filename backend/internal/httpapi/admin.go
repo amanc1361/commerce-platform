@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -114,6 +115,7 @@ func (s *Server) adminCreateCategory(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Variants         []catalog.MatrixRow             `json:"variants"`
 		Attributes       []catalog.ProductAttributeValue `json:"attributes"`
 		Slug             string                          `json:"slug"`
 		Name             string                          `json:"name"`
@@ -145,16 +147,21 @@ func (s *Server) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
 		problem(w, 422, "publish_requires_draft", "محصول جدید باید ابتدا به‌صورت پیش‌نویس ثبت و پس از تکمیل تصاویر منتشر شود.")
 		return
 	}
-	if !slugPattern.MatchString(body.Slug) || body.Name == "" || body.SKU == "" || body.PriceRial < 0 || body.OnHand < 0 || (body.State != "draft" && body.State != "active") {
+	if !slugPattern.MatchString(body.Slug) || body.Name == "" || (body.Variants == nil && body.SKU == "") || body.PriceRial < 0 || body.OnHand < 0 || body.State != "draft" || (body.WeightGrams != nil && *body.WeightGrams < 0) {
 		problem(w, 422, "invalid_product", "اطلاعات محصول معتبر نیست.")
 		return
 	}
-	if body.State == "active" {
-		problem(w, 422, "draft_required", "محصول جدید باید ابتدا به‌صورت پیش‌نویس ساخته شود و پس از ثبت تصویر و اطلاعات تکمیلی منتشر شود.")
+	if body.Variants != nil && (len(body.Variants) == 0 || len(body.Variants) > 200) {
+		problem(w, 422, "invalid_matrix", "بین یک تا ۲۰۰ مدل انتخاب کنید.")
 		return
 	}
 	if body.CompareAtRial != nil && *body.CompareAtRial < body.PriceRial {
 		problem(w, 422, "invalid_price", "قیمت مقایسه‌ای نمی‌تواند کمتر از قیمت فروش باشد.")
+		return
+	}
+	key := r.Header.Get("Idempotency-Key")
+	if key != "" && !productRequestKey.MatchString(key) {
+		problem(w, 422, "invalid_request_key", "شناسهٔ درخواست ثبت محصول معتبر نیست.")
 		return
 	}
 	tx, err := s.db.Begin(r.Context())
@@ -163,6 +170,10 @@ func (s *Server) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	claims, _ := s.currentUser(r)
+	if key != "" && !reserveProductRequest(w, r, tx, claims.UserID, key, body) {
+		return
+	}
 	if err := changehistory.SetActor(r.Context(), tx); err != nil {
 		problem(w, 500, "internal_error", "ایجاد محصول انجام نشد.")
 		return
@@ -191,19 +202,15 @@ func (s *Server) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
 		if title == "" {
 			title = "پیش‌فرض"
 		}
-		err = tx.QueryRow(r.Context(), `INSERT INTO product_variants(product_id,sku,title,weight_grams)VALUES($1,$2,$3,$4)RETURNING id::text`, productID, body.SKU, title, body.WeightGrams).Scan(&variantID)
-	}
-	if err == nil {
-		_, err = tx.Exec(r.Context(), `INSERT INTO variant_prices(variant_id,price_rial,compare_at_rial)VALUES($1,$2,$3)`, variantID, body.PriceRial, body.CompareAtRial)
-	}
-	if err == nil {
-		_, err = tx.Exec(r.Context(), `INSERT INTO price_history(variant_id,price_rial,compare_at_rial)VALUES($1,$2,$3)`, variantID, body.PriceRial, body.CompareAtRial)
-	}
-	if err == nil {
-		_, err = tx.Exec(r.Context(), `INSERT INTO inventory(variant_id,on_hand)VALUES($1,$2)`, variantID, body.OnHand)
-	}
-	if err == nil && body.OnHand > 0 {
-		_, err = tx.Exec(r.Context(), `INSERT INTO inventory_movements(variant_id,delta,reason)VALUES($1,$2,'admin_initial_stock')`, variantID, body.OnHand)
+		var failedRow int
+		variantID, failedRow, err = catalog.InsertInitialVariants(r.Context(), tx, productID, body.Variants, catalog.VariantInput{
+			SKU: body.SKU, Title: title, WeightGrams: body.WeightGrams, PriceRial: body.PriceRial, CompareAtRial: body.CompareAtRial, OnHand: body.OnHand, IsActive: true,
+		})
+		if err != nil && failedRow > 0 {
+			slog.Warn("product variants creation failed", "error", err)
+			problem(w, 409, "invalid_variants", fmt.Sprintf("محصول ثبت نشد. کد کالا و ترکیب گزینه‌های مدل «%s» در ردیف %d را بررسی کنید.", body.Variants[failedRow-1].Title, failedRow))
+			return
+		}
 	}
 	if err == nil && strings.TrimSpace(body.ImageURL) != "" {
 		alt := strings.TrimSpace(body.ImageAlt)
@@ -217,7 +224,13 @@ func (s *Server) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
 		problem(w, 409, "conflict", "محصول ایجاد نشد؛ slug، SKU و شناسه‌های وابسته را بررسی کنید.")
 		return
 	}
-	claims, _ := s.currentUser(r)
+	if key != "" {
+		tag, err := tx.Exec(r.Context(), `UPDATE product_creation_requests SET product_id=$3, variant_id=$4 WHERE actor_id=$1 AND request_key=$2`, claims.UserID, key, productID, variantID)
+		if err != nil || tag.RowsAffected() != 1 {
+			problem(w, 500, "creation_request_failed", "ثبت شناسهٔ محصول انجام نشد.")
+			return
+		}
+	}
 	_, _ = tx.Exec(r.Context(), `INSERT INTO audit_logs(actor_id,action,entity_type,entity_id)VALUES($1,'product.create','product',$2)`, claims.UserID, productID)
 	if err = tx.Commit(r.Context()); err != nil {
 		problem(w, 500, "internal_error", "ایجاد محصول انجام نشد.")

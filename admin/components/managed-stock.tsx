@@ -9,9 +9,9 @@ export function managedStock(item?:StockMode){
   return !!item?.weighted||!!item?.tracking_mode&&item.tracking_mode!=="none";
 }
 
-export function ManagedStock({item}:{item:StockMode & {id:string;sku:string;on_hand:number}}){
+export function ManagedStock({item,readOnly=false}:{readOnly?:boolean;item:StockMode & {id:string;sku:string;on_hand:number}}){
   const guard=useGuardedNavigation();
-  const label=item.weighted?"مدیریت وزن مخزن":item.tracking_mode==="serial"?"مدیریت سریال‌ها":"مدیریت محموله‌ها";
+  const label=(readOnly?"مشاهده ":"مدیریت ")+(item.weighted?"وزن مخزن":item.tracking_mode==="serial"?"سریال‌ها":"محموله‌ها");
   const params=new URLSearchParams({q:item.sku,variant:item.id});
   return <div className="managed-stock">
     <span>{item.on_hand.toLocaleString("fa-IR")} {item.weighted?"بسته":"عدد"}</span>

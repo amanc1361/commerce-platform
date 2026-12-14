@@ -1,6 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const product = { id: "v1", product_id: "p1", name: "جاروبرقی نمونه", sku: "DY-V15-001", state: "active", is_active: true, price_rial: 1250000, on_hand: 4, reserved: 1 };
+function draft(id:string,name:string){
+  return {id,name,state:"draft",slug:"shoe",model:"",brand_id:"",primary_category_id:"",description:"",short_description:"",
+    media:[],variants:[],category_ids:[],attributes:[],seo:{title:"",description:"",robots:"",canonical_url:"",og_image_url:""},service_info:{}};
+}
 const category = { id: "c1", name: "جاروبرقی", slug: "vacuum", image_url: "", product_count: 1, parent_id: "" };
 const summary = {
   period_days: 30, summary: { orders: 0, units: 0, revenue_rial: 0, average_order_rial: null },
@@ -18,6 +22,7 @@ async function fixture(page: Page, baseURL: string | undefined) {
   }];
   const writes: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
   await page.context().addCookies([{ name: "commerce_access", value: "fixture", url: baseURL }]);
+  await page.route("**/api/v1/me",route=>route.fulfill({json:{data:{id:"seller"}}}));
   await page.route("**/api/v1/admin/**", async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -108,6 +113,7 @@ test("قیمت محصول جدید به تومان و ذخیره به ریال",
   await page.goto("/admin/products");
   await page.getByRole("button", {name:"محصول جدید",exact:true}).click();
   await page.locator('#product-create-form input[name="name"]').fill("کفش ورزشی");
+  await page.route("**/api/v1/admin/products/p2",route=>route.fulfill({json:{data:draft("p2","کفش ورزشی")}}));
   const price = page.getByLabel("قیمت فروش به تومان");
   await price.fill("۱۲۳٬۴۵۶");
   await price.blur();
@@ -115,6 +121,7 @@ test("قیمت محصول جدید به تومان و ذخیره به ریال",
   await page.screenshot({path:info.outputPath("create.png"),fullPage:true});
   await page.getByRole("button", {name:"ذخیره",exact:true}).click();
   await expect.poll(()=>writes.find(item=>item.path==="/products" && item.method==="POST")?.body.price_rial).toBe(1234560);
+  await expect(page.getByRole("heading",{name:"کفش ورزشی",exact:true})).toBeVisible();
 });
 
 test("قیمت مشترک فقط برای مدل‌های انتخاب شده", async ({page, baseURL}) => {
@@ -616,4 +623,286 @@ test("ارسال با مبلغ تومانی، شناسه خودکار و حفظ 
   await expect(nav.getByText("منو و تماس")).toBeHidden();
   await expect(nav.getByText("اطلاعیه",{exact:true})).toBeHidden();
   await verifyViewport(page);
+});
+
+test("ثبت یکپارچه مدل‌ها و اصلاح ردیف نامعتبر",async({page,baseURL})=>{
+  const writes=await fixture(page,baseURL);
+  const bodies:Record<string,unknown>[]=[];
+  await page.route("**/api/v1/admin/products/p1",route=>route.fulfill({json:{data:draft("p1","پیراهن")}}));
+  await page.route("**/api/v1/admin/products",async route=>{
+    if(route.request().method()!=="POST")return route.fallback();
+    bodies.push(route.request().postDataJSON());
+    if(bodies.length===1)return route.fulfill({status:409,json:{error:{message:"کد مدل آبی تکراری است."}}});
+    await route.fulfill({json:{data:{id:"p1",variant_id:"v1"}}});
+  });
+  await page.goto("/admin/products");
+  await page.getByRole("button",{name:"محصول جدید",exact:true}).click();
+  const form=page.locator("#product-create-form");
+  await form.locator('[name="name"]').fill("پیراهن");
+  await form.getByLabel("این محصول چند رنگ، سایز یا مدل دارد").check();
+  const matrix=form.locator("#variant-matrix");
+  await matrix.getByText("افزودن نوع تنوع",{exact:false}).click();
+  await matrix.getByRole("button",{name:"رنگ",exact:true}).click();
+  for(const color of ["قرمز","آبی"]){
+    await matrix.getByPlaceholder("مثلاً مشکی یا ۲۵۶ گیگ").fill(color);
+    await matrix.getByRole("button",{name:color,exact:true}).click();
+  }
+  await matrix.getByLabel("قیمت مشترک (تومان)").fill("۱٬۲۰۰٫۵");
+  await matrix.getByLabel("موجودی هر مدل").fill("۳");
+  await matrix.getByRole("button",{name:/اعمال روی/}).click();
+  const save=page.getByRole("button",{name:"ذخیره",exact:true});
+  await save.click();
+  await expect(page.getByText("کد مدل آبی تکراری است.")).toBeVisible();
+  await expect(matrix.getByLabel("موجودی قرمز")).toHaveValue("3");
+  await matrix.getByLabel("SKU آبی").fill("BLUE-NEW");
+  await save.click();
+  await expect(form).toHaveCount(0);
+  await expect(page.getByRole("heading",{name:"پیراهن",exact:true})).toBeVisible();
+  expect(bodies).toHaveLength(2);
+  expect(bodies[1]).toMatchObject({name:"پیراهن",variants:[
+    {title:"قرمز",price_rial:12005,on_hand:3,option_ids:["red"]},
+    {title:"آبی",sku:"BLUE-NEW",price_rial:12005,on_hand:3,option_ids:["blue"]}
+  ]});
+  expect(writes.filter(w=>w.path.includes("/variants"))).toEqual([]);
+});
+
+for(const mode of ["same","reload","discard"])test("ادامه ذخیره پیش‌نویس پس از قطع بارگذاری "+mode,async({page,baseURL})=>{
+  const writes=await fixture(page,baseURL);
+  let attempts=0;
+  let owner="seller";
+  let state="draft";
+  await page.route("**/api/v1/me",route=>route.fulfill({json:{data:{id:owner}}}));
+  await page.route("**/api/v1/admin/products/p2",route=>route.fulfill({json:{data:{
+    ...draft("p2","کفش"),state,media:[{id:"first",position:0,url:thumb,kind:"image",alt:"کفش",is_primary:true}]
+  }}}));
+  await page.route("**/api/v1/admin/media",async route=>{
+    attempts++;
+    if(attempts===2)return route.fulfill({status:503,json:{error:{message:"ارتباط قطع شد."}}});
+    await route.fulfill({json:{data:{url:"/media/"+attempts+".png",mime_type:"image/png"}}});
+  });
+  await page.goto("/admin/products");
+  await page.getByRole("button",{name:"محصول جدید",exact:true}).click();
+  const form=page.locator("#product-create-form");
+  await form.locator('[name="name"]').fill("کفش");
+  await form.getByText("وزن، گارانتی و نصب",{exact:true}).click();
+  await form.locator('[name="warranty_provider"]').fill("ضمانت کفش");
+  await form.getByText("نشانی صفحه و سئو",{exact:true}).click();
+  await form.locator('[name="seo_title"]').fill("کفش ورزشی");
+  const buffer=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
+  await form.getByLabel("انتخاب تصاویر محصول").setInputFiles(["first.png","second.png"].map(name=>({name,mimeType:"image/png",buffer})));
+  await expect(form.locator(".admin-create-image-list article")).toHaveCount(2);
+  await page.getByRole("button",{name:"ذخیره",exact:true}).click();
+  await expect(page.getByText(/ارتباط قطع شد/)).toBeVisible();
+  await expect(page.getByText(/تا ۲۴ ساعت/)).toBeVisible();
+  const resume=page.getByRole("button",{name:"ادامهٔ ذخیره"});
+  if(mode!=="same"){
+    page.on("dialog",dialog=>dialog.accept());
+    owner="another-seller";
+    const checked=page.waitForResponse("**/api/v1/me");
+    await page.reload();
+    await checked;
+    await expect(page.getByRole("button",{name:"محصول جدید",exact:true})).toBeVisible();
+    await expect(resume).toHaveCount(0);
+    owner="seller";
+    await page.reload();
+    await expect(page.getByText("ذخیرهٔ «کفش» کامل نشد")).toBeVisible();
+    const fonts=await page.evaluate(async()=>Promise.all([400,700].map(async weight=>{
+      const faces=await document.fonts.load(`${weight} 15px "Noto Sans Arabic"`,"ذخیره");
+      return faces.some(face=>face.status==="loaded");
+    })));
+    expect(fonts).toEqual([true,true]);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+    if(mode==="reload"){
+      const otherTab=await page.context().newPage();
+      await otherTab.route("**/*",route=>route.fulfill({body:"<html></html>",contentType:"text/html"}));
+      await otherTab.goto(new URL("/admin/products",baseURL).href);
+      await otherTab.evaluate(()=>new Promise<void>(ready=>{
+        void navigator.locks.request("product-save-p2",()=>new Promise<void>(()=>ready()));
+      }));
+      await resume.click();
+      await expect(page.getByText(/در صفحهٔ دیگری/)).toBeVisible();
+      expect(attempts).toBe(2);
+      await otherTab.close();
+    }
+    if(mode==="discard"){
+      state="active";
+      await resume.click();
+      await expect(page.getByText(/محصول تغییر کرده است/)).toBeVisible();
+      await page.getByRole("button",{name:"حذف نسخهٔ محلی"}).click();
+      await expect(resume).toHaveCount(0);
+      expect(attempts).toBe(2);
+      expect(writes.some(w=>w.method==="DELETE")).toBe(false);
+      return;
+    }
+  }
+  await resume.click();
+  await expect.poll(()=>writes.filter(w=>w.path==="/products/p2/media").map(w=>w.body.position)).toEqual([0,1]);
+  expect(writes.filter(w=>w.path==="/products"&&w.method==="POST")).toHaveLength(1);
+  expect(attempts).toBe(3);
+  await expect.poll(()=>page.evaluate(async()=>new Promise<number>(resolve=>{
+    const db=indexedDB.open("commerce-product-recovery");
+    db.onsuccess=()=>{
+      const count=db.result.transaction("files").objectStore("files").count();
+      count.onsuccess=()=>{db.result.close();resolve(count.result)};
+    };
+  }))).toBe(0);
+  expect(writes.filter(w=>w.path==="/products/p2/seo").map(w=>w.body.title)).toEqual(["کفش ورزشی"]);
+  expect(writes.filter(w=>w.path==="/products/p2/service-info").map(w=>w.body.warranty_provider)).toEqual(["ضمانت کفش"]);
+  expect(writes.some(w=>w.method==="PATCH")).toBe(false);
+  await expect(page.getByRole("heading",{name:"کفش",exact:true})).toBeVisible();
+  await expect(page.locator(".product-page-heading .product-state")).toHaveText("پیش‌نویس");
+});
+
+test("بازیابی فرم ثبت‌نشده، قیمت و عکس مدل پس از بازخوانی",async({page,baseURL})=>{
+  const writes=await fixture(page,baseURL);
+  let owner="seller";
+  await page.route("**/api/v1/me",route=>route.fulfill({json:{data:{id:owner}}}));
+  await page.goto("/admin/products");
+  await page.getByRole("button",{name:"محصول جدید",exact:true}).click();
+  const form=page.locator("#product-create-form");
+  await form.locator('[name="name"]').fill("کفش دویدن");
+  await form.locator('[name="short_description"]').fill("کفی نرم");
+  await form.locator(".admin-richtext-surface").fill("توضیحات کفش دویدن");
+  await form.getByLabel("قیمت فروش به تومان").fill("۱۲۳٫۵");
+  await form.locator("input[name=on_hand]").fill("7");
+  await form.locator('[name="state"]').selectOption("active");
+  const buffer=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
+  await form.getByLabel("انتخاب تصاویر محصول").setInputFiles({name:"shoe.png",mimeType:"image/png",buffer});
+  const toggle=form.getByLabel("این محصول چند رنگ، سایز یا مدل دارد");
+  await toggle.check();
+  const matrix=form.locator("#variant-matrix");
+  await matrix.getByText("افزودن نوع تنوع",{exact:false}).click();
+  await matrix.getByRole("button",{name:"رنگ",exact:true}).click();
+  await matrix.getByPlaceholder("مثلاً مشکی یا ۲۵۶ گیگ").fill("آبی");
+  await matrix.getByRole("button",{name:"آبی",exact:true}).click();
+  await matrix.getByLabel("موجودی آبی").fill("2");
+  await matrix.getByLabel("SKU آبی").fill("SHOE-BLUE");
+  await matrix.getByLabel("انتخاب عکس‌های آبی").setInputFiles({name:"blue.png",mimeType:"image/png",buffer});
+  await expect(matrix.getByAltText("blue.png")).toBeVisible();
+  await expect(page.getByText(/فرم در این مرورگر ذخیره شد/)).toBeVisible();
+  page.on("dialog",dialog=>dialog.accept());
+  owner="other";
+  const checked=page.waitForResponse("**/api/v1/me");
+  await page.reload();
+  await checked;
+  const resume=page.getByRole("button",{name:"ادامهٔ تکمیل فرم"});
+  await expect(page.getByRole("button",{name:"محصول جدید",exact:true})).toBeVisible();
+  await expect(resume).toHaveCount(0);
+  owner="seller";
+  await page.reload();
+  await resume.click();
+  await expect(form.locator('[name="name"]')).toHaveValue("کفش دویدن");
+  await expect(form.locator('[name="state"]')).toHaveValue("draft");
+  await expect(form.locator('[name="short_description"]')).toHaveValue("کفی نرم");
+  await expect(form.locator(".admin-richtext-surface")).toContainText("توضیحات کفش دویدن");
+  await expect(form.locator(".admin-create-image-list img")).toBeVisible();
+  await expect(matrix.getByAltText("blue.png")).toBeVisible();
+  await expect(matrix.getByLabel("موجودی آبی")).toHaveValue("2");
+  await expect(matrix.getByLabel("SKU آبی")).toHaveValue("SHOE-BLUE");
+  await expect(matrix.getByLabel("قیمت آبی")).toHaveValue("123.5");
+  await toggle.uncheck();
+  await expect(form.locator("input[name=on_hand]")).toHaveValue("7");
+  await expect(form.locator("input[name=price_rial]")).toHaveValue("1235");
+  await page.getByRole("button",{name:"بازگشت به محصولات"}).click();
+  await page.getByRole("button",{name:"حذف فرم محلی"}).click();
+  await expect(resume).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
+test("ثبت فرم محلی فقط یک محصول می‌سازد و فرم را پاک می‌کند",async({page,baseURL})=>{
+  const writes=await fixture(page,baseURL);
+  await page.route("**/api/v1/admin/products/p2",route=>route.fulfill({json:{data:draft("p2","کالای محلی")}}));
+  await page.goto("/admin/products");
+  await page.getByRole("button",{name:"محصول جدید",exact:true}).click();
+  const form=page.locator("#product-create-form");
+  await form.locator('[name="name"]').fill("کالای محلی");
+  await form.getByLabel("قیمت فروش به تومان").fill("۲۵۰۰");
+  await page.getByRole("button",{name:"بازگشت به محصولات"}).click();
+  await page.getByRole("button",{name:"ادامهٔ تکمیل فرم"}).click();
+  await page.getByRole("button",{name:"ذخیره",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"کالای محلی",exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"بازگشت به محصولات"}).click();
+  await expect(page.getByRole("button",{name:"محصول جدید",exact:true})).toBeVisible();
+  const count=await page.evaluate(()=>new Promise<number>(resolve=>{
+    const db=indexedDB.open("commerce-product-forms");
+    db.onsuccess=()=>{
+      const count=db.result.transaction("forms").objectStore("forms").count();
+      count.onsuccess=()=>{db.result.close();resolve(count.result)};
+    };
+  }));
+  expect(count).toBe(0);
+  expect(writes.filter(w=>w.path==="/products").map(w=>w.body.price_rial)).toEqual([25000]);
+});
+
+test("فرم محلی قدیمی در تب دیگر نمی‌تواند نسخهٔ تازه را ثبت یا حذف کند",async({page,baseURL})=>{
+  const writes=await fixture(page,baseURL);
+  await page.goto("/admin/products");
+  await page.getByRole("button",{name:"محصول جدید",exact:true}).click();
+  const field=page.locator('#product-create-form [name="name"]');
+  await field.fill("ویرایش نخست");
+  await expect(page.getByText(/فرم در این مرورگر ذخیره شد/)).toBeVisible();
+  const second=await page.context().newPage();
+  await fixture(second,baseURL);
+  await second.goto("/admin/products");
+  await second.getByRole("button",{name:"ادامهٔ تکمیل فرم"}).click();
+  await second.locator('#product-create-form [name="name"]').fill("ویرایش دوم");
+  await second.getByRole("button",{name:"بازگشت به محصولات"}).click();
+  await expect(second.getByText("ویرایش دوم",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"ذخیره",exact:true}).click();
+  await expect(page.getByRole("status").filter({hasText:"این فرم در صفحهٔ دیگری"})).toBeVisible();
+  expect(writes).toEqual([]);
+  await second.getByRole("button",{name:"ادامهٔ تکمیل فرم"}).click();
+  await expect(second.locator('#product-create-form [name="name"]')).toHaveValue("ویرایش دوم");
+  await second.close();
+});
+
+test("حفظ هشدار ثبت نامشخص فرم محلی و جلوگیری از ارسال دوباره",async({page,baseURL})=>{
+  await fixture(page,baseURL);
+  let count=0;
+  await page.route("**/api/v1/admin/products",route=>{
+    if(route.request().method()!=="POST")return route.fallback();
+    count++;
+    return route.abort("connectionreset");
+  });
+  await page.goto("/admin/products");
+  await page.getByRole("button",{name:"محصول جدید",exact:true}).click();
+  await page.locator('#product-create-form [name="name"]').fill("کالای بررسی");
+  const save=page.getByRole("button",{name:"ذخیره",exact:true});
+  await save.click();
+  await expect(page.getByText(/نتیجهٔ ثبت مشخص نیست/)).toBeVisible();
+  await page.getByRole("button",{name:"بازگشت به محصولات"}).click();
+  await expect(page.getByText(/نتیجهٔ ثبت نامشخص است/)).toBeVisible();
+  page.once("dialog",dialog=>dialog.accept());
+  await page.getByRole("button",{name:"ادامهٔ تکمیل فرم"}).click();
+  let asked=false;
+  page.once("dialog",dialog=>{asked=dialog.message().includes("پاسخ ثبت قبلی");return dialog.dismiss()});
+  await save.click();
+  expect(asked).toBe(true);
+  expect(count).toBe(1);
+});
+
+test("بازگشت به فرم محلی پس از قطع پاسخ با همان شناسهٔ ثبت",async({page,baseURL})=>{
+  const writes=await fixture(page,baseURL);
+  const keys:string[]=[];
+  await page.route("**/api/v1/admin/products",route=>{
+    if(route.request().method()!=="POST")return route.fallback();
+    keys.push(route.request().headers()["idempotency-key"]);
+    if(keys.length===1)return route.abort("connectionreset");
+    return route.fulfill({json:{data:{id:"p2",replayed:true}}});
+  });
+  await page.route("**/api/v1/admin/products/p2",route=>route.fulfill({json:{data:draft("p2","کفش")}}));
+  await page.goto("/admin/products");
+  await page.getByRole("button",{name:"محصول جدید",exact:true}).click();
+  await page.locator('#product-create-form [name="name"]').fill("کفش");
+  const save=page.getByRole("button",{name:"ذخیره",exact:true});
+  await save.click();
+  await expect(page.getByText(/نتیجهٔ ثبت مشخص نیست/)).toBeVisible();
+  page.on("dialog",dialog=>dialog.accept());
+  await page.reload();
+  await page.getByRole("button",{name:"ادامهٔ تکمیل فرم"}).click();
+  await save.click();
+  await expect(page.getByRole("heading",{name:"کفش",exact:true})).toBeVisible();
+  expect(keys[0]).toMatch(/^product-[a-f0-9]+$/);
+  expect(keys).toEqual([keys[0],keys[0]]);
+  expect(writes.some(w=>w.method==="PATCH")).toBe(false);
 });

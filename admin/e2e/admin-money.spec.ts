@@ -59,7 +59,7 @@ test("تومان در موجودی وزنی بدون گرد کردن",async({pag
   await page.screenshot({path:info.outputPath("weighted.png")});
   await save.click();
   await expect.poll(()=>writes.length).toBe(1);
-  expect(writes[0].body).toEqual({step:250,price_per_kg:1004,grams:1000,previous:1000});
+  expect(writes[0].body).toEqual({step:250,price_per_kg:1004,grams:1000,previous:1000,previous_price:25001});
 });
 
 test("تومان در کیف پول",async({page,baseURL})=>{
@@ -134,10 +134,14 @@ test("شناسایی موجودی قبلی بدون افزایش تعداد",asy
     inventory:{items:[ordinary],total:1},"inventory/v/codes":{mode:"none",rows:[]}
   });
   await page.getByRole("button",{name:/جزئیات موجودی دستگاه/}).click();
-  await page.getByText("فعال‌سازی رهگیری کالا",{exact:true}).click();
+  await page.getByLabel("عملیات انبار").selectOption("trace");
+  await expect(page.getByLabel("نوع تغییر")).toHaveCount(0);
   const serials=page.getByLabel(/شماره سریال‌ها/);
   const submit=page.getByRole("button",{name:"ثبت شناسه‌های موجودی فعلی"});
   await serials.fill("S1");
+  page.once("dialog",dialog=>dialog.dismiss());
+  await page.getByRole("button",{name:"بستن جزئیات"}).click();
+  await expect(serials).toHaveValue("S1");
   await expect(submit).toBeDisabled();
   await serials.fill("S1\n S1");
   await expect(page.getByText("شناسهٔ تکراری را حذف کنید.")).toBeVisible();
@@ -165,7 +169,7 @@ test("کاهش موجودی با رعایت رزرو",async({page,baseURL})=>{
   await expect(page.getByText("موجودی از ۲ به ۱ عدد می‌رسد.")).toBeVisible();
   await submit.click();
   await expect.poll(()=>writes.length).toBe(1);
-  expect(writes[0].body).toEqual({delta:-1,reason:"خرابی"});
+  expect(writes[0].body).toEqual({delta:-1,reason:"خرابی",previous_stock:2});
 });
 
 test("رسید سری ساخت برای کالای رهگیری‌شده",async({page,baseURL})=>{
@@ -180,4 +184,41 @@ test("رسید سری ساخت برای کالای رهگیری‌شده",async(
   await page.getByRole("button",{name:"ثبت رسید"}).click();
   await expect.poll(()=>writes.length).toBe(1);
   expect(writes[0].body).toEqual({mode:"lot",quantity:12,codes:["LOT-A"],expires:"2035-02-01",existing:false});
+});
+
+test("تعارض قیمت وزنی و دریافت مجدد قبل از ثبت",async({page,baseURL})=>{
+  const submitted:number[]=[];
+  let price=25001;
+  await setup(page,baseURL!,"inventory",["catalog.read","catalog.write"],{
+    inventory:{items:[{...ordinary,weighted:true}],total:1}
+  });
+  await page.route("**/api/v1/admin/inventory/v/bulk",async route=>{
+    const req=route.request();
+    if(req.method()==="PUT"){
+      submitted.push(req.postDataJSON().previous_price);
+      if(submitted.length===1){
+        price=30000;
+        await route.fulfill({status:409,json:{error:{message:"قیمت تغییر کرد."}}});
+        return;
+      }
+    }
+    await route.fulfill({json:{data:{grams:1000,step:250,reserved:0,price}}});
+  });
+  await page.getByRole("button",{name:/جزئیات موجودی دستگاه/}).click();
+  const field=page.getByLabel("قیمت فروش هر کیلو به تومان");
+  await field.fill("۱۱۰۰۰");
+  const submit=page.getByRole("button",{name:"ثبت تنظیمات وزنی"});
+  await submit.click();
+  const reload=page.getByRole("button",{name:"دریافت قیمت و موجودی جدید"});
+  await expect(reload).toBeVisible();
+  await expect(submit).toBeDisabled();
+  page.once("dialog",dialog=>dialog.dismiss());
+  await reload.click();
+  await expect(field).toHaveValue("۱۱٬۰۰۰");
+  page.once("dialog",dialog=>dialog.accept());
+  await reload.click();
+  await expect(field).toHaveValue("۱۲٬۰۰۰");
+  await field.fill("۱۳۰۰۰");
+  await submit.click();
+  await expect.poll(()=>submitted).toEqual([25001,30000]);
 });

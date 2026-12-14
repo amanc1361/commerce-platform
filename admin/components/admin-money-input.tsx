@@ -4,11 +4,11 @@ import {useState} from "react";
 import {displayToman,editToman,parseToman} from "@/lib/catalog-money";
 
 // Fields display tomans. FormData and change callbacks always carry integer rials.
-export function AdminMoneyInput({name,label,defaultValue,required=false,placeholder="۰",onValueChange,min=0,max=Number.MAX_SAFE_INTEGER}:{
-  name:string;label:string;defaultValue?:number|null;required?:boolean;placeholder?:string;
+export function AdminMoneyInput({name,label,initialText,defaultValue,required=false,placeholder="۰",onValueChange,min=0,max=Number.MAX_SAFE_INTEGER}:{
+  name:string;label:string;initialText?:string;defaultValue?:number|null;required?:boolean;placeholder?:string;
   onValueChange?:(value:string)=>void;min?:number;max?:number;
 }){
-  const [text,setText]=useState(defaultValue==null?"":displayToman(defaultValue));
+  const [text,setText]=useState(initialText??(defaultValue==null?"":displayToman(defaultValue)));
   const rial=parseToman(text);
   function errorFor(raw:string,amount:number|null){
     if(!raw)return "";
@@ -21,8 +21,8 @@ export function AdminMoneyInput({name,label,defaultValue,required=false,placehol
   return <div className="admin-money-input">
     <input type="hidden" name={name} value={error?"":rial??""}/>
     <div className="admin-money-control" data-filled={!!text}>
-      <input aria-label={label+" به تومان"} inputMode="decimal" autoComplete="off" dir="ltr"
-        required={required} value={text} placeholder={placeholder} aria-invalid={!!error}
+      <input data-money-name={name} aria-label={label+" به تومان"} inputMode="decimal" autoComplete="off" dir="ltr"
+        ref={input=>{input?.setCustomValidity(error)}} required={required} value={text} placeholder={placeholder} aria-invalid={!!error}
         onBlur={()=>{if(!error&&rial!==null)setText(displayToman(rial))}}
         onChange={event=>{
           const raw=editToman(text,event.target.value,event.nativeEvent as InputEvent);

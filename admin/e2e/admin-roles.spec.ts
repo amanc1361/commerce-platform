@@ -72,3 +72,37 @@ test("حفظ مقصد مجاز هنگام ورود مجدد",async({request})=>{
  expect(login.pathname).toBe("/admin-login");
  expect(login.searchParams.get("return")).toBe("/admin/content?area=pages&entry=help");
 });
+
+test("جزئیات محصول فقط خواندنی از فهرست و لینک مستقیم",async({page,baseURL},info)=>{
+  const calls=await setup(page,baseURL!,["catalog.read"]);
+  const item={id:"v",product_id:"p",name:"چای بهاره",sku:"T-25",title:"بسته کوچک",price_rial:12345,on_hand:6,reserved:2,is_active:true,state:"active"};
+  const mutations:string[]=[];
+  page.on("request",r=>{
+    if(r.url().includes("/api/v1/admin/")&&r.method()!=="GET")mutations.push(r.url());
+  });
+  await page.route("**/api/v1/admin/products?*",route=>route.fulfill({json:{data:[item]}}));
+  await page.route("**/api/v1/admin/products/p",route=>route.fulfill({json:{data:{
+    id:"p",name:item.name,state:"active",model:"T25",short_description:"چای سیاه ایرانی",media:[],
+    variants:[item,{...item,id:"v2",sku:"T-50",title:"بسته بزرگ",weighted:true}]
+  }}}));
+  await page.goto("/admin/products");
+  const row=page.locator("tbody tr").filter({hasText:item.sku});
+  await expect(row.getByText("۱٬۲۳۴٫۵")).toBeVisible();
+  await expect(row.locator("input")).toHaveCount(0);
+  await row.getByRole("button",{name:"مشاهده جزئیات"}).click();
+  const overview=page.getByRole("region",{name:"مشاهده محصول"});
+  await expect(overview.getByText(item.name)).toBeVisible();
+  await expect(overview.getByText("رزرو ۲ · قابل فروش ۴")).toHaveCount(2);
+  await expect(overview.locator("input,textarea,form,select")).toHaveCount(0);
+  await overview.getByRole("button",{name:"بازگشت به محصولات"}).click();
+  await expect(row).toBeVisible();
+  await page.goto("/admin/products?area=media&entry=p");
+  await expect(overview.getByText("فقط مشاهده")).toBeVisible();
+  await expect(overview.getByText("بسته بزرگ")).toBeVisible();
+  await expect(page.locator("#admin-product-info,#variant-matrix")).toHaveCount(0);
+  await expect(overview.getByRole("link",{name:"مشاهده وزن مخزن"})).toHaveAttribute("href",/variant=v2/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:info.outputPath("overview.png")});
+  expect(calls).not.toContain("attributes");
+  expect(mutations).toEqual([]);
+});

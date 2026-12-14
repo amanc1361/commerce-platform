@@ -40,16 +40,21 @@ function mergeAxes(axes:Axis[]){
   return [...groups.values()];
 }
 
-export function VariantMatrix({axes,variants,prefix,busy,save,media=[],photoRef,onPending,onCreating,initialPrice=0}:{initialPrice?:number;onCreating?:(creating:boolean)=>void;onPending?:(pending:boolean)=>void;axes:Axis[];variants:Variant[];prefix:string;busy:boolean;media?:BoundPhoto[];photoRef?:Ref<{photos:()=>PhotoJob[]}>;save?:(rows:MatrixRow[],photos:PhotoJob[])=>Promise<boolean>}) {
-  const [commonPrice, setCommonPrice] = useState("");
-  const [commonStock, setCommonStock] = useState("");
-  const [chosen,setChosen]=useState<string[]>([]);
-  const [drafts,setRows]=useState<Draft[]>([]);
-  const [addedAxes,setAddedAxes]=useState<Axis[]>([]);
-  const [adding,setAdding]=useState(false);
-  const [axisId,setAxisId]=useState("");
-  const [query,setQuery]=useState("");
-  const [value,setValue]=useState("");
+export type MatrixDraft={
+  commonPrice:string;commonStock:string;chosen:string[];drafts:Draft[];
+  photos:Record<string,File[]>;addedAxes:Axis[];adding:boolean;axisId:string;query:string;value:string;
+};
+
+export function VariantMatrix({initialDraft,onDraft,axes,variants,prefix,busy,save,media=[],photoRef,onPending,onCreating,initialPrice=0}:{initialDraft?:MatrixDraft;onDraft?:(draft:MatrixDraft)=>void;initialPrice?:number;onCreating?:(creating:boolean)=>void;onPending?:(pending:boolean)=>void;axes:Axis[];variants:Variant[];prefix:string;busy:boolean;media?:BoundPhoto[];photoRef?:Ref<{photos:()=>PhotoJob[]}>;save?:(rows:MatrixRow[],photos:PhotoJob[])=>Promise<boolean>}) {
+  const [commonPrice, setCommonPrice] = useState(initialDraft?.commonPrice??"");
+  const [commonStock, setCommonStock] = useState(initialDraft?.commonStock??"");
+  const [chosen,setChosen]=useState<string[]>(initialDraft?.chosen??[]);
+  const [drafts,setRows]=useState<Draft[]>(initialDraft?.drafts??[]);
+  const [addedAxes,setAddedAxes]=useState<Axis[]>(initialDraft?.addedAxes??[]);
+  const [adding,setAdding]=useState(initialDraft?.adding??false);
+  const [axisId,setAxisId]=useState(initialDraft?.axisId??"");
+  const [query,setQuery]=useState(initialDraft?.query??"");
+  const [value,setValue]=useState(initialDraft?.value??"");
   const [creating,setCreating]=useState(false);
   const valueInput=useRef<HTMLInputElement>(null);
   const axisInput=useRef<HTMLInputElement>(null);
@@ -102,7 +107,10 @@ export function VariantMatrix({axes,variants,prefix,busy,save,media=[],photoRef,
     setCommonStock("");
   }
 
-  const [photos,setPhotos]=useState<Record<string,File[]>>({});
+  const [photos,setPhotos]=useState<Record<string,File[]>>(initialDraft?.photos??{});
+  useEffect(()=>{
+    onDraft?.({commonPrice,commonStock,chosen,drafts,photos,addedAxes,adding,axisId,query,value});
+  },[onDraft,commonPrice,commonStock,chosen,drafts,photos,addedAxes,adding,axisId,query,value]);
   function selectedPhotos(){
     return selected.flatMap(row=>(photos[rowKey(row)] || []).map(file=>({file,title:row.title,sku:row.sku})));
   }

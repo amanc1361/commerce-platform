@@ -46,7 +46,7 @@ test("price-only saves preserve stock and selected rows", async ({ page, baseURL
   await row.getByRole("spinbutton", { name: "موجودی" }).fill("7");
   await row.getByRole("button", { name: "ذخیره سریع" }).click();
   await expect.poll(() => writes.length).toBe(2);
-  expect(writes[1]).toEqual({ on_hand: 7 });
+  expect(writes[1]).toEqual({ on_hand: 7, previous_stock: 8 });
 });
 
 test("changing the report period keeps queue counts without refetching", async ({ page, baseURL }) => {
@@ -95,5 +95,5 @@ test("stock only preserves the last rial",async({page,baseURL})=>{
   await expect(row.getByLabel("قیمت به تومان")).toHaveValue("۱٬۲۳۴٫۵");
   await row.getByRole("spinbutton",{name:"موجودی"}).fill("5");
   await row.getByText("ذخیره سریع").click();
-  await expect.poll(()=>writes).toEqual([{on_hand:5}]);
+  await expect.poll(()=>writes).toEqual([{on_hand:5,previous_stock:6}]);
 });

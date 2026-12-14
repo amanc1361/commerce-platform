@@ -1,15 +1,17 @@
 "use client";
 import {ProductReference,type ProductReferenceItem} from "./product-reference";
 
-import { photoUploadTask, type PhotoJob } from "./variant-row-photos";
-import { VariantMatrix, type Axis, type MatrixRow } from "./admin-variant-matrix";
+import { type PhotoJob } from "./variant-row-photos";
+import {useProductFormBackup} from "./use-product-form-backup";
+import type {LocalForm} from "@/lib/product-form-drafts";
+import { VariantMatrix, type MatrixDraft, type Axis, type MatrixRow } from "./admin-variant-matrix";
 import { ProductPageHeader } from "./product-page-header";
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Sparkles, Star, Trash2 } from "lucide-react";
 import { useDropzone } from "react-dropzone";
-import { api } from "@/lib/api";
+import { api, APIError } from "@/lib/api";
 import {useNavigationGuard} from "./admin-navigation-guard";
-import { uploadProductImage } from "@/lib/admin-media";
+import {completeProduct,rememberProduct,removePending,resumeProduct,withProductLock,type PendingProduct} from "@/lib/product-recovery";
 import { AdminDescriptionEditor } from "./admin-description-editor";
 import {slugify} from "@/lib/catalog-slug";
 import {CategoryProductFields} from "./category-product-fields";
@@ -27,28 +29,29 @@ function hasDescription(value: string) {
   return blocks.some(block => block.type === "bullets" ? block.items.some(item => item.trim()) : Boolean(block.text.trim() || block.spans?.some(span => span.text.trim())));
 }
 
-export function AdminCatalogCreate({ onBack, onProductCreated,onNewCategory }: {onNewCategory:(item:ProductReferenceItem)=>void; onBack: () => void; onProductCreated: (id: string, notice: string, focus?: string) => void }) {
-  const [seoTitle,setSeoTitle]=useState("");
-  const [seoDescription,setSeoDescription]=useState("");
-  const [dirty, setDirty] = useState(false);
-  const [revision, setRevision] = useState(0);
+export function AdminCatalogCreate({ initial,reset,onBack, onProductCreated,onNewCategory }: {initial?:LocalForm;reset:()=>void;onNewCategory:(item:ProductReferenceItem)=>void; onBack: () => void; onProductCreated: (id: string, notice: string, focus?: string) => void }) {
+  const saved=initial?.values;
+  const [fields,setFields]=useState<Record<string,string>>(saved?.fields??{});
+  const [description,setDescription]=useState(saved?.description??"");
+  const [matrix,setMatrix]=useState<MatrixDraft|undefined>(saved?.matrix);
+  const [seoTitle,setSeoTitle]=useState(saved?.seoTitle??"");
+  const [seoDescription,setSeoDescription]=useState(saved?.seoDescription??"");
+  const [dirty, setDirty] = useState(Boolean(initial));
   const [state, setState] = useState("draft");
   const photoRef=useRef<{photos:()=>PhotoJob[]}>(null);
-  const [retryPhotos,setRetryPhotos]=useState<(()=>Promise<void>) | null>(null);
-  const [configureVariants, setConfigureVariants] = useState(false);
-  const [variantPrice,setVariantPrice]=useState<number>();
+  const [unfinished,setUnfinished]=useState<{task:PendingProduct;resume:()=>Promise<void>} | null>(null);
+  const [configureVariants, setConfigureVariants] = useState(saved?.configureVariants??false);
+  const [variantPrice,setVariantPrice]=useState<number|undefined>(saved?.variantPrice);
   const [matrixPending,setMatrixPending]=useState(false);
   const [creatingOption,setCreatingOption]=useState(false);
   const [axes, setAxes] = useState<Axis[]>([]);
   const dragIndex = useRef<number | null>(null);
-  const [suffix, setSuffix] = useState("");
-  useEffect(() => { setSuffix(Array.from(crypto.getRandomValues(new Uint8Array(6)), byte => byte.toString(16).padStart(2, "0")).join("")); }, [revision]);
-  function discard() {
-    if (!window.confirm("تغییرات این محصول کنار گذاشته شود؟")) return;
-    setName(""); setModel(""); setBrandId(""); setCategory(""); setDraftFields({}); setSlug(""); setSlugEdited(false); setSku(""); setSeoTitle(""); setSeoDescription("");
-    imagesRef.current.forEach(image => URL.revokeObjectURL(image.preview));
-    setImages([]); setMessage(""); setFieldErrors({}); setState("draft"); setConfigureVariants(false); setVariantPrice(undefined); setMatrixPending(false);
-    setDirty(false); setRevision(value => value + 1);
+  const [suffix]=useState(()=>initial?.summary.id??Array.from(crypto.getRandomValues(new Uint8Array(6)), byte=>byte.toString(16).padStart(2,"0")).join(""));
+  async function discard(){
+    if(!window.confirm("فرم و عکس‌های ثبت‌نشده از این مرورگر حذف شوند؟"))return;
+    setBusy(true);
+    try{await backup.clear();reset()}
+    catch{setMessage("حذف نسخهٔ محلی انجام نشد. فهرست را دوباره بررسی کنید.");setBusy(false)}
   }
   const [brands, setBrands] = useState<Brand[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -56,15 +59,26 @@ export function AdminCatalogCreate({ onBack, onProductCreated,onNewCategory }: {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   useNavigationGuard(dirty,busy||creatingOption);
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
-  const [slugEdited, setSlugEdited] = useState(false);
-  const [model, setModel] = useState("");
-  const [draftFields,setDraftFields]=useState<Record<string,Record<string,string>>>({});
-  const [category,setCategory]=useState("");
-  const [brandId, setBrandId] = useState("");
-  const [sku, setSku] = useState("");
+  const [name, setName] = useState(saved?.name??"");
+  const [slug, setSlug] = useState(saved?.slug??"");
+  const [slugEdited, setSlugEdited] = useState(saved?.slugEdited??false);
+  const [model, setModel] = useState(saved?.model??"");
+  const [draftFields,setDraftFields]=useState<Record<string,Record<string,string>>>(saved?.draftFields??{});
+  const [category,setCategory]=useState(saved?.category??"");
+  const [brandId, setBrandId] = useState(saved?.brandId??"");
+  const [sku, setSku] = useState(saved?.sku??"");
   const [images, setImages] = useState<Array<{ file: File; preview: string }>>([]);
+  useEffect(()=>{
+    if(!saved)return;
+    const restored=saved.gallery.map(file=>({file,preview:URL.createObjectURL(file)}));
+    setImages(restored);
+    return ()=>restored.forEach(item=>URL.revokeObjectURL(item.preview));
+  },[saved]);
+  const values=useMemo(()=>({
+    name,slug,slugEdited,sku,model,brandId,category,draftFields,seoTitle,seoDescription,description,
+    fields,gallery:images.map(item=>item.file),configureVariants,variantPrice,matrix,
+  }),[name,slug,slugEdited,sku,model,brandId,category,draftFields,seoTitle,seoDescription,description,fields,images,configureVariants,variantPrice,matrix]);
+  const backup=useProductFormBackup(initial?.summary,suffix,values,dirty&&!busy&&!unfinished);
   const imagesRef = useRef(images);
   imagesRef.current = images;
   useEffect(() => () => imagesRef.current.forEach(item => URL.revokeObjectURL(item.preview)), []);
@@ -147,7 +161,6 @@ export function AdminCatalogCreate({ onBack, onProductCreated,onNewCategory }: {
     const requestedState = String(data.get("state") || "draft");
     const categoryId = String(data.get("category_id") || "");
     const shortDescription = String(data.get("short_description") || "").trim();
-    const description = String(data.get("description") || "");
     const weight = Number(data.get("weight_grams") || 0) || null;
     const errors: Record<string, string> = {};
     if (requestedState === "active" && price <= 0) errors.price = "قیمت فروش باید بیشتر از صفر باشد.";
@@ -170,69 +183,63 @@ export function AdminCatalogCreate({ onBack, onProductCreated,onNewCategory }: {
       return;
     }
     if(!configureVariants && matrixPending && !window.confirm("با ثبت محصول ساده، مدل‌ها و عکس‌های جدول تنوع ذخیره نمی‌شوند. محصول ساده ثبت شود؟"))return;
+    if(!backup.confirmSubmission())return;
+    let sent=false;
     setBusy(true); setMessage("در حال ساخت محصول…");
     try {
-      const created = await api<{ id: string; variant_id: string }>("/admin/products", { method: "POST", body: JSON.stringify({
-        name: data.get("name"), slug: data.get("slug") || `product-${suffix}`, model: data.get("model"), sku: first?.sku || data.get("sku") || `DY-${suffix.toUpperCase()}`,
-        variant_title: first?.title || data.get("variant_title"), brand_id: data.get("brand_id") || null,
-        category_id: categoryId || null, state: "draft",
+      await backup.begin();
+      sent=true;
+      const created = await api<{ id: string; replayed?:boolean }>("/admin/products", { method: "POST", headers:{"Idempotency-Key":"product-"+suffix}, body: JSON.stringify({
+        name: data.get("name"), slug: data.get("slug") || `product-${suffix}`, model: data.get("model"),
+        brand_id: data.get("brand_id") || null, category_id: categoryId || null, state: "draft",
         ...(data.has("category_values") ? {attributes:JSON.parse(String(data.get("category_values")))} : {}),
-        short_description: shortDescription, description,
-        price_rial: price, weight_grams: weight,
-        compare_at_rial: compareAt || null,
-        on_hand: first?.on_hand ?? Number(data.get("on_hand") || 0), image_url: "", image_alt: "",
+        short_description: shortDescription, description, weight_grams: weight,
+        ...(first ? {variants:rows} : {
+          sku:data.get("sku") || `DY-${suffix.toUpperCase()}`,variant_title:data.get("variant_title"),
+          price_rial:price,compare_at_rial:compareAt || null,on_hand:Number(data.get("on_hand") || 0),
+        }),
       }) });
-      if (first) {
-        try {
-          await api(`/admin/variants/${created.variant_id}`, {method:"PATCH", body:JSON.stringify({
-            sku:first.sku.trim(), title:first.title, option_ids:first.option_ids, is_active:true,
-            weight_grams:weight, price_rial:first.price_rial, on_hand:first.on_hand, compare_at_rial:compareAt || null,
-          })});
-          if (rows.length > 1) await api(`/admin/products/${created.id}/variants/matrix`, {
-            method:"POST", body:JSON.stringify({rows:rows.slice(1)}),
-          });
-        } catch (error) {
-          setDirty(false);
-          onProductCreated(created.id, `پیش‌نویس ساخته شد. ثبت تنوع‌ها کامل نشد. ${error instanceof Error ? error.message : ""}`, "variant-matrix");
-          return;
-        }
-      }
+      sent=false;
       const files = images.map(item => item.file);
       if (!files.length && rowPhotos.length) files.push(rowPhotos[0].file);
-      let uploaded = 0; let notice = "محصول ساخته شد. اطلاعات تکمیلی را وارد کنید.";
-      for (const [index, file] of files.entries()) {
-        try {
-          setMessage(`در حال بارگذاری تصویر ${index + 1} از ${files.length}…`);
-          await uploadProductImage(created.id, file, index, index === 0);
-          uploaded++;
-        } catch (error) {
-          notice = `محصول ساخته شد و ${uploaded.toLocaleString("fa-IR")} تصویر بارگذاری شد. ${error instanceof Error ? error.message : "ادامهٔ بارگذاری انجام نشد."}`;
-          break;
-        }
-      }
-      const uploadPhotos=photoUploadTask(created.id,rowPhotos);
+      let notice = created.replayed?"محصول قبلاً ثبت شده بود. پیش‌نویس را بررسی کنید.":"محصول ساخته شد. اطلاعات تکمیلی را وارد کنید.";
+      const service = {warranty_provider:String(data.get("warranty_provider")||""),installation:String(data.get("installation")||""),box_contents:String(data.get("box_contents")||""),warranty_months:null};
+      const task:PendingProduct={
+        id:created.id, name, owner:"", expires:Date.now()+24*60*60*1000,
+        galleryDone:0,photosDone:0,
+        seo:seoTitle.trim()||seoDescription.trim()?{title:seoTitle,description:seoDescription,canonical_url:"",robots:"",og_image_url:""}:null,
+        service:Object.values(service).some(Boolean)?service:null,
+      };
+      const attachments={gallery:files,photos:rowPhotos};
+      let started=false;
       async function finish(){
         setBusy(true);
-        try {await uploadPhotos();}
-        catch(error){
-          setMessage(`پیش‌نویس ذخیره شد. ${error instanceof Error?error.message:"بارگذاری عکس تنوع کامل نشد."}`);
-          setRetryPhotos(()=>finish);setBusy(false);return;
-        }
         try {
-          if (seoTitle.trim() || seoDescription.trim()) {
-            await api(`/admin/products/${created.id}/seo`, {method:"PUT", body:JSON.stringify({
-              title:seoTitle.trim(), description:seoDescription.trim(), canonical_url:"", robots:"", og_image_url:"",
-            })});
-          }
-          const service = {warranty_provider:data.get("warranty_provider"), installation:data.get("installation"), box_contents:data.get("box_contents"), warranty_months:null};
-          if (service.warranty_provider || service.installation || service.box_contents) {
-            await api(`/admin/products/${created.id}/service-info`, {method:"PUT", body:JSON.stringify(service)});
-          }
+          await withProductLock(task.id,async()=>{
+            if(started&&task.owner){
+              await resumeProduct(task,setMessage);
+              return;
+            }
+            if(!started){
+              if(created.replayed){
+                const current=await api<import("./admin-catalog-manager").Product>("/admin/products/"+task.id,{cache:"no-store"});
+                if(current.id!==task.id||current.state!=="draft"||current.name.trim()!==name.trim()||
+                  current.media.length||Object.values(current.seo).some(Boolean)||Object.values(current.service_info??{}).some(Boolean)){
+                  throw new Error("محصول قبلاً ثبت و ویرایش شده است. برای جلوگیری از بازنویسی، آن را دستی بررسی کنید.");
+                }
+              }
+              await rememberProduct(task,attachments);
+              await backup.clear().catch(()=>{});
+
+              started=true;
+            }
+            await completeProduct(task,attachments,setMessage);
+          });
         } catch(error) {
-          setMessage(`پیش‌نویس ذخیره شد. تکمیل جزئیات انجام نشد. ${error instanceof Error ? error.message : ""}`);
-          setRetryPhotos(()=>finish);setBusy(false);return;
+          setMessage(`پیش‌نویس ذخیره شد. ${error instanceof Error?error.message:"تکمیل جزئیات انجام نشد."}`);
+          setUnfinished({task,resume:finish});setBusy(false);return;
         }
-        if (requestedState === "active" && uploaded === files.length) {
+        if (requestedState === "active"&&!created.replayed) {
           try {
             setMessage("در حال بررسی و انتشار محصول…");
             await api(`/admin/products/${created.id}`, { method: "PATCH", body: JSON.stringify({
@@ -240,28 +247,58 @@ export function AdminCatalogCreate({ onBack, onProductCreated,onNewCategory }: {
               primary_category_id: categoryId, state: "active", short_description: shortDescription, description,
               category_ids: [categoryId],
             }) });
-            notice = `محصول منتشر شد و ${uploaded.toLocaleString("fa-IR")} تصویر در گالری قرار گرفت.`;
+            notice = `محصول منتشر شد و ${task.galleryDone.toLocaleString("fa-IR")} تصویر در گالری قرار گرفت.`;
           } catch (error) {
             notice = `محصول و تصاویر ذخیره شدند، اما محصول برای جلوگیری از انتشار ناقص در حالت پیش‌نویس باقی ماند. ${error instanceof Error ? error.message : "بررسی انتشار انجام نشد."}`;
           }
-        } else if (requestedState === "active") {
-          notice += " محصول به‌دلیل کامل‌نشدن بارگذاری تصاویر در حالت پیش‌نویس باقی ماند.";
         }
-        setRetryPhotos(null);setBusy(false);form.reset(); setName(""); setSlug(""); setSlugEdited(false); setModel(""); setBrandId(""); setCategory(""); setSku(""); setImages(current => { current.forEach(item => URL.revokeObjectURL(item.preview)); return []; }); setDirty(false); onProductCreated(created.id, notice);
+        setUnfinished(null);setBusy(false);form.reset(); setName(""); setSlug(""); setSlugEdited(false); setModel(""); setBrandId(""); setCategory(""); setSku(""); setImages(current => { current.forEach(item => URL.revokeObjectURL(item.preview)); return []; }); setDirty(false); onProductCreated(created.id, notice);
       }
       await finish();
-    } catch (error) { setMessage(error instanceof Error ? error.message : "ایجاد محصول انجام نشد."); }
+    } catch (error) {
+      const unknown=sent&&(!(error instanceof APIError)||error.status>=500);
+      backup.retry(unknown);
+      setMessage(unknown?"نتیجهٔ ثبت مشخص نیست. پیش از تلاش دوباره، فهرست محصولات را بررسی کنید.":error instanceof Error?error.message:"ایجاد محصول انجام نشد.");
+    }
     finally { setBusy(false); }
   }
 
-  if(retryPhotos)return <section className="product-workbench"><h1>تکمیل ذخیرهٔ محصول</h1><p role="status">{message}</p>
-    <button type="button" disabled={busy} onClick={()=>void retryPhotos()}>ادامهٔ ذخیره</button></section>;
+  if(unfinished)return <section className="product-workbench">
+    <div className="product-panel">
+      <h1>تکمیل ذخیرهٔ محصول</h1>
+      <p role="status">{message}</p>
+      <p>{unfinished.task.owner?"تا ۲۴ ساعت از شروع ذخیره، در همین مرورگر از فهرست محصولات هم می‌توانید ادامه دهید.":"بازیابی محلی در دسترس نیست. برای ادامه این صفحه را باز نگه دارید."}</p>
+      <p>با ادامه، ثبت از مرحلهٔ ناموفق پیگیری می‌شود. برای تکمیل دستی می‌توانید پیش‌نویس را باز کنید.</p>
+      <div className="admin-row-actions">
+        <button type="button" className="admin-primary" disabled={busy} onClick={()=>void unfinished.resume()}>ادامهٔ ذخیره</button>
+        <button type="button" className="secondary" disabled={busy} onClick={async()=>{
+          if(!window.confirm("اطلاعات ثبت‌نشدهٔ فرم کنار گذاشته شود و پیش‌نویس باز شود؟"))return;
+          setBusy(true);
+          try{await withProductLock(unfinished.task.id,async()=>{await removePending(unfinished.task);await backup.clear()})}
+          catch{setMessage("حذف نسخهٔ محلی انجام نشد.");return}
+          finally{setBusy(false)}
+          setDirty(false);onProductCreated(unfinished.task.id,"پیش‌نویس برای تکمیل دستی باز شد.");
+        }}>باز کردن پیش‌نویس</button>
+      </div>
+    </div>
+  </section>;
   return <section id="catalog-create" className="product-workbench" aria-busy={busy}>
     <ProductPageHeader title="افزودن محصول" state={state} form="product-create-form" dirty={dirty} busy={busy||creatingOption}
-      back={() => { if (!dirty || window.confirm("بدون ذخیره به محصولات برگردید؟")) onBack(); }} discard={discard}/>
+      back={async()=>{if(await backup.leave())onBack()}} discard={discard}/>
     {message && <p className="product-notice" role="status">{message}</p>}
     {referenceState==="failed"&&<p role="alert" className="product-notice">دریافت برندها و دسته‌ها انجام نشد. <button type="button" onClick={()=>void load()}>تلاش دوباره</button></p>}
-    <form key={revision} id="product-create-form" className="product-columns" onSubmit={createProduct} onChange={() => setDirty(true)}>
+    {backup.notice&&<small className="product-notice">{backup.notice}</small>}
+    {initial&&<small>فرم بازیابی شد. وضعیت انتشار برای بازبینی روی پیش‌نویس قرار گرفت.</small>}
+    <form id="product-create-form" className="product-columns" onSubmit={createProduct} onChange={event=>{
+      setDirty(true);
+      const input=event.target;
+      if(!(input instanceof HTMLInputElement||input instanceof HTMLTextAreaElement))return;
+      const key=input.dataset.moneyName||input.name;
+      if(["on_hand","variant_title","short_description","weight_grams","warranty_provider","box_contents","installation","price_rial","compare_at_rial"].includes(key)){
+        const value=input.value;
+        setFields(old=>({...old,[key]:value}));
+      }
+    }}>
       <div className="product-main-column">
         <section className="product-panel">
           <label className="wide"><span className="admin-field-label">نام محصول</span><input name="name" value={name} onChange={event => { const next = event.target.value; setName(next); if (!slugEdited) setSlug(slugify(next)); }} placeholder="مثلاً کفش ورزشی مدل آریا" required /></label>
@@ -291,7 +328,7 @@ export function AdminCatalogCreate({ onBack, onProductCreated,onNewCategory }: {
             </article>)}</div>}
             {images.length > 1 && <small className="admin-create-image-hint"><Star/> برای تغییر عکس اصلی، دکمه ستاره روی تصویر دلخواه را انتخاب کنید.</small>}
           </div>
-          <AdminDescriptionEditor onChange={() => setDirty(true)}/>
+          <AdminDescriptionEditor initial={saved?.description} onChange={value=>{setDescription(value);setDirty(true)}}/>
 
           {fieldErrors.description && <small role="alert">{fieldErrors.description}</small>}
           <div className="reference-field wide">
@@ -316,21 +353,21 @@ export function AdminCatalogCreate({ onBack, onProductCreated,onNewCategory }: {
           {!configureVariants && matrixPending && <small role="status">جدول مدل‌ها و عکس‌ها تا زمان ثبت در این فرم باقی می‌ماند. برای ثبت آن‌ها گزینهٔ چندمدلی را فعال کنید.</small>}
           {variantPrice!==undefined && <fieldset className="variant-draft" hidden={!configureVariants} disabled={!configureVariants}>
             {variantPrice>0 && <small>قیمت فروش قبلی برای مدل‌های جدید پیشنهاد می‌شود. موجودی هر مدل را در جدول تعیین کنید.</small>}
-            <VariantMatrix photoRef={photoRef} axes={axes} variants={[]} prefix={sku || slug || suffix}
+            <VariantMatrix initialDraft={saved?.matrix} onDraft={setMatrix} photoRef={photoRef} axes={axes} variants={[]} prefix={sku || slug || suffix}
               initialPrice={variantPrice} busy={busy} onCreating={setCreatingOption} onPending={setMatrixPending}/>
           </fieldset>}
           {configureVariants && !images.length && <small>اگر عکس عمومی انتخاب نکنید، اولین عکس تنوع به‌عنوان تصویر اصلی محصول هم استفاده می‌شود.</small>}
-        <fieldset disabled={configureVariants} hidden={configureVariants} className="product-panel product-pricing"><div className="price-input"><label><span className="admin-field-label">قیمت فروش</span><CatalogAmount name="price_rial" label="قیمت فروش" />{fieldErrors.price && <small className="admin-field-error" role="alert">{fieldErrors.price}</small>}</label></div><details className="panel-drawer"><summary>قیمت قبل از تخفیف</summary><label>قیمت قبل از تخفیف<CatalogAmount name="compare_at_rial" label="قیمت قبل از تخفیف" />{fieldErrors.compare && <small className="admin-field-error" role="alert">{fieldErrors.compare}</small>}</label></details></fieldset>
-        <fieldset disabled={configureVariants} hidden={configureVariants} className="product-panel product-inventory"><label className="stock-line"><span className="admin-field-label">تعداد موجود</span><input name="on_hand" type="number" min="0" defaultValue="0" required /></label>
-          <details className="panel-drawer"><summary>شناسهٔ کالا و عنوان تنوع</summary><label><span className="admin-field-label">شناسهٔ کالا (SKU)</span><div className="admin-assisted-input"><input name="sku" value={sku} onChange={event => setSku(event.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} dir="ltr" pattern="[A-Z0-9]+(?:(?:-|_)[A-Z0-9]+)*" placeholder="ساخت خودکار" /><button type="button" onClick={suggestSKU} title="ساخت SKU از برند و مدل"><Sparkles/>پیشنهاد</button></div><small>فقط حروف انگلیسی بزرگ، عدد، خط تیره یا زیرخط</small></label><label>عنوان تنوع<input name="variant_title" placeholder="پیش‌فرض، یا رنگ و مدل" /></label></details>
+        <fieldset disabled={configureVariants} hidden={configureVariants} className="product-panel product-pricing"><div className="price-input"><label><span className="admin-field-label">قیمت فروش</span><CatalogAmount initialText={saved?.fields.price_rial} name="price_rial" label="قیمت فروش" />{fieldErrors.price && <small className="admin-field-error" role="alert">{fieldErrors.price}</small>}</label></div><details className="panel-drawer"><summary>قیمت قبل از تخفیف</summary><label>قیمت قبل از تخفیف<CatalogAmount initialText={saved?.fields.compare_at_rial} name="compare_at_rial" label="قیمت قبل از تخفیف" />{fieldErrors.compare && <small className="admin-field-error" role="alert">{fieldErrors.compare}</small>}</label></details></fieldset>
+        <fieldset disabled={configureVariants} hidden={configureVariants} className="product-panel product-inventory"><label className="stock-line"><span className="admin-field-label">تعداد موجود</span><input name="on_hand" type="number" min="0" defaultValue={saved?.fields.on_hand??"0"} required /></label>
+          <details className="panel-drawer"><summary>شناسهٔ کالا و عنوان تنوع</summary><label><span className="admin-field-label">شناسهٔ کالا (SKU)</span><div className="admin-assisted-input"><input name="sku" value={sku} onChange={event => setSku(event.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} dir="ltr" pattern="[A-Z0-9]+(?:(?:-|_)[A-Z0-9]+)*" placeholder="ساخت خودکار" /><button type="button" onClick={suggestSKU} title="ساخت SKU از برند و مدل"><Sparkles/>پیشنهاد</button></div><small>فقط حروف انگلیسی بزرگ، عدد، خط تیره یا زیرخط</small></label><label>عنوان تنوع<input defaultValue={saved?.fields.variant_title} name="variant_title" placeholder="پیش‌فرض، یا رنگ و مدل" /></label></details>
         </fieldset>
         </section>
 
         <section className="product-panel product-properties">
-          <label className="property-row">معرفی کوتاه<input name="short_description" placeholder="مزیت اصلی محصول در یک یا دو جمله" />{fieldErrors.summary && <small className="admin-field-error" role="alert">{fieldErrors.summary}</small>}</label>
-          <details className="panel-drawer"><summary>وزن، گارانتی و نصب</summary><label className="stock-line">وزن محصول (گرم)<input name="weight_grams" type="number" min="0" step="1" placeholder="۰" dir="ltr"/></label>
+          <label className="property-row">معرفی کوتاه<input defaultValue={saved?.fields.short_description} name="short_description" placeholder="مزیت اصلی محصول در یک یا دو جمله" />{fieldErrors.summary && <small className="admin-field-error" role="alert">{fieldErrors.summary}</small>}</label>
+          <details className="panel-drawer"><summary>وزن، گارانتی و نصب</summary><label className="stock-line">وزن محصول (گرم)<input defaultValue={saved?.fields.weight_grams} name="weight_grams" type="number" min="0" step="1" placeholder="۰" dir="ltr"/></label>
           {[["warranty_provider","شرکت گارانتی",160],["box_contents","اقلام داخل جعبه",2000],["installation","شرایط نصب",2000]].map(([key,label,limit])=>
-            <label className="property-row" key={key}>{label}<textarea name={String(key)} maxLength={Number(limit)} rows={1} placeholder="＋ افزودن"/></label>)}
+            <label className="property-row" key={key}>{label}<textarea defaultValue={saved?.fields[String(key)]} name={String(key)} maxLength={Number(limit)} rows={1} placeholder="＋ افزودن"/></label>)}
           </details>
         </section>
         <section className="product-panel product-search-listing"><details className="panel-drawer"><summary>نشانی صفحه و سئو</summary>

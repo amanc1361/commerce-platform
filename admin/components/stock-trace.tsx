@@ -1,6 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState,type FormEvent} from "react";
+import {useNavigationGuard} from "./admin-navigation-guard";
 import {parseCatalogNumber} from "@/lib/catalog-money";
 import {api} from "@/lib/api";
 import type {StockTraceLine,StockSelection} from "@/lib/types";
@@ -29,6 +30,8 @@ export function StockReceipts({id,canWrite,refresh,onHand,reserved,tracking}:{id
  const [message,setMessage]=useState("");
  const [busy,setBusy]=useState(false);
  const [revision,reload]=useState(0);
+ const [expiry,setExpiry]=useState("");
+ useNavigationGuard(!!raw||!!count||!!expiry,busy);
  const attempt=useRef({body:"",key:""});
  useEffect(()=>{
   const abort=new AbortController();
@@ -47,11 +50,11 @@ export function StockReceipts({id,canWrite,refresh,onHand,reserved,tracking}:{id
   setBusy(true);
   try{
    await api(`/admin/inventory/${id}/receipts`,{method:"POST",headers:{"Idempotency-Key":attempt.current.key},body});
-   attempt.current={body:"",key:""};form.reset();setRaw("");setCount("");reload(n=>n+1);refresh();setMessage("رسید انبار ثبت شد.");
+   attempt.current={body:"",key:""};form.reset();setRaw("");setCount("");setExpiry("");reload(n=>n+1);refresh();setMessage("رسید انبار ثبت شد.");
   }catch(e){setMessage(errorMessage(e))}finally{setBusy(false)}
  }
- return <details className="inventory-history" open={tracking!=="none"||undefined}>
- <summary>{tracking==="none"?"فعال‌سازی رهگیری کالا":tracking==="serial"?"سریال دستگاه‌ها":"سری ساخت و انقضا"}</summary>
+ return <section className="inventory-history">
+ {tracking!=="none"&&<h3>{tracking==="serial"?"سریال دستگاه‌ها":"سری ساخت و انقضا"}</h3>}
  {canWrite&&data&&<form className="inventory-adjust" onSubmit={submit}>
  {data.mode==="none"&&<>
    <p>پس از فعال‌سازی، روش رهگیری این مدل ثابت می‌ماند و افزایش موجودی با ثبت رسید انجام می‌شود.</p>
@@ -64,7 +67,7 @@ export function StockReceipts({id,canWrite,refresh,onHand,reserved,tracking}:{id
    <textarea name="codes" required dir="ltr" disabled={busy} value={raw} onChange={e=>setRaw(e.target.value)}/>
  </label>
  {mode==="serial"?<small>{codes.length.toLocaleString("fa-IR")} سریال وارد شده</small>:<>
-   <label>تاریخ انقضا (میلادی)<input type="date" name="expires" disabled={busy} required/></label>
+   <label>تاریخ انقضا (میلادی)<input type="date" name="expires" value={expiry} onChange={event=>setExpiry(event.target.value)} disabled={busy} required/></label>
    {!existing&&<label>تعداد دریافتی<input inputMode="numeric" name="quantity" disabled={busy} value={count} onChange={e=>setCount(e.target.value)} required/></label>}
  </>}
  {reason&&<small role="alert">{reason}</small>}
@@ -72,7 +75,7 @@ export function StockReceipts({id,canWrite,refresh,onHand,reserved,tracking}:{id
  {data&&data.mode!=="none"&&<><label>جست‌وجوی شناسه<input value={query} onChange={e=>{setQuery(e.target.value);setPage(0)}}/></label>
  {data.rows.slice(0,50).map(row=><p key={row.code}><bdi>{row.code}</bdi> · آزاد {row.free.toLocaleString("fa-IR")}{row.expires&&` · انقضا ${new Date(row.expires+"T12:00:00Z").toLocaleDateString("fa-IR",{timeZone:"Asia/Tehran"})}`}</p>)}
  {(page>0||data.rows.length>50)&&<><button disabled={!page} onClick={()=>setPage(page-1)}>قبلی</button><button disabled={data.rows.length<=50} onClick={()=>setPage(page+1)}>بعدی</button></>}</>}
- <p role="status">{message}</p></details>
+ <p role="status">{message}</p></section>
 }
 
 const orderStates:Record<string,string>={pending_payment:"رزرو موقت",paid:"پرداخت‌شده",processing:"در حال آماده‌سازی",shipped:"ارسال‌شده",delivered:"تحویل‌شده",refunded:"بازپرداخت‌شده",partially_refunded:"بازپرداخت جزئی"};
