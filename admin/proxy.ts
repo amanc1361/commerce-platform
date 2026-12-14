@@ -1,3 +1,4 @@
+import {adminReturnPath} from "./lib/admin-navigation";
 import { NextRequest, NextResponse } from "next/server";
 async function routeRequest(request:NextRequest){
   let path: string;
@@ -18,7 +19,7 @@ async function routeRequest(request:NextRequest){
   if(path==="/admin-login")return NextResponse.next();
   if(path==="/admin"||path.startsWith("/admin/")){
     if(!request.cookies.has("commerce_access")){
-      return NextResponse.redirect(new URL(`/admin-login?return=${encodeURIComponent(path)}`,request.url));
+      return NextResponse.redirect(new URL(`/admin-login?return=${encodeURIComponent(adminReturnPath(path+request.nextUrl.search))}`,request.url));
     }
     return NextResponse.next();
   }

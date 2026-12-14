@@ -212,6 +212,8 @@ func (s *Server) RouteTree() chi.Router {
 			r.With(s.requireAnyPermission("catalog.write")).Patch("/categories/{id}", s.adminUpdateCategory)
 			r.With(s.requireAnyPermission("catalog.write")).Delete("/categories/{id}", s.adminDeleteCategory)
 			r.With(s.requireAnyPermission("catalog.read")).Get("/categories/{id}/attributes", s.categoryAttributeSettings)
+			r.With(s.requireAnyPermission("catalog.read")).Get("/category-presets", s.listCategoryPresets)
+			r.With(s.requireAnyPermission("catalog.write")).Post("/categories/{id}/presets", s.addCategoryPreset)
 			r.With(s.requireAnyPermission("catalog.write")).Put("/categories/{id}/attributes", s.adminSetCategoryAttributes)
 			r.With(s.requireAnyPermission("catalog.read")).Get("/attributes", s.adminAttributes)
 			r.With(s.requireAnyPermission("catalog.write")).Post("/attributes", s.adminCreateAttribute)

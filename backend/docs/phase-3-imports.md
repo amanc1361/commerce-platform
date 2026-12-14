@@ -59,3 +59,9 @@ docker compose run --rm --entrypoint /app/importer backend `
 
 Use `-domain products` for a CSV file. Repeat with `-dry-run=false` only after a
 successful report. Every run is stored in `import_jobs`.
+
+## Draft spreadsheet import
+
+The admin accepts four tab-separated columns copied from a spreadsheet, including a header row. The columns are name, SKU, price and stock, in any order. The admin normalizes amounts to integer IRR before submitting a JSON bundle with `schema_version: 2` and `create_only: true`. Each product must be a draft with one variant. This workflow checks the bundle using a dry run and requires a separate confirmation to submit it for storage. A slug or SKU collision aborts the transaction. Existing v1 and CSV imports retain their update behavior.
+
+Upgrade the importer worker before enabling the new form. Earlier workers reject schema version 2. No schema migration is required.

@@ -63,7 +63,20 @@ func Definitions() []Definition {
 }
 
 var identifier = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,80}$`)
-var bindings = map[string]bool{"store.name": true, "store.seo_description": true, "product.name": true, "product.description": true, "product.shortDescription": true, "product.brand": true, "product.image": true, "category.name": true, "category.description": true}
+var bindingTypes = map[string]string{
+	"store.name": "text", "store.seo_description": "text", "store.logo_url": "image",
+	"product.name": "text", "product.description": "text", "product.shortDescription": "text",
+	"product.brand": "text", "product.priceToman": "text", "product.image": "image",
+	"category.name": "text", "category.description": "text",
+}
+
+func validBinding(kind, fieldType, binding string) bool {
+	if fieldType == "textarea" {
+		fieldType = "text"
+	}
+	format, ok := bindingTypes[binding]
+	return ok && format == fieldType && (strings.HasPrefix(binding, "store.") || strings.HasPrefix(binding, kind+"."))
+}
 
 func ValidKey(key string) bool { return identifier.MatchString(key) }
 func ValidKind(kind string) bool {
@@ -134,7 +147,7 @@ func (d Document) ValidateWith(kind string, definitions []Definition) error {
 			}
 			if strings.Contains(v, "{{") {
 				binding := strings.TrimSuffix(strings.TrimPrefix(v, "{{"), "}}")
-				if v != "{{"+binding+"}}" || !bindings[binding] || strings.HasPrefix(binding, "product.") && kind != "product" || strings.HasPrefix(binding, "category.") && kind != "category" || f.Type == "url" || f.Type == "number" {
+				if v != "{{"+binding+"}}" || !validBinding(kind, f.Type, binding) {
 					return fmt.Errorf("invalid dynamic source")
 				}
 			} else if (f.Type == "url" || f.Type == "image") && !SafeURL(v) {

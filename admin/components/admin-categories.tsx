@@ -3,6 +3,8 @@
 import {FormEvent,useCallback,useEffect,useMemo,useState} from "react";
 import {ImagePlus,Plus,Search,Trash2,Upload,X} from "lucide-react";
 import {CategoryAttributeSettings} from "./category-attribute-settings";
+import {slugify} from "@/lib/catalog-slug";
+import {useMayLeave,useNavigationGuard} from "./admin-navigation-guard";
 import {api} from "@/lib/api";
 import {publicMediaUrl} from "@/lib/media-url";
 
@@ -10,16 +12,24 @@ type Category={id:string;slug:string;name:string;description:string;image_url:st
 
 export function AdminCategories({ initialCategory = "" }: { initialCategory?: string }){
  const[items,setItems]=useState<Category[]>([]),[selectedId,setSelectedId]=useState(initialCategory),[query,setQuery]=useState(""),[creating,setCreating]=useState(false),[message,setMessage]=useState("");
+ const mayLeave=useMayLeave();
+ const [draft,setDraft]=useState(false);
+ function trackDraft(event:FormEvent<HTMLFormElement>){
+   const data=new FormData(event.currentTarget);
+   setDraft(["name","slug","parent_id"].some(field=>Boolean(data.get(field))));
+ }
  const load=useCallback(async(preferred?:string)=>{try{const result=await api<Category[]>("/admin/categories");setItems(result);setSelectedId(current=>preferred||current&&result.some(item=>item.id===current)?preferred||current:result[0]?.id||"")}catch(error){setMessage(error instanceof Error?error.message:"دریافت دسته‌بندی‌ها انجام نشد.")}},[]);
  useEffect(()=>{void load()},[load]);
  const visible=useMemo(()=>{const term=query.trim().toLocaleLowerCase("fa");return term?items.filter(item=>`${item.name} ${item.slug}`.toLocaleLowerCase("fa").includes(term)):items},[items,query]);
  const selected=items.find(item=>item.id===selectedId);
- async function create(event:FormEvent<HTMLFormElement>){event.preventDefault();const form=event.currentTarget,data=new FormData(form);try{const created=await api<{id:string}>("/admin/categories",{method:"POST",body:JSON.stringify({name:data.get("name"),slug:data.get("slug"),parent_id:data.get("parent_id")||null,position:0,description:"",image_url:""})});setCreating(false);setMessage("دسته جدید ساخته شد؛ اکنون تصویر و اطلاعات آن را کامل کنید.");await load(created.id)}catch(error){setMessage(error instanceof Error?error.message:"ساخت دسته انجام نشد.")}}
- async function save(item:Category,changes:Omit<Category,"id"|"slug"|"product_count">){try{await api(`/admin/categories/${item.id}`,{method:"PATCH",body:JSON.stringify(changes)});setMessage(`تغییرات «${changes.name}» ذخیره شد.`);await load(item.id)}catch(error){setMessage(error instanceof Error?error.message:"ویرایش دسته‌بندی انجام نشد.")}}
- async function remove(item:Category){if(!confirm(`دسته «${item.name}» حذف شود؟ این کار فقط برای دسته بدون محصول و زیردسته انجام می‌شود.`))return;try{await api(`/admin/categories/${item.id}`,{method:"DELETE"});setMessage(`دسته «${item.name}» حذف شد.`);setSelectedId("");await load()}catch(error){setMessage(error instanceof Error?error.message:"حذف دسته‌بندی انجام نشد.")}}
+ const [saving,setSaving]=useState(false);
+ const token=useNavigationGuard(draft,saving);
+ async function create(event:FormEvent<HTMLFormElement>){event.preventDefault();if(saving||!mayLeave(token))return;setSaving(true);const form=event.currentTarget,data=new FormData(form);try{const created=await api<{id:string}>("/admin/categories",{method:"POST",body:JSON.stringify({name:data.get("name"),slug:data.get("slug")||slugify(String(data.get("name")))||`category-${crypto.randomUUID()}`,parent_id:data.get("parent_id")||null,position:0,description:"",image_url:""})});setDraft(false);setCreating(false);setMessage("دسته جدید ساخته شد؛ اکنون تصویر و اطلاعات آن را کامل کنید.");await load(created.id)}catch(error){setMessage(error instanceof Error?error.message:"ساخت دسته انجام نشد.")}finally{setSaving(false)}}
+ async function save(item:Category,changes:Omit<Category,"id"|"slug"|"product_count">){if(saving)return;setSaving(true);try{await api(`/admin/categories/${item.id}`,{method:"PATCH",body:JSON.stringify(changes)});setMessage(`تغییرات «${changes.name}» ذخیره شد.`);await load(item.id)}catch(error){setMessage(error instanceof Error?error.message:"ویرایش دسته‌بندی انجام نشد.")}finally{setSaving(false)}}
+ async function remove(item:Category){if(saving||!confirm(`دسته «${item.name}» حذف شود؟ این کار فقط برای دسته بدون محصول و زیردسته انجام می‌شود.` ))return;setSaving(true);try{await api(`/admin/categories/${item.id}`,{method:"DELETE"});setMessage(`دسته «${item.name}» حذف شد.`);setSelectedId("");await load()}catch(error){setMessage(error instanceof Error?error.message:"حذف دسته‌بندی انجام نشد.")}finally{setSaving(false)}}
  return <section id="categories" className="admin-categories"><header><div><p>ساختار فروشگاه</p><h2>مدیریت دسته‌بندی‌ها</h2><span>یک دسته را از فهرست انتخاب و سپس اطلاعات یا تصویر آن را ویرایش کنید.</span></div><button type="button" onClick={()=>setCreating(true)}><Plus/> دسته جدید</button></header><p className="category-admin-message" role="status">{message}</p>
-  {creating&&<form className="category-create-panel" onSubmit={create}><div><h3>ساخت دسته جدید</h3><button type="button" onClick={()=>setCreating(false)}>انصراف</button></div><label>نام دسته<input name="name" required/></label><label>شناسه انگلیسی<input name="slug" dir="ltr" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" required/></label><label>دسته والد<select name="parent_id" defaultValue=""><option value="">بدون والد</option>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label><button>ساخت و ادامه ویرایش</button></form>}
-  <div className="category-manager"><aside><label className="category-search"><Search/><input value={query} onChange={event=>setQuery(event.target.value)} placeholder="جست‌وجوی دسته…"/></label><div className="category-list">{visible.map(item=><button type="button" key={item.id} aria-pressed={selectedId===item.id} onClick={()=>{setSelectedId(item.id);setCreating(false)}}>{item.image_url?<img src={publicMediaUrl(item.image_url)} alt=""/>:<span>{item.name.slice(0,1)}</span>}<div><b>{item.name}</b><small>{item.product_count.toLocaleString("fa-IR")} محصول · {item.parent_id?"زیردسته":"دسته اصلی"}</small></div></button>)}{!visible.length&&<p>دسته‌ای با این عبارت پیدا نشد.</p>}</div></aside>
+  {creating&&<form className="category-create-panel" onChange={trackDraft} onSubmit={create}><div><h3>ساخت دسته جدید</h3><button type="button" onClick={()=>{if(!saving&&(!draft||window.confirm("ساخت دسته جدید لغو شود؟"))){setDraft(false);setCreating(false)}}}>انصراف</button></div><label>نام دسته<input name="name" required/></label><details><summary>نشانی اختصاصی (اختیاری)</summary><input name="slug" aria-label="نشانی دسته" dir="ltr" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="ساخت خودکار"/></details><label>دسته والد<select name="parent_id" defaultValue=""><option value="">بدون والد</option>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label><button>ساخت و ادامه ویرایش</button></form>}
+  <div className="category-manager"><aside><label className="category-search"><Search/><input value={query} onChange={event=>setQuery(event.target.value)} placeholder="جست‌وجوی دسته…"/></label><div className="category-list">{visible.map(item=><button type="button" key={item.id} aria-pressed={selectedId===item.id} onClick={()=>{if((item.id!==selectedId||creating)&&mayLeave()){setDraft(false);setSelectedId(item.id);setCreating(false)}}}>{item.image_url?<img src={publicMediaUrl(item.image_url)} alt=""/>:<span>{item.name.slice(0,1)}</span>}<div><b>{item.name}</b><small>{item.product_count.toLocaleString("fa-IR")} محصول · {item.parent_id?"زیردسته":"دسته اصلی"}</small></div></button>)}{!visible.length&&<p>دسته‌ای با این عبارت پیدا نشد.</p>}</div></aside>
    <main>{selected?<CategoryEditor key={selected.id} item={selected} all={items} save={save} remove={remove} report={setMessage}/>:<div className="category-no-selection"><ImagePlus/><h3>دسته‌ای انتخاب نشده است</h3><p>از فهرست کنار صفحه یک دسته را انتخاب کنید.</p></div>}</main>
   </div>
  </section>
@@ -27,6 +37,7 @@ export function AdminCategories({ initialCategory = "" }: { initialCategory?: st
 
 function CategoryEditor({item,all,save,remove,report}:{item:Category;all:Category[];save:(item:Category,changes:Omit<Category,"id"|"slug"|"product_count">)=>void;remove:(item:Category)=>void;report:(value:string)=>void}){
  const[name,setName]=useState(item.name),[parentId,setParentId]=useState(item.parent_id),[description,setDescription]=useState(item.description),[imageUrl,setImageUrl]=useState(item.image_url),[featured,setFeatured]=useState(item.is_featured),[position,setPosition]=useState(item.position),[uploading,setUploading]=useState(false);
+ useNavigationGuard(name!==item.name||parentId!==item.parent_id||description!==item.description||imageUrl!==item.image_url||featured!==item.is_featured||position!==item.position,uploading);
  const unavailableParents=new Set<string>([item.id]);
  let added=true;
  while(added){added=false;for(const candidate of all){if(candidate.parent_id&&unavailableParents.has(candidate.parent_id)&&!unavailableParents.has(candidate.id)){unavailableParents.add(candidate.id);added=true}}}

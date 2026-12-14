@@ -110,9 +110,12 @@
 .product-workbench .product-properties .property-row :is(input,textarea):not(:focus) {box-shadow:none;border-color:transparent;background:#fafafa}
 .product-workbench .product-properties textarea {resize:vertical}
 .product-workbench .product-panel .product-choice {display:flex;flex-direction:row;align-items:center;cursor:pointer;gap:6px;position:relative;width:fit-content}
-.product-workbench .product-choice input {position:absolute;opacity:0;width:1px}
+.product-workbench .product-choice input[type=checkbox] {
+  flex:0 0 20px; width:20px; height:20px; margin:0;
+  accent-color:#135c53; cursor:pointer; scroll-margin-block:150px 48px;
+}
 .product-workbench .product-choice:focus-within {outline:2px solid #276bea}
-.product-workbench .product-choice:has(:checked) svg {transform:rotate(45deg)}
+.product-workbench .product-panel .product-choice {min-height:44px;scroll-margin-block:150px 48px}
 .product-workbench .product-search-listing h2 {border-bottom:1px solid #eee;padding-bottom:10px}
 @media(min-width:901px) {
  .product-workbench .product-side-column {margin-top:-48px}
@@ -168,3 +171,87 @@
   .admin-shell:has(.product-workbench) .admin-logout,
   .admin-shell:has(.product-workbench) .admin-menu-button { flex-shrink: 0; }
 }
+
+#product-create-form fieldset.product-panel {min-inline-size:0;margin:0}
+#product-create-form fieldset.product-panel[hidden] {display:none}
+.product-workbench .catalog-common {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:12px;
+  align-items:end;padding-block:12px;
+}
+.product-workbench .catalog-common button {min-height:40px}
+#product-create-form .panel-drawer[open] > label {margin-top:12px}
+@media (max-width:740px) {
+  .product-workbench .catalog-common {grid-template-columns:1fr}
+}
+#product-create-form .product-side-column {margin-top:0}
+
+.product-pending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  padding: .75rem 1rem;
+  background: #fff7e5;
+  color: #71420b;
+  border-radius: .75rem;
+  font-size: .875rem;
+}
+.product-pending button {
+  color: inherit;
+  background: white;
+  border: 1px solid #dfbd86;
+  border-radius: .5rem;
+  padding: .4rem .7rem;
+  cursor: pointer;
+}
+.product-workbench form[inert] { opacity: .65; }
+
+.product-workbench .product-pricing-editor { display:grid; gap:12px; min-width:0; grid-template-columns:minmax(0,1fr); }
+.product-pricing-editor .pricing-modes,.product-pricing-editor .quick-actions { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.product-pricing-editor .pricing-modes button { flex:1 1 auto; padding:8px 12px; min-height:40px; border:1px solid #d5dedc; border-radius:9px; color:#334b48; background:white; }
+.product-pricing-editor .pricing-modes button[aria-pressed=true] { background:#135c53; border-color:#135c53; color:white; }
+.product-pricing-editor .pricing-modes button:disabled { opacity:.55; cursor:not-allowed; }
+.product-pricing-editor p[role=status] { margin:0; font-size:13px; color:#77450b; }
+.product-pricing-editor .pricing-table[hidden] { display:none; }
+.product-pricing-editor .product-quick-stock { container-type:inline-size; }
+.product-pricing-editor .product-quick-stock form { grid-template-columns:minmax(0,1fr); }
+.product-pricing-editor .product-quick-stock strong { grid-column:1/-1; overflow-wrap:anywhere; }
+.product-pricing-editor .quick-actions { grid-column:1/-1; }
+@container (min-width: 430px) {
+  .product-pricing-editor .product-quick-stock form { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; }
+}
+.product-pricing-editor .quick-actions button { min-height:42px; padding:8px 14px; border-radius:8px; border:1px solid #c2d5d2; }
+.product-pricing-editor .quick-actions button[type=submit] { background:#135c53; border-color:#135c53; color:#fff; }
+.product-pricing-editor .quick-actions button:disabled { background:#e9efee; color:#48615d; border-color:#e0e9e7; cursor:not-allowed; }
+.product-pricing-editor .product-quick-stock input[type=number] { min-height:48px; }
+
+#product-create-form .product-options > fieldset {
+  min-inline-size:0; margin:0; padding:0; border:0; box-shadow:none;
+}
+#product-create-form .product-options > fieldset[hidden] {display:none}
+.product-workbench .catalog-common label {min-width:0}
+.product-workbench .catalog-common input {width:100%; min-width:0}
+
+.product-workbench .reference-field {display:grid;min-width:0;gap:4px}
+.product-workbench .reference-field select {max-width:100%}
+.product-workbench .reference-open {justify-self:start;color:#135c53;font-size:13px;font-weight:600;min-height:38px;text-decoration:underline;text-underline-offset:4px}
+.reference-dialog {
+  width:min(440px,calc(100vw - 28px));max-height:90dvh;overflow:auto;
+  margin:auto;border:0;border-radius:16px;background:white;color:#1f3130;
+  padding:20px;box-shadow:0 12px 60px #102e3033;font:inherit;font-size:14px;
+}
+.reference-dialog::backdrop {background:#0b242669}
+.reference-dialog h2 {font-size:17px;font-weight:700;margin:0 0 16px}
+.reference-dialog fieldset,.reference-dialog label {display:grid;gap:8px;min-width:0;border:0;padding:0;margin:0}
+.reference-dialog fieldset {gap:14px;grid-template-columns:minmax(0,1fr)}
+.reference-dialog :is(input,select,button) {font:inherit;border:1px solid #cddbd9;border-radius:8px;padding:8px 10px;min-height:42px}
+.reference-dialog :is(input,select) {width:100%;min-width:0;background:white}
+.reference-dialog :is(button,summary) {cursor:pointer}
+.reference-dialog details label {margin-top:8px}
+.reference-dialog small {font-size:13px;line-height:1.9;color:#506965}
+.reference-dialog .reference-results {display:grid;gap:4px;max-height:170px;overflow:auto}
+.reference-dialog .reference-results button {text-align:start;overflow-wrap:anywhere;border:0;background:#f1f7f6}
+.reference-dialog footer {display:flex;flex-wrap:wrap;gap:8px}
+.reference-dialog button[type=submit] {background:#135c53;color:white}
+.reference-dialog button:disabled {opacity:.55;cursor:default}
+.reference-dialog [role=alert] {color:#932f2d}

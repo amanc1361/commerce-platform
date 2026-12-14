@@ -6,6 +6,7 @@
   "exports": {
     "./server": "./server.ts",
     "./render": "./render.tsx",
+    "./editable": "./editable.tsx",
     "./preview": "./preview.tsx",
     "./client": "./client.ts",
     "./browser": "./browser.ts",

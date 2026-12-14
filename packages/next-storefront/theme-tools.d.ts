@@ -6,3 +6,5 @@ export function checkProject(root:string):{manifest:ThemeManifest;pages?:Partial
 export function definitions(manifest:ThemeManifest):Map<string,ThemeManifest['sections'][number]>;
 export function validateManifest(manifest:unknown):ThemeManifest;
 export function validateDocument(document:unknown,kind:string,manifest:ThemeManifest):Document;
+
+export function bindingOptions(kind:string,type:string):Array<{key:string;label:string}>;

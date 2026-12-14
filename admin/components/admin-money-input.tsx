@@ -1,48 +1,39 @@
 "use client";
 
-import { useId, useState } from "react";
-import { toLatinDigits } from "@/lib/format";
+import {useState} from "react";
+import {displayToman,editToman,parseToman} from "@/lib/catalog-money";
 
-const moneyFormatter = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
-
-function normalizeMoney(value: string) {
-  return toLatinDigits(value).replace(/[^0-9]/g, "").replace(/^0+(?=\d)/, "");
-}
-
-export function AdminMoneyInput({
-  name,
-  defaultValue,
-  required = false,
-  placeholder = "۰",
-  onValueChange,
-}: {
-  name: string;
-  defaultValue?: number | null;
-  required?: boolean;
-  placeholder?: string;
-  onValueChange?: (value: string) => void;
-}) {
-  const id = useId();
-  const [raw, setRaw] = useState(defaultValue == null ? "" : String(defaultValue));
-  const amount = raw ? Number(raw) : 0;
-
+// Fields display tomans. FormData and change callbacks always carry integer rials.
+export function AdminMoneyInput({name,label,defaultValue,required=false,placeholder="۰",onValueChange,min=0,max=Number.MAX_SAFE_INTEGER}:{
+  name:string;label:string;defaultValue?:number|null;required?:boolean;placeholder?:string;
+  onValueChange?:(value:string)=>void;min?:number;max?:number;
+}){
+  const [text,setText]=useState(defaultValue==null?"":displayToman(defaultValue));
+  const rial=parseToman(text);
+  function errorFor(raw:string,amount:number|null){
+    if(!raw)return "";
+    if(amount===null)return "مبلغ را به تومان با حداکثر یک رقم اعشار وارد کنید.";
+    if(amount<min)return "مبلغ باید بیشتر از صفر باشد.";
+    if(amount>max)return "حداکثر مبلغ "+displayToman(max)+" تومان است.";
+    return "";
+  }
+  const error=errorFor(text,rial);
   return <div className="admin-money-input">
-    <input type="hidden" name={name} value={raw}/>
-    <div className="admin-money-control" data-filled={Boolean(raw)}>
-      <input
-        id={id}
-        type="text"
-        inputMode="numeric"
-        autoComplete="off"
-        dir="ltr"
-        value={raw ? moneyFormatter.format(amount) : ""}
-        placeholder={placeholder}
-        aria-label="مبلغ به ریال"
-        aria-required={required}
-        onChange={event => { const value = normalizeMoney(event.target.value); setRaw(value); onValueChange?.(value); }}
-      />
-      <span>ریال</span>
+    <input type="hidden" name={name} value={error?"":rial??""}/>
+    <div className="admin-money-control" data-filled={!!text}>
+      <input aria-label={label+" به تومان"} inputMode="decimal" autoComplete="off" dir="ltr"
+        required={required} value={text} placeholder={placeholder} aria-invalid={!!error}
+        onBlur={()=>{if(!error&&rial!==null)setText(displayToman(rial))}}
+        onChange={event=>{
+          const raw=editToman(text,event.target.value,event.nativeEvent as InputEvent);
+          const amount=parseToman(raw);
+          const invalid=errorFor(raw,amount);
+          event.target.setCustomValidity(invalid);
+          setText(raw);
+          onValueChange?.(invalid||amount===null?"":String(amount));
+        }}/>
+      <span>تومان</span>
     </div>
-    <small>{raw ? `معادل ${moneyFormatter.format(Math.floor(amount / 10))} تومان` : required ? "وارد کردن مبلغ الزامی است" : "اختیاری"}</small>
+    {error?<small role="alert">{error}</small>:rial!==null?<small>معادل {rial.toLocaleString("fa-IR")} ریال</small>:null}
   </div>;
 }

@@ -453,7 +453,7 @@ func (s *Service) Inventory(ctx context.Context, filter InventoryFilter) (Page[I
 	} else if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM inventory i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id `+where, strings.TrimSpace(filter.Query), filter.LowStock, filter.OutOfStock).Scan(&page.Total); err != nil {
 		return page, err
 	}
-	rows, err := s.DB.Query(ctx, `SELECT v.id::text,p.id::text,p.name,v.title,v.sku,v.tracking_mode,v.sale_step_grams IS NOT NULL,i.on_hand,i.reserved,i.on_hand-i.reserved,i.updated_at FROM inventory i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id `+where+` ORDER BY (i.on_hand-i.reserved),p.name,v.sku LIMIT $4 OFFSET $5`, strings.TrimSpace(filter.Query), filter.LowStock, filter.OutOfStock, filter.Limit, filter.Offset)
+	rows, err := s.DB.Query(ctx, `SELECT v.id::text,p.id::text,p.name,v.title,v.sku,v.tracking_mode,v.sale_step_grams IS NOT NULL,i.on_hand,i.reserved,i.on_hand-i.reserved,i.updated_at FROM inventory i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id `+where+` ORDER BY (v.sku=$1) DESC,(i.on_hand-i.reserved),p.name,v.sku LIMIT $4 OFFSET $5`, strings.TrimSpace(filter.Query), filter.LowStock, filter.OutOfStock, filter.Limit, filter.Offset)
 	if err != nil {
 		return page, err
 	}
@@ -469,6 +469,10 @@ func (s *Service) Inventory(ctx context.Context, filter InventoryFilter) (Page[I
 }
 
 func (s *Service) AdjustInventory(ctx context.Context, variantID string, delta int, reason string) (InventoryItem, error) {
+	return s.AdjustInventoryChecked(ctx, variantID, delta, reason, nil)
+}
+
+func (s *Service) AdjustInventoryChecked(ctx context.Context, variantID string, delta int, reason string, previous *int) (InventoryItem, error) {
 	var out InventoryItem
 	if delta == 0 || strings.TrimSpace(reason) == "" {
 		return out, ErrConflict
@@ -481,6 +485,11 @@ func (s *Service) AdjustInventory(ctx context.Context, variantID string, delta i
 	if err := changehistory.SetActor(ctx, tx); err != nil {
 		return InventoryItem{}, err
 	}
+	if err = stocktrace.RequireManualStock(ctx, tx, variantID); errors.Is(err, pgx.ErrNoRows) {
+		return out, ErrNotFound
+	} else if err != nil {
+		return out, err
+	}
 	var current, reserved int
 	if err = tx.QueryRow(ctx, `SELECT on_hand,reserved FROM inventory WHERE variant_id=$1 FOR UPDATE`, variantID).Scan(&current, &reserved); errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrNotFound
@@ -488,8 +497,11 @@ func (s *Service) AdjustInventory(ctx context.Context, variantID string, delta i
 	if err != nil {
 		return out, err
 	}
+	if previous != nil && *previous != current {
+		return out, stocktrace.ErrStockChanged
+	}
 	next := current + delta
-	if next < reserved || next < 0 {
+	if next < reserved || next < 0 || next > 2147483647 {
 		return out, ErrConflict
 	}
 	if _, err = tx.Exec(ctx, `UPDATE inventory SET on_hand=$2,updated_at=now() WHERE variant_id=$1`, variantID, next); err != nil {

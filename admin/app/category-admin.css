@@ -2,3 +2,13 @@
 @media(max-width:1000px){.category-manager{grid-template-columns:260px minmax(0,1fr)}.category-editor-body{grid-template-columns:1fr}.category-editor-image{min-height:260px}.category-create-panel{grid-template-columns:1fr 1fr}}
 @media(max-width:700px){.admin-categories>header{align-items:flex-start;flex-direction:column}.category-manager{display:block}.category-manager>aside{border-inline-end:0;border-bottom:1px solid var(--theme-border)}.category-list{display:flex;max-height:none;overflow:auto}.category-list>button{flex:0 0 210px}.category-manager>main{padding:.8rem}.category-editor>header{align-items:flex-start;flex-direction:column}.category-delete{width:100%;justify-content:center}.category-editor-fields>div,.category-create-panel{grid-template-columns:1fr}.category-create-panel>div{grid-column:1}.category-editor-image{min-height:300px}}
 .category-editor-image>span{padding:2rem;text-align:center}.category-editor-image>span small{max-width:250px;color:var(--palette-olive-earth);font-size:.62rem;line-height:1.8}.category-image-remove{position:absolute;z-index:2;inset-block-start:10px;inset-inline-start:10px;display:grid;width:34px;height:34px;place-items:center;border:1px solid rgb(from var(--palette-olive-medium) r g b / 0.18);border-radius:10px;background:rgb(from var(--palette-cream-light) r g b / 0.92);color:var(--palette-olive-earth);box-shadow:0 5px 14px rgb(from var(--palette-brown-dark) r g b / 0.1);cursor:pointer}.category-image-remove:hover{background:var(--palette-cream-light)}.category-image-remove svg{width:15px}
+
+.admin-shell .category-fields {display:grid;gap:12px;margin-top:18px;min-width:0}
+.admin-shell .category-fields fieldset {display:grid;gap:10px;padding:12px;min-width:0;border:1px solid var(--workspace-line);border-radius:10px}
+.admin-shell .category-fields label {display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:14px}
+.admin-shell .category-fields input[type=checkbox] {width:18px;height:18px;min-height:0;accent-color:#12695f}
+.admin-shell .category-field-row {display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.admin-shell .category-fields summary {padding-block:10px;cursor:pointer}
+.admin-shell .category-fields select,.admin-shell .category-fields button {min-height:42px;border:1px solid var(--workspace-line);border-radius:8px;padding:6px 14px}
+.admin-shell .category-fields button {background:#12695f;color:white;justify-self:start}
+.admin-shell .category-fields small {color:var(--workspace-muted)}

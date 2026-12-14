@@ -14,7 +14,18 @@ const builtins={
  features:{fields:{title:'text'},blocks:true},
  faq:{fields:{title:'text'},blocks:true},
 };
-const bindings=new Set(['store.name','store.seo_description','product.name','product.description','product.shortDescription','product.brand','product.image','category.name','category.description']);
+const sources=[
+ ['store.name','نام فروشگاه'],['store.seo_description','توضیح سئوی فروشگاه'],['store.logo_url','نشان فروشگاه','image'],
+ ['product.name','نام محصول'],['product.priceToman','قیمت محصول به تومان'],['product.image','تصویر اصلی محصول','image'],
+ ['product.brand','برند محصول'],['product.shortDescription','معرفی کوتاه محصول'],['product.description','توضیحات محصول'],
+ ['category.name','نام دسته‌بندی'],['category.description','توضیحات دسته‌بندی'],
+];
+export function bindingOptions(kind,type){
+ if(!kinds.includes(kind)||!['text','textarea','image'].includes(type))return [];
+ return sources.filter(([key,,format='text'])=>
+   (key.startsWith('store.')||key.startsWith(kind+'.'))&&format===(type==='image'?'image':'text')
+ ).map(([key,label])=>({key,label}));
+}
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const length=v=>typeof v==='string'?[...v].length:Infinity;
 function requireValue(ok,message){if(!ok)throw Error(message)}
@@ -59,7 +70,7 @@ export function validateDocument(d,kind,m){
    requireValue(f&&length(v)<=12000,`Invalid setting ${s.id}.${key}`);
    if(v.includes('{{')){
     const b=v.slice(2,-2);
-    requireValue(v==='{{'+b+'}}'&&bindings.has(b)&&(!b.startsWith('product.')||kind==='product')&&(!b.startsWith('category.')||kind==='category')&&!['url','number'].includes(f.type),`Invalid data binding ${s.id}.${key}`);
+    requireValue(v==='{{'+b+'}}'&&bindingOptions(kind,f.type).some(option=>option.key===b),`Invalid data binding ${s.id}.${key}`);
    }else if(['image','url'].includes(f.type))requireValue(safeURL(v),`Invalid URL ${s.id}.${key}`);
    if(f.type==='select')requireValue(v===''||f.options.includes(v),`Invalid choice ${s.id}.${key}`);
    if(f.type==='checkbox')requireValue(['','true','false'].includes(v),`Invalid checkbox ${s.id}.${key}`);

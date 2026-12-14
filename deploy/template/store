@@ -56,7 +56,10 @@ check(){
   fi
   # A new store has draft-only home/product templates until the owner publishes.
   for url in "$shop/shop" "$shop/api/v1/store-profile" "$admin/admin-login" "$admin/api/v1/store-profile"; do
-    curl --location --max-redirs 4 --fail --silent --show-error --output /dev/null --connect-timeout 5 --max-time 12 --retry 5 --retry-all-errors "$url" || return 1
+    if ! curl --location --max-redirs 4 --fail --silent --show-error --output /dev/null --connect-timeout 5 --max-time 12 --retry 5 --retry-all-errors "$url"; then
+      printf 'Verification failed for URL: %s\n' "$url" >&2
+      return 1
+    fi
   done
 }
 backup(){

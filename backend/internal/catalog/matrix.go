@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"commerce-platform/backend/internal/changehistory"
+	"commerce-platform/backend/internal/stocktrace"
 )
 
 type MatrixRow struct {
@@ -78,6 +79,9 @@ func (s *AdminService) SaveMatrix(ctx context.Context, product string, rows []Ma
 			}
 		}
 		if row.Stock != row.PreviousStock {
+			if err := stocktrace.RequireManualStock(ctx, tx, row.ID); err != nil {
+				return fmt.Errorf("%w (%s)", err, sku)
+			}
 			tag, e := tx.Exec(ctx, `UPDATE inventory SET on_hand=$2,updated_at=now() WHERE variant_id=$1 AND on_hand=$3 AND reserved<=$2`, row.ID, row.Stock, row.PreviousStock)
 			if e != nil {
 				return e

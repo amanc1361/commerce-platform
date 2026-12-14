@@ -1,0 +1,12 @@
+.cover {
+  background: #e4f2ee url("/assets/commerce-mark.svg") left 12% center / 96px no-repeat;
+  padding: 64px 8%;
+}
+.headline { color: #15574e; }
+@media (max-width: 640px) {
+  .cover {
+    background-image: url("/assets/commerce-mark.svg");
+    background-size: 48px;
+    padding: 36px 6%;
+  }
+}

@@ -95,3 +95,19 @@ test('page delivery includes named pages and validates migration destinations',(
  assert.throws(()=>buildPageDefinitions(manifest,{home:document()},{},{home:{field_map:[{from_section:'copy',from_field:'title',to_section:'missing',to_field:'title'}]}}),/mapping/);
  assert.throws(()=>buildPageDefinitions(manifest,{home:document()},{},{home:{kind:'category'}}),/Only/);
 });
+
+test('dynamic choices match the target page and field',()=>{
+ const d=document();
+ const settings={title:'{{product.priceToman}}',image:'{{product.image}}',text:'{{store.name}}'};
+ d.sections=[{id:'buy',type:'product-main',settings:{}},{id:'hero',type:'hero',settings}];
+ assert.doesNotThrow(()=>validateDocument(d,'product',manifest));
+ for(const [key,value] of [['image','product.priceToman'],['title','product.image'],['title','category.name'],['href','store.name']]){
+  const other=structuredClone(d);
+  other.sections[1].settings[key]='{{'+value+'}}';
+  assert.throws(()=>validateDocument(other,'product',manifest),/binding/);
+ }
+ d.sections.shift();
+ assert.throws(()=>validateDocument(d,'home',manifest),/binding/);
+ Object.assign(settings,{image:'{{store.logo_url}}',title:'{{category.description}}'});
+ assert.doesNotThrow(()=>validateDocument(d,'category',manifest));
+});

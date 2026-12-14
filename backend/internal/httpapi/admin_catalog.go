@@ -1,15 +1,16 @@
 package httpapi
 
 import (
+	"commerce-platform/backend/internal/domain"
 	"encoding/json"
 	"errors"
-	"commerce-platform/backend/internal/domain"
 	"net/http"
 	"strings"
 	"unicode/utf8"
 
 	"commerce-platform/backend/internal/catalog"
 	"commerce-platform/backend/internal/changehistory"
+	"commerce-platform/backend/internal/stocktrace"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 )
@@ -125,6 +126,10 @@ func (s *Server) adminUpdateProductDetails(w http.ResponseWriter, r *http.Reques
 		PrimaryCategoryID: body.PrimaryCategoryID, ShortDescription: strings.TrimSpace(body.ShortDescription),
 		Description: strings.TrimSpace(body.Description), State: body.State, CategoryIDs: body.CategoryIDs,
 	})
+	if errors.Is(err, catalog.ErrMissingFeatures) {
+		problem(w, 422, "missing_features", err.Error())
+		return
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, http.StatusNotFound, "not_found", "محصول پیدا نشد.")
 		return
@@ -159,6 +164,8 @@ func (s *Server) adminUpdateProductSEO(w http.ResponseWriter, r *http.Request) {
 }
 
 type adminVariantBody struct {
+	PreviousStock *int     `json:"previous_stock"`
+	KeepStock     bool     `json:"keep_stock"`
 	SKU           string   `json:"sku"`
 	Title         string   `json:"title"`
 	Barcode       string   `json:"barcode"`
@@ -181,7 +188,7 @@ func (b *adminVariantBody) valid() bool {
 }
 
 func (b adminVariantBody) input() catalog.VariantInput {
-	return catalog.VariantInput{SKU: b.SKU, Title: b.Title, Barcode: b.Barcode, IsActive: b.IsActive, WeightGrams: b.WeightGrams, PriceRial: b.PriceRial, CompareAtRial: b.CompareAtRial, OnHand: b.OnHand, OptionIDs: b.OptionIDs}
+	return catalog.VariantInput{SKU: b.SKU, Title: b.Title, Barcode: b.Barcode, IsActive: b.IsActive, WeightGrams: b.WeightGrams, PriceRial: b.PriceRial, CompareAtRial: b.CompareAtRial, OnHand: b.OnHand, KeepStock: b.KeepStock, PreviousStock: b.PreviousStock, OptionIDs: b.OptionIDs}
 }
 
 func (s *Server) adminCreateVariant(w http.ResponseWriter, r *http.Request) {
@@ -242,7 +249,7 @@ func (s *Server) adminVariantMatrix(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.catalogAdmin.SaveMatrix(r.Context(), chi.URLParam(r, "id"), body.Rows); err != nil {
 		message := "ذخیره انجام نشد. یکتایی SKU، ترکیب گزینه‌ها و قیمت مقایسه‌ای را بررسی کنید."
-		if errors.Is(err, catalog.ErrMatrixConflict) {
+		if errors.Is(err, catalog.ErrMatrixConflict) || errors.Is(err, stocktrace.ErrManagedStock) {
 			message = err.Error()
 		}
 		problem(w, 409, "matrix_conflict", message)
@@ -261,6 +268,14 @@ func (s *Server) adminUpdateVariant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.catalogAdmin.UpdateVariant(r.Context(), chi.URLParam(r, "id"), body.input())
+	if errors.Is(err, stocktrace.ErrStockChanged) {
+		problem(w, 409, "stock_changed", err.Error())
+		return
+	}
+	if errors.Is(err, stocktrace.ErrManagedStock) {
+		problem(w, 409, "managed_stock", err.Error())
+		return
+	}
 	if errors.Is(err, catalog.ErrInventoryBelowReserved) {
 		problem(w, http.StatusUnprocessableEntity, "inventory_below_reserved", "موجودی نمی‌تواند از تعداد رزروشده کمتر باشد.")
 		return
@@ -278,8 +293,9 @@ func (s *Server) adminUpdateVariant(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminQuickUpdateVariant(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		PriceRial *int64 `json:"price_rial"`
-		OnHand    *int   `json:"on_hand"`
+		PriceRial     *int64 `json:"price_rial"`
+		OnHand        *int   `json:"on_hand"`
+		PreviousStock *int   `json:"previous_stock"`
 	}
 	if decodeJSON(w, r, &body) != nil {
 		return
@@ -288,7 +304,15 @@ func (s *Server) adminQuickUpdateVariant(w http.ResponseWriter, r *http.Request)
 		problem(w, http.StatusUnprocessableEntity, "invalid_variant", "قیمت یا موجودی معتبر نیست.")
 		return
 	}
-	err := s.catalogAdmin.QuickUpdateVariant(r.Context(), chi.URLParam(r, "id"), body.PriceRial, body.OnHand)
+	err := s.catalogAdmin.QuickUpdateVariantChecked(r.Context(), chi.URLParam(r, "id"), body.PriceRial, body.OnHand, body.PreviousStock)
+	if errors.Is(err, stocktrace.ErrStockChanged) {
+		problem(w, 409, "stock_changed", err.Error())
+		return
+	}
+	if errors.Is(err, stocktrace.ErrManagedStock) {
+		problem(w, 409, "managed_stock", err.Error())
+		return
+	}
 	if errors.Is(err, catalog.ErrInventoryBelowReserved) {
 		problem(w, http.StatusUnprocessableEntity, "inventory_below_reserved", "موجودی نمی‌تواند از تعداد رزروشده کمتر باشد.")
 		return
@@ -385,6 +409,10 @@ func (s *Server) adminSetProductAttributes(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err := s.catalogAdmin.SetProductAttributes(r.Context(), chi.URLParam(r, "id"), body.Attributes); err != nil {
+		if errors.Is(err, catalog.ErrMissingFeatures) {
+			problem(w, 422, "missing_features", err.Error())
+			return
+		}
 		problem(w, http.StatusUnprocessableEntity, "invalid_attributes", "مقادیر ویژگی‌های محصول معتبر نیستند.")
 		return
 	}

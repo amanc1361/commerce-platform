@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "features": {
+    "showcase": false,
+    "rows": false,
+    "gallery": false,
+    "menu": true,
+    "announcement": true
+  }
+}

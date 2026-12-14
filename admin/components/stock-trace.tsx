@@ -1,15 +1,29 @@
 "use client";
 
 import {useEffect,useRef,useState,type FormEvent} from "react";
+import {parseCatalogNumber} from "@/lib/catalog-money";
 import {api} from "@/lib/api";
 import type {StockTraceLine,StockSelection} from "@/lib/types";
 
 type StockCodes={mode:string;rows:{code:string;expires:string|null;free:number}[]};
 const errorMessage=(err:unknown)=>err instanceof Error?err.message:"دریافت اطلاعات انجام نشد.";
 
-export function StockReceipts({id,canWrite,refresh}:{id:string;canWrite:boolean;refresh:()=>void}){
+export function StockReceipts({id,canWrite,refresh,onHand,reserved,tracking}:{id:string;onHand:number;reserved:number;tracking:string;canWrite:boolean;refresh:()=>void}){
  const [data,setData]=useState<StockCodes>();
- const [mode,setMode]=useState("serial");
+ const [mode,setMode]=useState(tracking==="lot"?"lot":"serial");
+ const [raw,setRaw]=useState("");
+ const [count,setCount]=useState("");
+ const existing=data?.mode==="none"&&onHand>0;
+ const codes=raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ const quantity=mode==="serial"?codes.length:existing?onHand:parseCatalogNumber(count);
+ const reason=data?.mode==="none"&&reserved>0?"تا تعیین تکلیف رزروهای فعلی نمی‌توانید رهگیری را فعال کنید."
+   :codes.length>1000?"هر رسید حداکثر ۱۰۰۰ شناسه می‌پذیرد."
+   :codes.some(code=>Array.from(code).length>160)?"هر شناسه حداکثر ۱۶۰ نویسه است."
+   :new Set(codes).size!==codes.length?"شناسهٔ تکراری را حذف کنید."
+   :mode==="lot"&&codes.length>1?"برای هر سری ساخت یک رسید جداگانه ثبت کنید."
+   :existing&&mode==="serial"&&codes.length>0&&codes.length!==onHand?"برای فعال‌سازی باید به تعداد موجودی فعلی سریال وارد کنید."
+   :mode==="lot"&&!existing&&count&&!quantity?"تعداد دریافتی باید یک عدد صحیح مثبت باشد.":"";
+
  const [query,setQuery]=useState("");
  const [page,setPage]=useState(0);
  const [message,setMessage]=useState("");
@@ -27,25 +41,37 @@ export function StockReceipts({id,canWrite,refresh}:{id:string;canWrite:boolean;
   event.preventDefault();
   const form=event.currentTarget;
   const input=new FormData(form);
-  const codes=String(input.get("codes")).trim().split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
-  const body=JSON.stringify({mode,codes,quantity:mode==="serial"?codes.length:Number(input.get("quantity")),expires:String(input.get("expires")||""),existing:input.has("existing")});
+  if(busy||!canWrite||!data||reason||!codes.length||!quantity)return;
+  const body=JSON.stringify({mode,codes,quantity,expires:String(input.get("expires")||""),existing});
   if(attempt.current.body!==body)attempt.current={body,key:crypto.randomUUID()};
   setBusy(true);
   try{
    await api(`/admin/inventory/${id}/receipts`,{method:"POST",headers:{"Idempotency-Key":attempt.current.key},body});
-   attempt.current={body:"",key:""};form.reset();reload(n=>n+1);refresh();setMessage("رسید انبار ثبت شد.");
+   attempt.current={body:"",key:""};form.reset();setRaw("");setCount("");reload(n=>n+1);refresh();setMessage("رسید انبار ثبت شد.");
   }catch(e){setMessage(errorMessage(e))}finally{setBusy(false)}
  }
- return <details className="inventory-history"><summary>سریال و سری ساخت</summary>
+ return <details className="inventory-history" open={tracking!=="none"||undefined}>
+ <summary>{tracking==="none"?"فعال‌سازی رهگیری کالا":tracking==="serial"?"سریال دستگاه‌ها":"سری ساخت و انقضا"}</summary>
  {canWrite&&data&&<form className="inventory-adjust" onSubmit={submit}>
- <label>روش رهگیری<select disabled={data.mode!=="none"} value={mode} onChange={e=>setMode(e.target.value)}><option value="serial">سریال هر دستگاه</option><option value="lot">سری ساخت و انقضا</option></select></label>
- <label>{mode==="serial"?"شماره سریال‌ها، هر دستگاه در یک سطر":"کد سری ساخت"}<textarea key={mode} name="codes" required dir="ltr"/></label>
- {mode==="lot"&&<><label>تاریخ انقضا (میلادی)<input type="date" name="expires" required/></label><label>تعداد دریافتی<input type="number" min="1" step="1" name="quantity" required/></label></>}
- {data.mode==="none"&&<label><input type="checkbox" name="existing"/> این رسید تمام موجودی فعلی را شناسایی می‌کند</label>}
- <button disabled={busy}>ثبت رسید</button></form>}
+ {data.mode==="none"&&<>
+   <p>پس از فعال‌سازی، روش رهگیری این مدل ثابت می‌ماند و افزایش موجودی با ثبت رسید انجام می‌شود.</p>
+   <label>روش رهگیری<select disabled={busy} value={mode} onChange={e=>setMode(e.target.value)}>
+     <option value="serial">سریال هر دستگاه</option><option value="lot">سری ساخت و انقضا</option>
+   </select></label>
+   {existing&&<small>برای {onHand.toLocaleString("fa-IR")} عدد موجود شناسه ثبت می‌کنید. تعداد انبار تغییر نمی‌کند.</small>}
+ </>}
+ <label>{mode==="serial"?"شماره سریال‌ها، هر دستگاه در یک سطر":"کد سری ساخت"}
+   <textarea name="codes" required dir="ltr" disabled={busy} value={raw} onChange={e=>setRaw(e.target.value)}/>
+ </label>
+ {mode==="serial"?<small>{codes.length.toLocaleString("fa-IR")} سریال وارد شده</small>:<>
+   <label>تاریخ انقضا (میلادی)<input type="date" name="expires" disabled={busy} required/></label>
+   {!existing&&<label>تعداد دریافتی<input inputMode="numeric" name="quantity" disabled={busy} value={count} onChange={e=>setCount(e.target.value)} required/></label>}
+ </>}
+ {reason&&<small role="alert">{reason}</small>}
+ <button className="inventory-primary" disabled={busy||!!reason||!codes.length||!quantity}>{busy?"در حال ثبت…":existing?"ثبت شناسه‌های موجودی فعلی":"ثبت رسید"}</button></form>}
  {data&&data.mode!=="none"&&<><label>جست‌وجوی شناسه<input value={query} onChange={e=>{setQuery(e.target.value);setPage(0)}}/></label>
- {data.rows.slice(0,50).map(row=><p key={row.code}><bdi>{row.code}</bdi> · آزاد {row.free.toLocaleString("fa-IR")}{row.expires&&` · انقضا ${row.expires}`}</p>)}
- <button disabled={!page} onClick={()=>setPage(page-1)}>قبلی</button><button disabled={data.rows.length<=50} onClick={()=>setPage(page+1)}>بعدی</button></>}
+ {data.rows.slice(0,50).map(row=><p key={row.code}><bdi>{row.code}</bdi> · آزاد {row.free.toLocaleString("fa-IR")}{row.expires&&` · انقضا ${new Date(row.expires+"T12:00:00Z").toLocaleDateString("fa-IR",{timeZone:"Asia/Tehran"})}`}</p>)}
+ {(page>0||data.rows.length>50)&&<><button disabled={!page} onClick={()=>setPage(page-1)}>قبلی</button><button disabled={data.rows.length<=50} onClick={()=>setPage(page+1)}>بعدی</button></>}</>}
  <p role="status">{message}</p></details>
 }
 

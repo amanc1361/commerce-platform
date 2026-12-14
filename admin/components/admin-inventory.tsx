@@ -5,6 +5,7 @@ import { AdminSavedViews, useAdminListUrl, type AdminFilters } from "./admin-sav
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUpLeft, Boxes, ChevronLeft, ChevronRight, Package, Search, X } from "lucide-react";
 import { useAdminPermissions } from "./admin-shell";
+import {parseCatalogNumber} from "@/lib/catalog-money";
 import { api } from "@/lib/api";
 
 import {StockReceipts} from "./stock-trace";
@@ -49,6 +50,7 @@ export function AdminInventory() {
     const parsed=Number(values.page);
     setOffset(Number.isInteger(parsed) && parsed>0 && parsed<=4001 ? (parsed-1)*pageSize : 0);
   });
+  const openedVariant=useRef("");
   const selectedId = selected?.variant_id;
   const detailRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -65,7 +67,17 @@ export function AdminInventory() {
     setLoading(true);
     setMessage("");
     api<Page>(`/admin/inventory?${params}`, { signal: controller.signal })
-      .then(result => { if (!controller.signal.aborted) setPage(result); })
+      .then(result => {
+        if(controller.signal.aborted)return;
+        setPage(result);
+        const target=new URLSearchParams(location.search).get("variant");
+        if(!target||target===openedVariant.current)return;
+        const match=result.items.find(item=>item.variant_id===target);
+        if(match){
+          openedVariant.current=target;
+          setSelected(match);
+        }
+      })
       .catch(error => { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "دریافت موجودی انجام نشد."); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -86,17 +98,8 @@ export function AdminInventory() {
     return () => controller.abort();
   }, [selectedId, version]);
 
-  async function adjust(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!canAdjust || !selectedId || busy) return;
-    const form = event.currentTarget;
-    const values = new FormData(form);
-    const delta = Number(values.get("delta"));
-    const reason = String(values.get("reason") ?? "").trim();
-    if (!Number.isInteger(delta) || delta === 0 || !reason) {
-      setDetailMessage("تعداد تغییر و دلیل اصلاح موجودی را وارد کنید.");
-      return;
-    }
+  async function adjust(delta:number,reason:string) {
+    if (!canAdjust || !selectedId || busy) return false;
     setBusy(true);
     setDetailMessage("");
     try {
@@ -105,10 +108,11 @@ export function AdminInventory() {
       });
       setSelected(updated);
       setDetailMessage("اصلاح موجودی ثبت شد.");
-      form.reset();
       setVersion(current => current + 1);
+      return true;
     } catch (error) {
       setDetailMessage(error instanceof Error ? error.message : "اصلاح موجودی انجام نشد.");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -116,13 +120,17 @@ export function AdminInventory() {
 
   const items = page?.items ?? [];
   const total = page?.total ?? 0;
+  // Different package sizes can draw from the same bin.
+  const counted=items.filter(item=>!item.weighted);
+  const hasWeighted=counted.length!==items.length;
 
   return <section className="inventory-workspace" aria-label="مدیریت موجودی">
     <div className="inventory-summary">
       <div><Boxes aria-hidden="true"/><span>تنوع‌های یافت‌شده</span><strong>{page ? number.format(total) : "—"}</strong></div>
-      <div><Package aria-hidden="true"/><span>قابل فروش در این صفحه</span><strong>{page ? number.format(items.reduce((sum, item) => sum + item.available, 0)) : "—"}</strong></div>
-      <div><Package aria-hidden="true"/><span>رزروشده در این صفحه</span><strong>{page ? number.format(items.reduce((sum, item) => sum + item.reserved, 0)) : "—"}</strong></div>
+      <div><Package aria-hidden="true"/><span>{hasWeighted?"قابل فروش غیر‌وزنی":"قابل فروش در این صفحه"}</span><strong>{page ? number.format(counted.reduce((sum, item) => sum + item.available, 0)) : "—"}</strong></div>
+      <div><Package aria-hidden="true"/><span>{hasWeighted?"رزرو غیر‌وزنی":"رزروشده در این صفحه"}</span><strong>{page ? number.format(counted.reduce((sum, item) => sum + item.reserved, 0)) : "—"}</strong></div>
     </div>
+    {hasWeighted&&<p>تعداد بسته‌های وزنی از موجودی مشترک محاسبه می‌شود. برای جلوگیری از شمارش تکراری، این بسته‌ها در جمع بالای صفحه نیامده‌اند.</p>}
     <div className="inventory-split" data-detail={Boolean(selected)}>
       <div className="inventory-register" aria-busy={loading}>
         <div className="inventory-register-head"><h2>فهرست موجودی</h2>{page && <span>{number.format(total)} تنوع</span>}</div>
@@ -141,7 +149,7 @@ export function AdminInventory() {
           items.length > 0 && <div className="inventory-table-scroll"><table>
             <thead><tr><th scope="col">کالا و تنوع</th><th scope="col">کل</th><th scope="col">رزرو</th><th scope="col">قابل فروش</th><th scope="col">عملیات</th></tr></thead>
             <tbody>{items.map(item => <tr key={item.variant_id} data-selected={selectedId === item.variant_id}>
-              <td><strong>{item.product_name}</strong><small>{item.variant_title} · <bdi dir="ltr">{item.sku}</bdi></small></td>
+              <td><strong>{item.product_name}</strong><small>{item.weighted&&"وزنی · "}{item.variant_title} · <bdi dir="ltr">{item.sku}</bdi></small></td>
               <td>{number.format(item.on_hand)}</td>
               <td>{number.format(item.reserved)}</td>
               <td><span className="inventory-availability" data-empty={item.available <= 0}>{number.format(item.available)}</span></td>
@@ -170,14 +178,10 @@ export function AdminInventory() {
           <span>رزرو<strong>{number.format(selected.reserved)}</strong></span>
           <span>قابل فروش<strong>{number.format(selected.available)}</strong></span>
         </div>
-        {!selected.weighted&&<StockReceipts key={"trace"+selected.variant_id} id={selected.variant_id} canWrite={canAdjust} refresh={()=>{setVersion(v=>v+1);setSelected(undefined)}}/>}
-        {canAdjust&&selected.tracking_mode==="none"&&<BulkStock key={selected.variant_id} id={selected.variant_id} changed={()=>{setVersion(v=>v+1);setSelected(undefined)}}/>}
-        {canAdjust && selected.tracking_mode==="none" && <form key={selectedId} className="inventory-adjust" onSubmit={adjust}>
-          <h3>اصلاح موجودی</h3>
-          <label>تغییر تعداد<input name="delta" type="number" step={1} placeholder="مثلاً ۵ یا ‎−۲" required disabled={busy}/></label>
-          <label>دلیل اصلاح<input name="reason" placeholder="مثلاً ورود کالا" required disabled={busy}/></label>
-          <button className="inventory-primary" disabled={busy}>{busy ? "در حال ثبت…" : "ثبت تغییر موجودی"}</button>
-        </form>}
+        {!selected.weighted&&(canAdjust||selected.tracking_mode!=="none")&&<StockReceipts onHand={selected.on_hand} reserved={selected.reserved} tracking={selected.tracking_mode} key={"trace"+selected.variant_id} id={selected.variant_id} canWrite={canAdjust} refresh={()=>{setVersion(v=>v+1);setSelected(undefined)}}/>}
+        {(selected.weighted||(canAdjust&&selected.on_hand===0))&&selected.tracking_mode==="none"&&<BulkStock canAdjust={canAdjust} key={selected.variant_id} id={selected.variant_id} changed={()=>{setVersion(v=>v+1);setSelected(undefined)}}/>}
+        {canAdjust&&!selected.weighted&&selected.tracking_mode==="none"&&
+          <QuantityAdjustment key={selectedId} item={selected} busy={busy} save={adjust}/>}
         {detailMessage && <p className="inventory-feedback" role="status">{detailMessage}</p>}
         <div className="inventory-history">
           <h3>آخرین گردش‌ها</h3>
@@ -189,4 +193,35 @@ export function AdminInventory() {
       </aside>}
     </div>
   </section>;
+}
+
+function QuantityAdjustment({item,busy,save}:{
+  item:Inventory;busy:boolean;save:(delta:number,reason:string)=>Promise<boolean>;
+}){
+  const [direction,setDirection]=useState("add");
+  const [raw,setRaw]=useState("");
+  const [reason,setReason]=useState("");
+  const count=parseCatalogNumber(raw);
+  const delta=(count??0)*(direction==="add"?1:-1);
+  const next=item.on_hand+delta;
+  const error=!count?"تعداد را به صورت عدد صحیح مثبت وارد کنید."
+    :next<item.reserved?"حداکثر "+number.format(item.available)+" عدد قابل کسر است. موجودی رزروشده را نمی‌توانید کم کنید."
+    :next>2147483647?"تعداد از ظرفیت انبار بیشتر است.":"";
+  async function submit(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(busy||error||!reason.trim())return;
+    if(await save(delta,reason.trim())){
+      setRaw("");setReason("");setDirection("add");
+    }
+  }
+  return <form className="inventory-adjust" onSubmit={submit}>
+    <h3>اصلاح موجودی</h3>
+    <label>نوع تغییر<select disabled={busy} value={direction} onChange={e=>setDirection(e.target.value)}>
+      <option value="add">افزایش موجودی</option><option value="remove">کاهش موجودی</option>
+    </select></label>
+    <label>تعداد تغییر<input inputMode="numeric" dir="ltr" value={raw} onChange={e=>setRaw(e.target.value)} required disabled={busy}/></label>
+    {raw&&(error?<small role="alert">{error}</small>:<p role="status">موجودی از {number.format(item.on_hand)} به {number.format(next)} عدد می‌رسد.</p>)}
+    <label>دلیل اصلاح<input value={reason} onChange={e=>setReason(e.target.value)} placeholder={direction==="add"?"مثلاً ورود کالا":"مثلاً خرابی کالا"} required disabled={busy}/></label>
+    <button className="inventory-primary" disabled={busy||!!error||!reason.trim()}>{busy?"در حال ثبت…":"ثبت تغییر موجودی"}</button>
+  </form>;
 }

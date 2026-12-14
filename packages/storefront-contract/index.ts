@@ -19,6 +19,11 @@ export type ThemeManifest={id:string;version:string;label:string;contract_versio
 export function value(raw:string|undefined,context:Context):string {
  if (!raw) return "";
  if (!raw.startsWith("{{") || !raw.endsWith("}}")) return raw;
+ if(raw==="{{product.priceToman}}"){
+  const price=context.product?.price;
+  if(!price||price.currency!=="IRR"||!Number.isSafeInteger(price.amount)||price.amount<=0)return "استعلام قیمت";
+  return (price.amount/10).toLocaleString("fa-IR",{maximumFractionDigits:1})+" تومان";
+ }
  const [resource,key]=raw.slice(2,-2).split(".");
  const object=resource==="store"?context.store:resource==="product"?context.product:resource==="category"?context.category:undefined;
  if (!object) return "";

@@ -12,3 +12,5 @@ Read START-HERE.fa.md before changing this project. Design lives in this reposit
 - The optional commerce:deliver -- --image registry.example.com/org/shop:VERSION builds and pushes an image. Publishing and production activation require explicit user authorization.
 - Source ZIP is not an installable theme package. Deployment uses the managed importer and worker >=0.3.0.
 - Report checks separately from real backend/browser/payment verification. Build success does not prove checkout.
+
+For click-to-edit in preview, mark each editable element inside its section with data-commerce-field matching the exact manifest field key. Render that field from section.settings. Mark the image itself, including inside links. Keep product and store bindings dynamic. Test both a draft save and a second preview. An annotation alone cannot edit a hardcoded value.

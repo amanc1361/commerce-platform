@@ -58,7 +58,7 @@ export default async function AdminSectionPage({ params, searchParams }: {
   }
   if (section === "products") {
     const { category, area, entry } = await searchParams;
-    return <AdminClient key={`${area??""}:${category??""}:${entry??""}`} initialCategory={typeof category === "string" ? category : undefined} initialTab={area==="categories"?"categories":undefined} initialProduct={entry} />;
+    return <AdminClient key={`${area??""}:${category??""}:${entry??""}`} initialCategory={typeof category === "string" ? category : undefined} initialTab={area==="categories"?"categories":undefined} initialProduct={entry} focusMedia={area==="media"&&!!entry} />;
   }
   const Component = sections[section as AdminSection];
   return <Component />;

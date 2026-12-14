@@ -160,3 +160,57 @@ func TestImportRecoveryAndDuplicateExecution(t *testing.T) {
 		t.Fatalf("dry run wrote data: %v %v", exists, err)
 	}
 }
+
+func TestSheetDraftAtomicity(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	db, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	staging, err := NewStaging(t.TempDir(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(db, staging, nil)
+	source := fmt.Sprintf("sheet%d", time.Now().UnixNano())
+	product := func(key, sku string) string {
+		return fmt.Sprintf(`{"external_id":"%s","slug":"%s-%s","name":"کفش","state":"draft","variants":[{"sku":"%s-%s","title":"مدل","price_rial":25000,"on_hand":3}]}`, key, source, key, source, sku)
+	}
+	run := func(dry bool, want string, items ...string) {
+		t.Helper()
+		payload := `{"schema_version":2,"create_only":true,"products":[` + strings.Join(items, ",") + `]}`
+		file, err := svc.Stage(ctx, "products.json", strings.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		job, err := svc.CreateJob(ctx, CreateJobInput{Source: source, OriginalName: "products.json", DryRun: dry, Staged: file})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := svc.Run(ctx, job)
+		if err != nil || result.Status != want {
+			t.Fatalf("%v %+v", err, result)
+		}
+	}
+	run(true, "completed", product("a", "a"))
+	run(false, "completed", product("a", "a"))
+	run(false, "failed", product("b", "b"), product("c", "a"))
+	run(false, "failed", product("a", "d"))
+	var count int
+	if err = db.QueryRow(ctx, "SELECT count(*) FROM products WHERE slug LIKE $1", source+"-%").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("expected one draft, got %d: %v", count, err)
+	}
+	multi := strings.Replace(product("shoe", "red"), "]}", fmt.Sprintf(`,{"sku":"%s-blue","title":"آبی","price_rial":34000,"on_hand":7,"sheet_row":4}]}`, source), 1)
+	run(false, "failed", strings.Replace(multi, source+"-blue", source+"-a", 1))
+	run(true, "completed", multi)
+	run(false, "completed", multi)
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM products p JOIN product_variants v ON v.product_id=p.id JOIN variant_prices vp ON vp.variant_id=v.id JOIN inventory i ON i.variant_id=v.id WHERE p.slug=$1 AND p.state='draft' AND ((v.sku=$2 AND vp.price_rial=25000 AND i.on_hand=3) OR (v.sku=$3 AND vp.price_rial=34000 AND i.on_hand=7 AND v.title='آبی'))`, source+"-shoe", source+"-red", source+"-blue").Scan(&count); err != nil || count != 2 {
+		t.Fatalf("variant data: %d %v", count, err)
+	}
+
+}

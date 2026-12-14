@@ -1,17 +1,27 @@
 "use client";
+import {ManagedStock,managedStock,type StockMode} from "./managed-stock";
 
+import {parseCatalogNumber,parseToman} from "@/lib/catalog-money";
 import {api} from "@/lib/api";
 import {useEffect,useImperativeHandle,useRef,useState,type Ref} from "react";
 import {VariantRowPhotos,type BoundPhoto,type PhotoJob} from "./variant-row-photos";
 
 type Option = {id:string; label:string; value:string};
 export type Axis = {id:string; name:string; options:Option[]};
-type Variant = {id:string; sku:string; title:string; options:Record<string,string>; price_rial:number|null; on_hand:number};
+type Variant = StockMode & {reserved?:number;id:string; sku:string; title:string; options:Record<string,string>; price_rial:number|null; on_hand:number};
 export type MatrixRow = {
   id:string; sku:string; title:string; option_ids:string[]; previous_price:number|null;
   previous_stock:number; price_rial:number; on_hand:number;
 };
-type Draft = MatrixRow & {selected:boolean};
+type Draft = MatrixRow & {selected:boolean;priceText?:string;stockText?:string};
+function toMatrixRow({selected:_,priceText:_priceText,stockText:_stockText,...row}:Draft):MatrixRow{
+  return row;
+}
+function tomanInput(price:number){
+  if(!price)return "";
+  const digits=String(price).padStart(2,"0");
+  return digits.slice(0,-1)+(digits.endsWith("0")?"":"."+digits.slice(-1));
+}
 const rowKey = (row:MatrixRow) => row.id || signature(row.option_ids);
 const signature = (ids:string[]) => [...ids].sort().join(",");
 
@@ -30,7 +40,9 @@ function mergeAxes(axes:Axis[]){
   return [...groups.values()];
 }
 
-export function VariantMatrix({axes,variants,prefix,busy,save,media=[],photoRef}:{axes:Axis[];variants:Variant[];prefix:string;busy:boolean;media?:BoundPhoto[];photoRef?:Ref<{photos:()=>PhotoJob[]}>;save?:(rows:MatrixRow[],photos:PhotoJob[])=>Promise<boolean>}) {
+export function VariantMatrix({axes,variants,prefix,busy,save,media=[],photoRef,onPending,onCreating,initialPrice=0}:{initialPrice?:number;onCreating?:(creating:boolean)=>void;onPending?:(pending:boolean)=>void;axes:Axis[];variants:Variant[];prefix:string;busy:boolean;media?:BoundPhoto[];photoRef?:Ref<{photos:()=>PhotoJob[]}>;save?:(rows:MatrixRow[],photos:PhotoJob[])=>Promise<boolean>}) {
+  const [commonPrice, setCommonPrice] = useState("");
+  const [commonStock, setCommonStock] = useState("");
   const [chosen,setChosen]=useState<string[]>([]);
   const [drafts,setRows]=useState<Draft[]>([]);
   const [addedAxes,setAddedAxes]=useState<Axis[]>([]);
@@ -55,40 +67,89 @@ export function VariantMatrix({axes,variants,prefix,busy,save,media=[],photoRef}
     id:v.id,sku:v.sku,title:v.title,option_ids:Object.values(v.options??{}),previous_price:v.price_rial,
     previous_stock:v.on_hand,price_rial:v.price_rial??0,on_hand:v.on_hand,selected:false,
   }));
-  const rows=[...existingRows.map(row=>drafts.find(draft=>draft.id===row.id)??row),...drafts.filter(row=>!row.id)];
+  const rows=[...existingRows.map(row=>{
+    const draft=drafts.find(item=>item.id===row.id);
+    return draft&&edited(draft)?draft:{...row,selected:draft?.selected??false};
+  }),...drafts.filter(row=>!row.id)];
   const [notice,setNotice]=useState("");
   const selected = rows.filter(row=>row.selected);
+  const variantsById=new Map(variants.map(item=>[item.id,item]));
+  const managedSelected=selected.some(row=>managedStock(variantsById.get(row.id)));
+  const stockWarning=managedSelected&&!!commonStock;
+  function stockAllowed(row:Draft,stock:number){
+    const variant=variantsById.get(row.id);
+    return Number.isSafeInteger(stock)&&stock>=(variant?.reserved??0)&&
+      (!managedStock(variant)||stock===row.previous_stock);
+  }
+
+  function applyCommonValues() {
+    const price = parseToman(commonPrice);
+    const stock = parseCatalogNumber(commonStock);
+    if ((commonPrice && !price) || (commonStock && stock === null)) {
+      setNotice("قیمت باید مثبت و حداکثر با یک رقم اعشار باشد. موجودی باید عدد صحیح صفر یا بیشتر باشد.");
+      return;
+    }
+    if(stockWarning)return;
+    if(stock!==null&&selected.some(row=>!stockAllowed(row,stock))){
+      setNotice("موجودی مشترک نمی‌تواند از تعداد رزروشدهٔ یک مدل کمتر باشد.");return;
+    }
+    setRows(rows.map(row => row.selected ? {
+      ...row, price_rial: price ?? row.price_rial, on_hand: stock ?? row.on_hand,
+      priceText:price===null?row.priceText:undefined,stockText:stock===null?row.stockText:undefined,
+    } : row));
+    setNotice(save?"مقادیر اعمال شدند. برای ثبت نهایی ردیف‌های انتخابی را ذخیره کنید.":"مقادیر در جدول اعمال شد. برای ثبت نهایی محصول را ذخیره کنید.");
+    setCommonPrice("");
+    setCommonStock("");
+  }
 
   const [photos,setPhotos]=useState<Record<string,File[]>>({});
   function selectedPhotos(){
     return selected.flatMap(row=>(photos[rowKey(row)] || []).map(file=>({file,title:row.title,sku:row.sku})));
   }
   useImperativeHandle(photoRef,()=>({photos:selectedPhotos}));
+  function edited(row:Draft){
+    return !row.id || row.price_rial!==(row.previous_price??0) || row.on_hand!==row.previous_stock;
+  }
+  const commonPending=rows.length>0&&!!(commonPrice||commonStock);
+  const unsaved=commonPending||rows.some(row=>edited(row)||photos[rowKey(row)]?.length);
+  useEffect(()=>{onPending?.(unsaved)},[onPending,unsaved]);
+
   function selectValues(nextChosen:string[],source=availableAxes) {
     const groups=source.map(item=>(item.options??[]).filter(option=>nextChosen.includes(option.id))).filter(group=>group.length);
     const count=groups.reduce((total,group)=>total*group.length,1);
     if(count>200){setNotice("حداکثر ۲۰۰ ترکیب را در یک نوبت اضافه کنید.");return;}
-    setChosen(nextChosen);setNotice("");
+
     const combinations=groups.length ? groups.reduce<Option[][]>((sets,group)=>sets.flatMap(set=>group.map(option=>[...set,option])),[[]]) : [];
     const next=combinations.flatMap(options=>{
       const ids=options.map(option=>option.id);
       if(existingRows.some(row=>signature(row.option_ids)===signature(ids)))return [];
       return [drafts.find(row=>!row.id&&signature(row.option_ids)===signature(ids)) ?? {
         id:"",sku:[prefix,...options.map(option=>option.value)].join("-"),title:options.map(option=>option.label).join(" / "),
-        option_ids:ids,previous_price:null,previous_stock:0,price_rial:0,on_hand:0,selected:true,
+        option_ids:ids,previous_price:null,previous_stock:0,price_rial:initialPrice,on_hand:0,selected:true,
       }];
     });
+    const removed=drafts.filter(row=>!row.id&&!next.some(item=>rowKey(item)===rowKey(row)));
+    if(removed.some(row=>row.price_rial||row.on_hand||photos[rowKey(row)]?.length) &&
+       !window.confirm("با تغییر ترکیب، اطلاعات و تصاویر بعضی ردیف‌های جدید حذف می‌شود. ادامه می‌دهید؟"))return;
+    setChosen(nextChosen);setNotice("");
+    setPhotos(old=>{const copy={...old};for(const row of removed)delete copy[rowKey(row)];return copy});
     setRows([...drafts.filter(row=>row.id),...next]);
   }
   function patch(index:number,changes:Partial<Draft>){
     const row=rows[index];
-    setRows(current=>[...current.filter(item=>rowKey(item)!==rowKey(row)),{...row,...changes}]);
+    setRows(current=>{
+      const key=rowKey(row);
+      const updated={...row,...changes};
+      return current.some(item=>rowKey(item)===key)
+        ?current.map(item=>rowKey(item)===key?updated:item)
+        :[...current,updated];
+    });
   }
   async function createOption(){
     const label=value.trim();
     if(!label)return;
     restoreValueFocus.current=true;
-    setCreating(true);
+    setCreating(true);onCreating?.(true);
     let target=matchingAxis;
     try{
       if(!target){
@@ -109,21 +170,27 @@ export function VariantMatrix({axes,variants,prefix,busy,save,media=[],photoRef}
       selectValues([...new Set([...chosen,id])],[...availableAxes.filter(item=>item.id!==updated.id),updated]);
       setValue("");
     }catch(error){setNotice(error instanceof Error?error.message:"افزودن مقدار انجام نشد.");}
-    finally{setCreating(false);}
+    finally{setCreating(false);onCreating?.(false);}
   }
   async function submit(){
-    const changed=selected.filter(row=>!row.id||row.price_rial!==(row.previous_price??0)||row.on_hand!==row.previous_stock);
+    const changed=selected.filter(edited);
     const skus=changed.map(row=>row.sku.trim());
     if(new Set(skus).size!==skus.length || changed.some(row=>!row.sku.trim() || !Number.isSafeInteger(row.price_rial) || row.price_rial<=0 ||
-      !Number.isSafeInteger(row.on_hand) || row.on_hand<0)){
+      !stockAllowed(row,row.on_hand))){
       setNotice("هر ردیف انتخابی به SKU یکتا، قیمت صحیح مثبت و موجودی صحیح نامنفی نیاز دارد.");return;
     }
-    const payload=changed.map(({selected:_,...row})=>row);
-    if(save && await save(payload,selectedPhotos())){setRows([]);setChosen([]);setPhotos({});setNotice("ردیف‌های انتخابی ذخیره شدند.")}
+    const payload=changed.map(toMatrixRow);
+    if(save && await save(payload,selectedPhotos())){
+      const remaining=drafts.filter(row=>!row.selected&&(edited(row)||photos[rowKey(row)]?.length));
+      setRows(remaining);
+      if(!remaining.some(row=>!row.id))setChosen([]);
+      setPhotos(old=>{const copy={...old};for(const row of selected)delete copy[rowKey(row)];return copy});
+      setNotice(remaining.length?"ردیف‌های انتخابی ذخیره شدند. تغییرات ردیف‌های دیگر هنوز ذخیره نشده‌اند.":"ردیف‌های انتخابی ذخیره شدند.");
+    }
     else setNotice("هیچ ردیفی ذخیره نشد. پیام خطای ویرایشگر محصول را بررسی کنید.");
   }
   const canAdd=!!value.trim()&&!!(axis||query.trim());
-  const draftRows=selected.map(({selected:_,...row})=>row);
+  const draftRows=selected.map(toMatrixRow);
   const activeAxes=availableAxes.filter(item=>item.options.some(option=>chosen.includes(option.id))).sort((a,b)=>chosen.findIndex(id=>a.options.some(option=>option.id===id))-chosen.findIndex(id=>b.options.some(option=>option.id===id)));
   function renderPicker(showType:boolean){
     return (
@@ -171,19 +238,40 @@ export function VariantMatrix({axes,variants,prefix,busy,save,media=[],photoRef}
         }}>＋ افزودن نوع تنوع</button>
       </div>
       {rows.length>0 && <>
+        <div className="catalog-common">
+          {commonPending && <input type="hidden" name="common_pending" value="true"/>}
+          <label>قیمت مشترک (تومان)<input inputMode="decimal" dir="ltr" value={commonPrice} onChange={e=>setCommonPrice(e.target.value)}/></label>
+          <label>موجودی هر مدل<input inputMode="numeric" dir="ltr" value={commonStock} onChange={e=>setCommonStock(e.target.value)}/></label>
+          <button type="button" className="secondary" disabled={stockWarning||!selected.length || (!commonPrice && !commonStock)} onClick={applyCommonValues}>
+            اعمال روی {selected.length.toLocaleString("fa-IR")} مدل
+          </button>
+        </div>
+        {managedSelected&&<small role={stockWarning?"alert":"status"}>{stockWarning?"برای تغییر موجودی، مدل‌های وزنی و رهگیری‌شده را از انتخاب خارج کنید یا مقدار موجودی مشترک را پاک کنید.":"برای مدل‌های وزنی و رهگیری‌شده فقط قیمت مشترک قابل تغییر است."}</small>}
+        {commonPending && <small role="status">مقادیر مشترک هنوز روی جدول اعمال نشده‌اند. <button type="button" onClick={()=>{setCommonPrice("");setCommonStock("");setNotice("")}}>پاک کردن مقادیر مشترک</button></small>}
         <div className="matrix-scroll"><table><thead><tr><th><input type="checkbox" aria-label="انتخاب همه" checked={selected.length===rows.length}
           onChange={e=>setRows(rows.map(row=>({...row,selected:e.target.checked})))}/></th>
-          <th>ترکیب</th><th>عکس‌ها</th><th>قیمت (ریال)</th><th>SKU</th><th>موجودی کل</th></tr></thead><tbody>
+          <th>ترکیب</th><th>عکس‌ها</th><th>قیمت (تومان)</th><th>SKU</th><th>موجودی کل</th></tr></thead><tbody>
           {rows.map((row,i)=><tr key={rowKey(row)}><td><input aria-label={row.title} type="checkbox" checked={row.selected} onChange={e=>patch(i,{selected:e.target.checked})}/></td>
             <th scope="row">{row.title} <small>{row.id?"ثبت‌شده":"جدید"}</small></th>
-            <td><VariantRowPhotos title={row.title} files={photos[rowKey(row)] || []}
+            <td data-label="عکس‌ها"><VariantRowPhotos title={row.title} files={photos[rowKey(row)] || []}
               existing={media.filter(item=>item.kind==="image" && !!row.id && item.variant_id===row.id)}
               change={files=>{setPhotos(current=>({...current,[rowKey(row)]:files}));patch(i,{selected:true});}}/></td>
-            <td><input aria-label={"قیمت "+row.title} type="number" min="1" value={row.price_rial||""} onChange={e=>patch(i,{selected:true,price_rial:Number(e.target.value)})}/></td>
-            <td><input aria-label={"SKU "+row.title} dir="ltr" readOnly={!!row.id} value={row.sku} onChange={e=>patch(i,{sku:e.target.value})}/></td>
-            <td><input aria-label={"موجودی "+row.title} type="number" min="0" value={row.on_hand} onChange={e=>patch(i,{selected:true,on_hand:Number(e.target.value)})}/></td></tr>)}
+            <td data-label="قیمت (تومان)"><input aria-label={"قیمت "+row.title} inputMode="decimal" dir="ltr"
+              value={row.priceText??tomanInput(row.price_rial)}
+              onChange={e=>patch(i,{selected:true,priceText:e.target.value,price_rial:parseToman(e.target.value)??NaN})}/>
+              {row.priceText!==undefined&&!(row.price_rial>0)&&<small role="alert">قیمت مثبت به تومان با حداکثر یک رقم اعشار وارد کنید.</small>}</td>
+            <td data-label="کد کالا"><input aria-label={"SKU "+row.title} dir="ltr" readOnly={!!row.id} value={row.sku} onChange={e=>patch(i,{sku:e.target.value})}/></td>
+            <td data-label="موجودی کل">{managedStock(variantsById.get(row.id))
+              ?<ManagedStock item={variantsById.get(row.id)!}/>
+              :<><input aria-label={"موجودی "+row.title} inputMode="numeric" dir="ltr" value={row.stockText??String(row.on_hand)}
+                onChange={e=>patch(i,{selected:true,stockText:e.target.value,on_hand:parseCatalogNumber(e.target.value)??NaN})}/>
+                {!stockAllowed(row,row.on_hand)&&<small role="alert">تعداد را به صورت عدد صحیح و حداقل {(variantsById.get(row.id)?.reserved??0).toLocaleString("fa-IR")} وارد کنید.</small>}</>}</td></tr>)}
         </tbody></table></div>
-        {save && <button type="button" disabled={!selected.length} onClick={()=>void submit()}>ذخیره {selected.length.toLocaleString("fa-IR")} ردیف</button>}
+        {save && unsaved && <button className="secondary" type="button" onClick={()=>{
+          if(!window.confirm("تغییرات ذخیره‌نشده و عکس‌های جدید جدول تنوع‌ها کنار گذاشته شوند؟"))return;
+          setRows([]);setChosen([]);setPhotos({});setCommonPrice("");setCommonStock("");setNotice("");
+        }}>لغو تغییرات جدول</button>}
+        {save && <button className="admin-primary" type="button" disabled={!selected.some(row=>edited(row)||photos[rowKey(row)]?.length)||commonPending||selected.some(row=>!stockAllowed(row,row.on_hand)||!Number.isSafeInteger(row.price_rial))} onClick={()=>void submit()}>ذخیره {selected.length.toLocaleString("fa-IR")} ردیف</button>}
       </>}
       <p role="status">{notice}</p>
     </fieldset>

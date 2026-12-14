@@ -20,9 +20,24 @@ test("price-only saves preserve stock and selected rows", async ({ page, baseURL
   await page.goto("/admin/products");
   const row = page.locator("tbody tr").filter({ hasText: "SKU-1" });
   await expect(row).toBeVisible();
+  const stock=row.getByRole("spinbutton",{name:"موجودی"});
+  const price=row.getByLabel("قیمت به تومان");
+  const save=row.getByRole("button",{name:"ذخیره سریع"});
+  await expect(save).toBeDisabled();
+  await stock.fill("");
+  await expect(save).toBeDisabled();
+  await expect(page.getByLabel("فیلتر وضعیت")).toBeDisabled();
+  await row.getByText("لغو تغییر").click();
+  await expect(stock).toHaveValue("10");
+  await price.fill("");
+  await expect(save).toBeDisabled();
+  await row.getByText("لغو تغییر").click();
+  await expect(price).toHaveValue("۱۰۰");
+  await expect(page.getByLabel("فیلتر وضعیت")).toBeEnabled();
+  expect(writes).toEqual([]);
   await row.getByRole("checkbox").check();
   product = { ...product, on_hand: 8 };
-  await row.getByRole("textbox", { name: "قیمت به ریال" }).fill("2000");
+  await row.getByRole("textbox", { name: "قیمت به تومان" }).fill("200");
   await row.getByRole("button", { name: "ذخیره سریع" }).click();
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0]).toEqual({ price_rial: 2000 });
@@ -63,4 +78,22 @@ test("changing the report period keeps queue counts without refetching", async (
   await expect.poll(() => reportRequests).toBe(initialReports + 1);
   await expect(page.getByRole("button", { name: "خروجی CSV" })).toBeEnabled();
   expect(countRequests).toBe(initialCounts);
+});
+
+test("stock only preserves the last rial",async({page,baseURL})=>{
+  await page.context().addCookies([{name:"commerce_access",value:"fixture",url:baseURL!}]);
+  const item={id:"v1",product_id:"p",name:"کالا",sku:"A1",state:"active",is_active:true,price_rial:12345,on_hand:6,reserved:0};
+  const writes:unknown[]=[];
+  await page.route("**/api/v1/admin/**",async route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.endsWith("/quick"))writes.push(route.request().postDataJSON());
+    const data=path.endsWith("permissions")?["catalog.read","catalog.write"]:path.endsWith("products")?[item]:path.endsWith("quick")?{...item,on_hand:5}:[];
+    await route.fulfill({json:{data}});
+  });
+  await page.goto("/admin/products");
+  const row=page.locator("tbody tr").filter({hasText:"A1"});
+  await expect(row.getByLabel("قیمت به تومان")).toHaveValue("۱٬۲۳۴٫۵");
+  await row.getByRole("spinbutton",{name:"موجودی"}).fill("5");
+  await row.getByText("ذخیره سریع").click();
+  await expect.poll(()=>writes).toEqual([{on_hand:5}]);
 });

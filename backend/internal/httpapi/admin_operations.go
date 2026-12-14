@@ -1,8 +1,8 @@
 package httpapi
 
 import (
-	"errors"
 	"commerce-platform/backend/internal/stocktrace"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -71,13 +71,14 @@ func (s *Server) adminInventory(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminAdjustInventory(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Delta  int    `json:"delta"`
-		Reason string `json:"reason"`
+		Delta         int    `json:"delta"`
+		PreviousStock *int   `json:"previous_stock"`
+		Reason        string `json:"reason"`
 	}
 	if decodeJSON(w, r, &body) != nil {
 		return
 	}
-	item, err := s.operations.AdjustInventory(r.Context(), chi.URLParam(r, "variantID"), body.Delta, body.Reason)
+	item, err := s.operations.AdjustInventoryChecked(r.Context(), chi.URLParam(r, "variantID"), body.Delta, body.Reason, body.PreviousStock)
 	if handleOperationsError(w, err) {
 		return
 	}
@@ -101,6 +102,10 @@ func handleOperationsError(w http.ResponseWriter, err error) bool {
 		problem(w, 404, "not_found", "رکورد درخواستی پیدا نشد.")
 	case errors.Is(err, operations.ErrInvalidTransition):
 		problem(w, 409, "invalid_transition", "تغییر وضعیت سفارش با مرحله فعلی سازگار نیست.")
+	case errors.Is(err, stocktrace.ErrStockChanged):
+		problem(w, 409, "stock_changed", err.Error())
+	case errors.Is(err, stocktrace.ErrManagedStock):
+		problem(w, 409, "managed_stock", err.Error())
 	case errors.Is(err, stocktrace.ErrMismatch):
 		problem(w, 409, "stock_codes", "شناسه‌ها را با کالای آماده ارسال تطبیق دهید و محموله منقضی را جایگزین کنید.")
 	case errors.Is(err, operations.ErrConflict):

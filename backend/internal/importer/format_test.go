@@ -49,3 +49,43 @@ func TestParseCSVRequiresHeaders(t *testing.T) {
 		t.Fatalf("expected validation issue: records=%v issues=%v err=%v", records, issues, err)
 	}
 }
+
+func TestDraftSpreadsheet(t *testing.T) {
+	input := `{"schema_version":2,"create_only":true,"products":[{"external_id":"a","slug":"item-a","name":"کفش","state":"draft","variants":[{"sku":"A","title":"کفش","price_rial":25000,"on_hand":2}]}]}`
+	rows, issues, err := ParseJSON(strings.NewReader(input))
+	if err != nil || len(issues) != 0 || len(rows) != 4 {
+		t.Fatalf("%v %v %v", rows, issues, err)
+	}
+	for _, r := range rows {
+		if r.Values["create_only"] != "true" {
+			t.Fatal(r)
+		}
+	}
+	for _, bad := range []string{strings.Replace(input, "draft", "active", 1), strings.Replace(input, "2,", "1,", 1)} {
+		if _, issues, err := ParseJSON(strings.NewReader(bad)); err == nil && len(issues) == 0 {
+			t.Fatal("accepted invalid import")
+		}
+	}
+}
+
+func TestSheetModelRows(t *testing.T) {
+	input := `{"schema_version":2,"create_only":true,"products":[{"external_id":"sh","state":"draft","variants":[{"sheet_row":3,"sku":"A","title":"قرمز","price_rial":20},{"sheet_row":6,"sku":"B","title":"آبی","price_rial":30}]}]}`
+	rows, issues, err := ParseJSON(strings.NewReader(input))
+	if err != nil || len(issues) != 0 || len(rows) != 7 {
+		t.Fatalf("%v %v %v", rows, issues, err)
+	}
+	for _, r := range rows {
+		want := 3
+		if r.Values["sku"] == "B" {
+			want = 6
+		}
+		if r.Row != want {
+			t.Fatal(r)
+		}
+	}
+	for _, bad := range []string{strings.Replace(input, "آبی", "قرمز", 1), strings.Replace(input, `"B"`, `"a"`, 1)} {
+		if _, _, err := ParseJSON(strings.NewReader(bad)); err == nil {
+			t.Fatal("duplicate accepted")
+		}
+	}
+}

@@ -26,6 +26,7 @@ type Issue struct {
 }
 
 type Bundle struct {
+	CreateOnly    bool             `json:"create_only"`
 	SchemaVersion int              `json:"schema_version"`
 	Brands        []BrandInput     `json:"brands"`
 	Categories    []CategoryInput  `json:"categories"`
@@ -89,6 +90,9 @@ type ProductInput struct {
 }
 
 type VariantInput struct {
+	Color         string            `json:"color,omitempty"`
+	Size          string            `json:"size,omitempty"`
+	SheetRow      int               `json:"sheet_row,omitempty"`
 	SKU           string            `json:"sku"`
 	Title         string            `json:"title"`
 	Barcode       string            `json:"barcode"`
@@ -124,8 +128,50 @@ func ParseJSON(reader io.Reader) ([]Record, []Issue, error) {
 		}
 		return nil, nil, fmt.Errorf("decode JSON trailing content: %w", err)
 	}
-	if bundle.SchemaVersion != 1 {
-		return nil, []Issue{{Level: "error", Field: "schema_version", Message: "schema_version must be 1"}}, nil
+	if bundle.SchemaVersion == 2 && bundle.CreateOnly {
+		if len(bundle.Products) == 0 || len(bundle.Brands)+len(bundle.Attributes)+len(bundle.Categories) > 0 {
+			return nil, nil, fmt.Errorf("فقط محصولات جدید مجاز هستند")
+		}
+		seen := map[string]bool{}
+		skus := map[string]bool{}
+		for i, p := range bundle.Products {
+			if p.State != "draft" || len(p.Variants) == 0 || len(p.Media) > len(p.Variants) || clean(p.ExternalID) == "" || seen[clean(p.ExternalID)] {
+				return nil, nil, fmt.Errorf("ردیف %d باید پیش‌نویس جدید با حداقل یک مدل و کد یکتا باشد", i+1)
+			}
+			seen[clean(p.ExternalID)] = true
+			titles := map[string]bool{}
+			images := map[string]bool{}
+			for _, m := range p.Media {
+				if m.Kind != "image" || clean(m.MediaKey) == "" || images[m.SKU] || !oneOf(m.MIMEType, "image/png", "image/jpeg", "image/webp", "image/gif") {
+					return nil, nil, fmt.Errorf("تصویر محصول %d معتبر نیست", i+1)
+				}
+				images[m.SKU] = true
+			}
+			combinations := map[[2]string]bool{}
+			for _, v := range p.Variants {
+				sku, title := strings.ToUpper(clean(v.SKU)), strings.ToLower(clean(v.Title))
+				if sku == "" || skus[sku] || title == "" || titles[title] || v.PriceRial <= 0 || v.OnHand < 0 || v.SheetRow < 0 || v.SheetRow > 1001 {
+					return nil, nil, fmt.Errorf("محصول %d — کد، عنوان مدل، قیمت یا موجودی نامعتبر یا تکراری است", i+1)
+				}
+				delete(images, v.SKU)
+				pair := [2]string{strings.ToLower(clean(v.Color)), strings.ToLower(clean(v.Size))}
+				if pair != [2]string{} {
+					if combinations[pair] || len(v.Options) > 0 {
+						return nil, nil, fmt.Errorf("ترکیب رنگ و سایز محصول %d تکراری یا ناسازگار است", i+1)
+					}
+					combinations[pair] = true
+				}
+				skus[sku], titles[title] = true, true
+				if len(skus) > 1000 {
+					return nil, nil, fmt.Errorf("حداکثر ۱۰۰۰ ردیف مجاز است")
+				}
+			}
+			if len(images) > 0 {
+				return nil, nil, fmt.Errorf("تصویر به مدل همین محصول تعلق ندارد")
+			}
+		}
+	} else if bundle.SchemaVersion != 1 || bundle.CreateOnly {
+		return nil, []Issue{{Level: "error", Field: "schema_version", Message: "unsupported schema_version or create_only mode"}}, nil
 	}
 	records := make([]Record, 0)
 	for index, item := range bundle.Brands {
@@ -154,8 +200,19 @@ func ParseJSON(reader io.Reader) ([]Record, []Issue, error) {
 			encoded, _ := json.Marshal(item.Attributes)
 			values["attributes_json"] = string(encoded)
 		}
-		records = append(records, Record{Domain: "products", Row: index + 1, Values: values})
+		productRow := index + 1
+		if bundle.CreateOnly && item.Variants[0].SheetRow > 0 {
+			productRow = item.Variants[0].SheetRow
+		}
+		records = append(records, Record{Domain: "products", Row: productRow, Values: values})
 		for variantIndex, variant := range item.Variants {
+			row := variantIndex + 1
+			if bundle.CreateOnly {
+				row = index + 1
+				if variant.SheetRow > 0 {
+					row = variant.SheetRow
+				}
+			}
 			active := "true"
 			if variant.IsActive != nil {
 				active = strconv.FormatBool(*variant.IsActive)
@@ -168,12 +225,21 @@ func ParseJSON(reader io.Reader) ([]Record, []Issue, error) {
 			if variant.CompareAtRial != nil {
 				compare = strconv.FormatInt(*variant.CompareAtRial, 10)
 			}
-			records = append(records, Record{Domain: "variants", Row: variantIndex + 1, Values: map[string]string{"product_external_id": item.ExternalID, "sku": variant.SKU, "title": variant.Title, "barcode": variant.Barcode, "is_active": active, "weight_grams": weight, "options_json": string(optionJSON)}})
-			records = append(records, Record{Domain: "prices", Row: variantIndex + 1, Values: map[string]string{"sku": variant.SKU, "price_rial": strconv.FormatInt(variant.PriceRial, 10), "compare_at_rial": compare}})
-			records = append(records, Record{Domain: "inventory", Row: variantIndex + 1, Values: map[string]string{"sku": variant.SKU, "on_hand": strconv.Itoa(variant.OnHand)}})
+			records = append(records, Record{Domain: "variants", Row: row, Values: map[string]string{"product_external_id": item.ExternalID, "sku": variant.SKU, "title": variant.Title, "barcode": variant.Barcode, "is_active": active, "weight_grams": weight, "options_json": string(optionJSON)}})
+			if bundle.CreateOnly {
+				values := records[len(records)-1].Values
+				values["sheet_color"], values["sheet_size"] = variant.Color, variant.Size
+			}
+			records = append(records, Record{Domain: "prices", Row: row, Values: map[string]string{"sku": variant.SKU, "price_rial": strconv.FormatInt(variant.PriceRial, 10), "compare_at_rial": compare}})
+			records = append(records, Record{Domain: "inventory", Row: row, Values: map[string]string{"sku": variant.SKU, "on_hand": strconv.Itoa(variant.OnHand)}})
 		}
 		for mediaIndex, media := range item.Media {
 			records = append(records, Record{Domain: "media", Row: mediaIndex + 1, Values: map[string]string{"product_external_id": item.ExternalID, "sku": media.SKU, "kind": media.Kind, "media_key": media.MediaKey, "alt": media.Alt, "mime_type": media.MIMEType, "position": strconv.Itoa(media.Position), "is_primary": strconv.FormatBool(media.IsPrimary)}})
+		}
+	}
+	if bundle.CreateOnly {
+		for i := range records {
+			records[i].Values["create_only"] = "true"
 		}
 	}
 	return sortRecords(records), []Issue{}, nil

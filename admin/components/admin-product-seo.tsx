@@ -6,7 +6,7 @@ import {Check,Lightbulb,Search,Share2} from "lucide-react";
 
 export type AdminSEO = { title: string; description: string; canonical_url: string; robots: string; og_image_url: string };
 
-export function AdminProductSEO({ productId, productName, shortDescription, slug, seo, refresh }: { productId: string; productName: string; shortDescription:string; slug: string; seo: AdminSEO; refresh: () => Promise<void> }) {
+export function AdminProductSEO({ productId, productName, shortDescription, slug, seo, refresh, onEdit, onSaved, onBusy }: { onEdit:()=>void; onSaved:()=>void; onBusy:(value:boolean)=>void; productId: string; productName: string; shortDescription:string; slug: string; seo: AdminSEO; refresh: () => Promise<void> }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [title, setTitle] = useState(seo.title);
@@ -19,21 +19,21 @@ export function AdminProductSEO({ productId, productName, shortDescription, slug
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    setBusy(true);
+    setBusy(true); onBusy(true);
     try {
       await api(`/admin/products/${productId}/seo`, { method: "PUT", body: JSON.stringify({
         title: data.get("title"), description: data.get("description"), canonical_url: data.get("canonical_url"),
         robots: data.get("robots"), og_image_url: data.get("og_image_url"),
       }) });
-      await refresh(); setMessage("اطلاعات سئوی محصول ذخیره شد.");
+      await refresh(); onSaved(); setMessage("اطلاعات سئوی محصول ذخیره شد.");
     } catch (error) { setMessage(error instanceof Error ? error.message : "ذخیره اطلاعات سئو انجام نشد."); }
-    finally { setBusy(false); }
+    finally { setBusy(false); onBusy(false); }
   }
 
-  return <section id="admin-product-seo" className="admin-subsection admin-seo-editor">
+  return <section inert={busy} id="admin-product-seo" className="admin-subsection admin-seo-editor">
     <div className="admin-section-title"><div><p>نمایش در گوگل و شبکه‌های اجتماعی</p><h3>بهینه‌سازی برای جستجو</h3><small>فقط دو فیلد اصلی را کامل کنید؛ تنظیمات فنی اختیاری‌اند.</small></div><span className="admin-seo-score" data-score={score}>{score.toLocaleString("fa-IR")} از ۴</span></div>
-    <div className="admin-seo-guide"><Lightbulb/><div><b>از کجا شروع کنم؟</b><p>عنوان را روشن و طبیعی بنویسید؛ توضیح باید مزیت اصلی محصول را در یک یا دو جمله بیان کند.</p></div><button type="button" onClick={()=>{setTitle(productName.slice(0,65));setDescription(shortDescription.slice(0,170))}}>استفاده از اطلاعات محصول</button></div>
-    <form onSubmit={save}>
+    <div className="admin-seo-guide"><Lightbulb/><div><b>از کجا شروع کنم؟</b><p>عنوان را روشن و طبیعی بنویسید؛ توضیح باید مزیت اصلی محصول را در یک یا دو جمله بیان کند.</p></div><button type="button" onClick={()=>{onEdit();setTitle(productName.slice(0,65));setDescription(shortDescription.slice(0,170))}}>استفاده از اطلاعات محصول</button></div>
+    <form onChange={onEdit} onSubmit={save}>
       <div className="admin-seo-workspace"><div className="admin-seo-fields"><label><span>عنوان نتیجه جستجو <b data-tone={titleTone}>{title.length.toLocaleString("fa-IR")} / ۶۵</b></span><small>نام محصول، مدل و مهم‌ترین تمایز را طبیعی بنویسید.</small><input name="title" maxLength={180} value={title} onChange={event => setTitle(event.target.value)} placeholder={productName} /></label><label><span>توضیح نتیجه جستجو <b data-tone={descriptionTone}>{description.length.toLocaleString("fa-IR")} / ۱۷۰</b></span><small>به کاربر بگویید این محصول چیست و چرا ارزش بررسی دارد.</small><textarea name="description" rows={4} maxLength={400} value={description} onChange={event => setDescription(event.target.value)} placeholder="مزیت اصلی، کاربرد و ویژگی متمایز محصول…" /></label><div className="admin-seo-checklist"><span data-ready={titleTone==="good"}><Check/> عنوان بین ۳۰ تا ۶۵ نویسه</span><span data-ready={descriptionTone==="good"}><Check/> توضیح بین ۸۰ تا ۱۷۰ نویسه</span><span data-ready={Boolean(slug)}><Check/> نشانی محصول معتبر</span></div></div><div className="admin-seo-preview-wrap"><div><Search/><span>پیش‌نمایش در جستجو</span></div><div className="admin-seo-preview" aria-label="پیش‌نمایش نتیجه جستجو"><small dir="ltr">/product/{slug}</small><strong>{title || productName}</strong><p>{description || shortDescription || "توضیح محصول در نتیجهٔ جستجو اینجا دیده می‌شود."}</p></div><small>ظاهر نهایی ممکن است توسط موتور جستجو کمی تغییر کند.</small></div></div>
       <details className="admin-seo-technical"><summary><Share2/> اشتراک‌گذاری و تنظیمات فنی <small>اختیاری</small></summary><div className="admin-seo-advanced">
         <label>نشانی canonical<small>فقط وقتی همین محتوا در نشانی دیگری هم وجود دارد.</small><input name="canonical_url" dir="ltr" defaultValue={seo.canonical_url} placeholder="خالی بگذارید تا خودکار تنظیم شود" /></label>

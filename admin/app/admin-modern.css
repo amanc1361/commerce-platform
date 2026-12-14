@@ -452,7 +452,7 @@
   overflow-x: clip;
 }
 .admin-shell.admin-shell .admin-sidebar {
-  z-index: 30;
+  z-index: 42;
   padding: 18px 14px;
   border-inline-start: 1px solid var(--admin-border);
   border-inline-end: 0;
@@ -1359,6 +1359,7 @@
   color: var(--admin-text);
   text-align: start;
 }
+.admin-shell .admin-product-identity > strong { overflow-wrap: anywhere; font: 700 .86rem/1.7 var(--sans); }
 .admin-shell .admin-product-identity > button {
   padding: 0;
   border: 0;
@@ -1756,4 +1757,30 @@
   .admin-shell .manual-order-footer > span { order: -1; flex-basis: 100%; margin: 0; display: flex; justify-content: space-between; }
   .admin-shell .manual-order-footer > .inventory-primary { flex: 1; font-size: .74rem; padding-inline: 10px; }
   .admin-shell .admin-order-head-actions { gap: 8px; }
+}
+
+@media (max-width:900px) {
+  .admin-shell .admin-topbar {
+    display:flex;
+    flex-flow:row nowrap;
+    align-items:center;
+    gap:8px;
+    min-height:58px;
+    padding-inline:12px;
+  }
+  .admin-shell .admin-topbar-title {flex:1;min-width:0}
+  .admin-shell .admin-topbar-title > span {min-width:0;white-space:nowrap;gap:4px}
+  .admin-shell .admin-topbar .admin-store-title {min-width:0;overflow:hidden;text-overflow:ellipsis;font:inherit}
+  .admin-shell .admin-topbar :is(.admin-menu-button,.admin-logout) {width:auto;flex:none;margin:0}
+}
+
+.admin-shell .managed-stock {
+  display: grid;
+  gap: .25rem;
+  font-size: .82rem;
+}
+.admin-shell .managed-stock a {
+  color: var(--admin-primary-color);
+  text-decoration: underline;
+  text-underline-offset: .22em;
 }

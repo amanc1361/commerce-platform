@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"commerce-platform/backend/internal/stocktrace"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -387,7 +388,14 @@ func applyProduct(ctx context.Context, tx pgx.Tx, source string, values map[stri
 	}
 	var id string
 	var inserted bool
-	err = tx.QueryRow(ctx, `INSERT INTO products(slug,name,model,brand_id,primary_category_id,short_description,description,state,published_at) VALUES($1,$2,NULLIF($3,''),$4,$5,NULLIF($6,''),NULLIF($7,''),$8::product_state,CASE WHEN $8::text='active' THEN now() END) ON CONFLICT(slug) DO UPDATE SET name=excluded.name,model=excluded.model,brand_id=excluded.brand_id,primary_category_id=excluded.primary_category_id,short_description=excluded.short_description,description=excluded.description,state=excluded.state,published_at=CASE WHEN excluded.state='active' THEN COALESCE(products.published_at,now()) ELSE products.published_at END,updated_at=now() RETURNING id::text,(xmax=0)`, slug, name, clean(values["model"]), brandID, primaryCategoryID, clean(values["short_description"]), clean(values["description"]), state).Scan(&id, &inserted)
+	if values["create_only"] == "true" {
+		err = tx.QueryRow(ctx, `INSERT INTO products(slug,name,model,brand_id,primary_category_id,short_description,description,state,published_at) VALUES($1,$2,NULLIF($3,''),$4,$5,NULLIF($6,''),NULLIF($7,''),$8::product_state,CASE WHEN $8::text='active' THEN now() END) ON CONFLICT(slug) DO NOTHING RETURNING id::text,(xmax=0)`, slug, name, clean(values["model"]), brandID, primaryCategoryID, clean(values["short_description"]), clean(values["description"]), state).Scan(&id, &inserted)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, errors.New("نشانی محصول تکراری است")
+		}
+	} else {
+		err = tx.QueryRow(ctx, `INSERT INTO products(slug,name,model,brand_id,primary_category_id,short_description,description,state,published_at) VALUES($1,$2,NULLIF($3,''),$4,$5,NULLIF($6,''),NULLIF($7,''),$8::product_state,CASE WHEN $8::text='active' THEN now() END) ON CONFLICT(slug) DO UPDATE SET name=excluded.name,model=excluded.model,brand_id=excluded.brand_id,primary_category_id=excluded.primary_category_id,short_description=excluded.short_description,description=excluded.description,state=excluded.state,published_at=CASE WHEN excluded.state='active' THEN COALESCE(products.published_at,now()) ELSE products.published_at END,updated_at=now() RETURNING id::text,(xmax=0)`, slug, name, clean(values["model"]), brandID, primaryCategoryID, clean(values["short_description"]), clean(values["description"]), state).Scan(&id, &inserted)
+	}
 	if err != nil {
 		return false, err
 	}
@@ -437,13 +445,25 @@ func applyVariant(ctx context.Context, tx pgx.Tx, source string, values map[stri
 	}
 	var id string
 	var inserted bool
-	err = tx.QueryRow(ctx, `INSERT INTO product_variants(product_id,sku,title,barcode,is_active,weight_grams) VALUES($1,$2,$3,NULLIF($4,''),$5,$6) ON CONFLICT(sku) DO UPDATE SET product_id=excluded.product_id,title=excluded.title,barcode=excluded.barcode,is_active=excluded.is_active,weight_grams=excluded.weight_grams RETURNING id::text,(xmax=0)`, productID, sku, title, clean(values["barcode"]), active, weight).Scan(&id, &inserted)
+	if values["create_only"] == "true" {
+		err = tx.QueryRow(ctx, `INSERT INTO product_variants(product_id,sku,title,barcode,is_active,weight_grams) VALUES($1,$2,$3,NULLIF($4,''),$5,$6) ON CONFLICT(sku) DO NOTHING RETURNING id::text,(xmax=0)`, productID, sku, title, clean(values["barcode"]), active, weight).Scan(&id, &inserted)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, errors.New("کد کالا تکراری است")
+		}
+	} else {
+		err = tx.QueryRow(ctx, `INSERT INTO product_variants(product_id,sku,title,barcode,is_active,weight_grams) VALUES($1,$2,$3,NULLIF($4,''),$5,$6) ON CONFLICT(sku) DO UPDATE SET product_id=excluded.product_id,title=excluded.title,barcode=excluded.barcode,is_active=excluded.is_active,weight_grams=excluded.weight_grams RETURNING id::text,(xmax=0)`, productID, sku, title, clean(values["barcode"]), active, weight).Scan(&id, &inserted)
+	}
 	if err != nil {
 		return false, err
 	}
 	if raw := clean(values["options_json"]); raw != "" && raw != "{}" {
 		if err = replaceVariantOptions(ctx, tx, id, raw); err != nil {
 			return false, fmt.Errorf("options_json: %w", err)
+		}
+	}
+	if values["create_only"] == "true" {
+		if err = attachSheetOptions(ctx, tx, id, values); err != nil {
+			return false, err
 		}
 	}
 	return inserted, nil
@@ -478,6 +498,9 @@ func applyPrice(ctx context.Context, tx pgx.Tx, values map[string]string) (bool,
 func applyInventory(ctx context.Context, tx pgx.Tx, values map[string]string) (bool, error) {
 	variantID, err := variantBySKU(ctx, tx, values["sku"])
 	if err != nil {
+		return false, err
+	}
+	if err := stocktrace.RequireManualStock(ctx, tx, variantID); err != nil {
 		return false, err
 	}
 	onHand, err := intValue(values, "on_hand", 0, 0)

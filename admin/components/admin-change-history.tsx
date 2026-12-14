@@ -3,6 +3,7 @@
 import {CalendarDays,ChevronDown,ChevronLeft,ChevronRight,Search} from "lucide-react";
 import {useEffect, useRef, useState} from "react";
 import {useAdminPermissions} from "./admin-shell";
+import {formatToman} from "@/lib/format";
 import {api,APIError} from "@/lib/api";
 
 type Kind = "product" | "order";
@@ -14,7 +15,7 @@ const labels: Record<string, string> = {
   operation:"عملیات پنل",
   name: "نام", slug: "نشانی", model: "مدل", state: "وضعیت انتشار", short_description: "معرفی کوتاه",
   description: "توضیحات", sku: "کد کالا", title: "عنوان تنوع", is_active: "تنوع فعال",
-  price_rial: "قیمت (ریال)", compare_at_rial: "قیمت قبل از تخفیف (ریال)", on_hand: "موجودی",
+  price_rial: "قیمت", compare_at_rial: "قیمت قبل از تخفیف", on_hand: "موجودی",
   url: "نشانی رسانه", alt: "متن جایگزین", is_primary: "تصویر اصلی", position: "ترتیب تصویر",
   status: "وضعیت ارسال", carrier: "شرکت حمل", order_status: "وضعیت سفارش",
 };
@@ -28,6 +29,7 @@ const statuses: Record<string, string> = {
 function valueLabel(field: string, value: Change["before"]) {
   if (value === null) return "—";
   if (typeof value === "boolean") return value ? "بله" : "خیر";
+  if ((field==="price_rial"||field==="compare_at_rial")&&/^-?\d+$/.test(String(value)))return formatToman(Number(value));
   if (typeof value === "number") return value.toLocaleString("fa-IR");
   return ["state", "status", "order_status"].includes(field) ? statuses[value] ?? value : value;
 }

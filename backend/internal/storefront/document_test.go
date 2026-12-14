@@ -34,3 +34,31 @@ func TestDocumentRejectsInvalidAndUnsafeSections(t *testing.T) {
 		})
 	}
 }
+
+func TestBindingPageAndFieldTypes(t *testing.T) {
+	for _, tc := range []struct {
+		kind, key, source string
+		valid             bool
+	}{
+		{"product", "title", "product.priceToman", true},
+		{"product", "text", "product.priceToman", true},
+		{"product", "image", "product.image", true},
+		{"page", "image", "store.logo_url", true},
+		{"category", "title", "category.name", true},
+		{"product", "image", "product.priceToman", false},
+		{"product", "title", "product.image", false},
+		{"product", "href", "product.name", false},
+		{"product", "title", "category.name", false},
+		{"home", "text", "product.priceToman", false},
+		{"home", "image", "store.name", false},
+		{"home", "text", "store.logo_url", false},
+	} {
+		doc := Document{Version: 1, Theme: "reference", Sections: []Section{{ID: "intro", Type: "hero", Settings: map[string]string{tc.key: "{{" + tc.source + "}}"}}}}
+		if tc.kind == "product" {
+			doc.Sections = append(doc.Sections, Section{ID: "buy", Type: "product-main", Settings: map[string]string{}})
+		}
+		if err := doc.Validate(tc.kind); (err == nil) != tc.valid {
+			t.Errorf("%+v: %v", tc, err)
+		}
+	}
+}

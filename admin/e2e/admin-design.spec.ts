@@ -26,14 +26,18 @@ async function fixture(page: Page, baseURL: string | undefined) {
     const body = method !== "GET" && method !== "DELETE" && path !== "/content/media" ? request.postDataJSON() : {};
     if (method !== "GET") writes.push({ method, path, body });
     let data: unknown = [];
-    if (path === "/permissions") data = ["catalog.read", "catalog.write", "content.read", "content.write", "analytics.read", "orders.read", "customers.read", "imports.read"];
+    if (path === "/permissions") data = ["catalog.read", "catalog.write", "content.read", "content.write", "analytics.read", "orders.read", "customers.read", "imports.read", "imports.write"];
     if (path === "/analytics") data = summary;
+    if (path === "/storefront/manifest") data = {sections:[],manifests:[]};
     if (path === "/categories") data = [category];
+    if (path === "/attributes") data = [{id:"color",name:"رنگ",is_variant_axis:true,options:[{id:"red",label:"قرمز",value:"red"},{id:"blue",label:"آبی",value:"blue"}]}];
     if (path === "/products") {
       data = method === "POST" ? { id: "p2" } :
+        url.searchParams.get("q") === "DY-V15" ? [product] : url.searchParams.get("state")==="draft" ? [{...product,id:"v2",sku:"SKU-2",state:"draft"}] :
         url.searchParams.get("offset") === "50" ? [{ ...product, name: "کالای صفحه دوم" }] :
         Array.from({ length: 51 }, (_, index) => index === 0 ? product : { ...product, id: `v${index + 1}`, name: `محصول ${index}`, sku: `SKU-${index}`, state: "draft" });
     }
+    if (path === "/variants/v1/quick") data = {...product,...body};
     if (path === "/products/p1") data = { variants: [{ ...product, title: "پیش‌فرض", options: {} }] };
     if (path === "/content/media") data = { url: thumb };
     if (path === "/content/hero-slides" && method === "POST") slides.push({ ...body, id: "s2" } as Slide);
@@ -56,15 +60,15 @@ async function verifyViewport(page: Page) {
 test("جست‌وجو، فیلتر، صفحه‌بندی و ذخیره قیمت خام", async ({ page, baseURL }) => {
   const writes = await fixture(page, baseURL);
   await page.goto("/admin/products");
-  const search = page.getByRole("textbox", { name: "جست‌وجوی نام یا SKU" });
+  const search = page.getByRole("textbox", { name: "جست‌وجوی نام، مدل، SKU یا بارکد" });
   await search.fill("DY-V15");
   const row = page.getByRole("row").filter({ hasText: "DY-V15-001" });
   await expect(row).toBeVisible();
   await expect(page.locator("tbody tr")).toHaveCount(1);
-  await expect(row.getByRole("textbox", { name: "قیمت به ریال" })).toHaveValue("۱٬۲۵۰٬۰۰۰");
-  await row.getByRole("textbox", { name: "قیمت به ریال" }).fill("۲٬۳۰۰٬۰۰۰");
+  await expect(row.getByRole("textbox", { name: "قیمت به تومان" })).toHaveValue("۱۲۵٬۰۰۰");
+  await row.getByRole("textbox", { name: "قیمت به تومان" }).fill("۲۳۰٬۰۰۰");
   await row.getByRole("button", { name: "ذخیره سریع" }).click();
-  await expect.poll(() => writes.find(item => item.path === "/variants/v1")?.body.price_rial).toBe(2300000);
+  await expect.poll(() => writes.find(item => item.path === "/variants/v1/quick")?.body.price_rial).toBe(2300000);
   await search.fill("");
   await page.getByRole("combobox", { name: "فیلتر وضعیت" }).selectOption("draft");
   await expect(row).toHaveCount(0);
@@ -85,16 +89,531 @@ test("ثبت پیش‌نویس و عملیات اسلاید با API نمونه"
   const slide = page.locator(".hero-admin-list article").filter({ hasText: "اسلاید اولیه" });
   await slide.getByRole("button", { name: "ویرایش" }).click();
   await page.getByLabel("عنوان اصلی").fill("اسلاید ویرایش‌شده");
-  await page.getByRole("button", { name: "ذخیره تغییرات" }).click();
+  await page.getByRole("button", { name: "انتشار بنر" }).click();
   await expect(page.locator(".hero-admin-list").getByText("اسلاید ویرایش‌شده")).toBeVisible();
   await page.getByRole("button", { name: "اسلاید جدید", exact: true }).click();
   await page.getByLabel("عنوان اصلی").fill("اسلاید تازه");
   await page.getByLabel("توضیح تصویر").fill("تصویر نمونه");
   await page.locator('.hero-admin input[type="file"]').first().setInputFiles({ name: "sample.png", mimeType: "image/png", buffer: Buffer.from("fixture") });
   await page.locator(".hero-category-picker").getByRole("checkbox").first().check();
-  await page.getByRole("button", { name: "ذخیره و انتشار ویترین" }).click();
+  await page.getByRole("button", { name: "انتشار بنر" }).click();
   await expect(page.locator(".hero-admin-list").getByText("اسلاید تازه")).toBeVisible();
   page.once("dialog", dialog => void dialog.accept());
   await page.locator(".hero-admin-list article").filter({ hasText: "اسلاید ویرایش‌شده" }).getByRole("button", { name: "حذف" }).click();
   await expect(page.locator(".hero-admin-list").getByText("اسلاید ویرایش‌شده")).toHaveCount(0);
+});
+
+test("قیمت محصول جدید به تومان و ذخیره به ریال", async ({page, baseURL}, info) => {
+  const writes = await fixture(page, baseURL);
+  await page.goto("/admin/products");
+  await page.getByRole("button", {name:"محصول جدید",exact:true}).click();
+  await page.locator('#product-create-form input[name="name"]').fill("کفش ورزشی");
+  const price = page.getByLabel("قیمت فروش به تومان");
+  await price.fill("۱۲۳٬۴۵۶");
+  await price.blur();
+  await expect(page.getByText("معادل ۱٬۲۳۴٬۵۶۰ ریال")).toBeVisible();
+  await page.screenshot({path:info.outputPath("create.png"),fullPage:true});
+  await page.getByRole("button", {name:"ذخیره",exact:true}).click();
+  await expect.poll(()=>writes.find(item=>item.path==="/products" && item.method==="POST")?.body.price_rial).toBe(1234560);
+});
+
+test("قیمت مشترک فقط برای مدل‌های انتخاب شده", async ({page, baseURL}) => {
+  await fixture(page, baseURL);
+  await page.goto("/admin/products");
+  await page.getByRole("button", {name:"محصول جدید",exact:true}).click();
+  await page.getByLabel("این محصول چند رنگ، سایز یا مدل دارد").check();
+  await expect(page.getByLabel("قیمت فروش به تومان")).toBeHidden();
+  const matrix = page.locator("#variant-matrix");
+  await matrix.getByText("افزودن نوع تنوع", {exact:false}).click();
+  await matrix.getByRole("button",{name:"رنگ",exact:true}).click();
+  for (const color of ["قرمز","آبی"]) {
+    await matrix.getByPlaceholder("مثلاً مشکی یا ۲۵۶ گیگ").fill(color);
+    await matrix.getByRole("button",{name:color,exact:true}).click();
+  }
+  await matrix.getByRole("checkbox",{name:"آبی"}).uncheck();
+  await matrix.getByLabel("قیمت مشترک (تومان)").fill("۲۵۰٬۰۰۰");
+  await matrix.getByLabel("موجودی هر مدل").fill("۵");
+  await matrix.getByRole("button",{name:/اعمال روی/}).click();
+  await expect(matrix.getByLabel("قیمت قرمز")).toHaveValue("250000");
+  await expect(matrix.getByLabel("قیمت آبی")).toHaveValue("");
+  const rows = JSON.parse(await matrix.locator('[name="variant_rows"]').inputValue());
+  expect(rows).toMatchObject([{title:"قرمز",price_rial:2500000,on_hand:5}]);
+});
+
+test("ورود جدول اکسل فقط پس از بررسی همان داده", async ({page,baseURL},info)=>{
+  await fixture(page,baseURL);
+  const uploads:string[]=[];
+  const jobs:object[]=[];
+  await page.route("**/api/v1/admin/imports**",async route=>{
+    const request=route.request();
+    if(request.method()==="POST"){
+      uploads.push(request.postDataBuffer()!.toString());
+      jobs.unshift({id:String(uploads.length),dry_run:/name="dry_run"\s+true/.test(uploads[uploads.length-1]),status:"completed",format:"json",original_name:"products.json",report:{counts:{},issues:[]}});
+    }
+    await route.fulfill({json:{data:request.method()==="POST"?jobs[0]:jobs}});
+  });
+  await page.goto("/admin/imports");
+  const input=page.getByLabel("جدول محصولات");
+  const sheet="قیمت\tموجودی\tنام کالا\tکد کالا\n۱۲٬۳۴۵\t۳\tکفش\tA-10";
+  await input.fill(sheet+"\n۱\t۱\tکیف\ta-10");
+  await expect(page.getByText(/کد کالا تکراری/)).toBeVisible();
+  await page.locator('input[accept=".xlsx"]').setInputFiles("e2e/fixtures/products.xlsx");
+  const title=page.locator(".sheet-columns select").first();
+  await title.selectOption("0");
+  await expect(page.locator(".sheet-preview")).toContainText("0012");
+  await page.getByText("بررسی بدون ذخیره",{exact:true}).click();
+  const confirm=page.getByText("تأیید و ثبت پیش‌نویس‌ها",{exact:true});
+  await expect(confirm).toBeVisible();
+  expect(uploads[0]).toContain('"price_rial":123450');
+  await page.screenshot({path:info.outputPath("sheet.png"),fullPage:true});
+  await title.selectOption("4");
+  await expect(confirm).toHaveCount(0);
+  await input.fill(sheet);
+  await page.getByText("بررسی بدون ذخیره",{exact:true}).click();
+  await confirm.click();
+  await expect(page.getByText("پیش‌نویس‌ها ثبت شدند.")).toBeVisible();
+  expect(uploads[2]).toContain('"create_only":true');
+  expect(uploads[2]).toMatch(/name="dry_run"\s+false/);
+});
+
+test("یک مسیر برای ویرایش فروشگاه، اسلاید و لوگو",async({page,baseURL},info)=>{
+  await fixture(page,baseURL);
+  await page.route("**/api/v1/admin/permissions",route=>route.fulfill({json:{data:["content.read","content.write","settings.read","settings.write"]}}));
+  await page.route("**/api/v1/store-profile",route=>route.fulfill({json:{data:{name:"نمونه",logo_url:"/assets/commerce-mark.svg",menu_links:[],footer_links:[]}}}));
+  for(const path of ["categories","hero-slides","storefront-palette"])await page.route("**/api/v1/"+path,route=>route.fulfill({json:{data:[]}}));
+  await page.goto("/admin/theme-content");
+  const sidebar=page.locator("#admin-sidebar");
+  await expect(sidebar.locator('a[href="/admin/theme-content"]')).toHaveCount(1);
+  await expect(sidebar.locator('a[href="/admin/content"]')).toHaveCount(0);
+  const nav=page.getByRole("navigation",{name:"ویرایش فروشگاه"});
+  await nav.getByText("صفحات ثابت").click();
+  await page.getByLabel("عنوان صفحه",{exact:true}).fill("درباره ما");
+  await expect(page.locator(".slug-field input")).toHaveValue("درباره-ما");
+  await page.getByLabel("عنوان صفحه",{exact:true}).clear();
+  await nav.getByText("اسلایدهای مستقل").click();
+  await expect(page.getByRole("button",{name:"اسلاید جدید"})).toBeVisible();
+  await expect(sidebar.locator('a[aria-current="page"]')).toHaveText("ویرایش فروشگاه");
+  await verifyViewport(page);
+  await nav.getByText("لوگو و اینماد").click();
+  await expect(page.getByText("لوگوی مشترک هدر و فوتر",{exact:true})).toBeVisible();
+  await expect(page.getByText("آیکون زبانه مرورگر",{exact:true})).toBeVisible();
+  await expect(page.getByText("نشانی لوگوی مشترک هدر و فوتر",{exact:true})).toBeHidden();
+  await expect(page.getByText("پس‌زمینهٔ گالری پیش‌فرض")).toBeHidden();
+  await page.getByText("تصاویر گالری و راهنمای خرید در قالب‌های سازگار").click();
+  await expect(page.getByText("پس‌زمینهٔ گالری پیش‌فرض")).toBeVisible();
+  await verifyViewport(page);
+  await page.screenshot({path:info.outputPath("logo.png"),fullPage:true});
+  await expect(sidebar.locator('a[aria-current="page"]')).toHaveText("ویرایش فروشگاه");
+  await expect(page.getByText("روش‌های ارسال",{exact:true})).toHaveCount(0);
+  await nav.getByText("منو و تماس").click();
+  await expect(page.getByText("پیوندهای منو",{exact:true})).toBeVisible();
+  await expect(page.getByLabel("تلفن همراه",{exact:true})).toBeHidden();
+  await page.getByText("شماره یا نشانی متفاوت برای پایین سایت").click();
+  await expect(page.getByLabel("تلفن همراه",{exact:true})).toBeVisible();
+  await expect(page.getByLabel("متن اطلاعیه")).toHaveCount(0);
+  await nav.getByText("اطلاعیه",{exact:true}).click();
+  await expect(page.getByText("پیوندهای منو",{exact:true})).toHaveCount(0);
+  await page.getByLabel("متن اطلاعیه").fill("ارسال امروز");
+  page.once("dialog",dialog=>dialog.dismiss());
+  await nav.getByText("تصاویر و متن قالب").click();
+  await expect(page.getByLabel("متن اطلاعیه")).toHaveValue("ارسال امروز");
+  await verifyViewport(page);
+});
+
+test("قالب بدون اسلاید و مجموعه، دسترسی به داده قبلی را حفظ می‌کند",async({page,baseURL},info)=>{
+  await fixture(page,baseURL);
+  await page.route("**/commerce-editor.json",route=>route.fulfill({json:{version:1,features:{showcase:false,rows:false,menu:true}}}));
+  await page.goto("/admin/theme-content");
+  const nav=page.getByRole("navigation",{name:"ویرایش فروشگاه"});
+  await expect(nav.getByText("بخش‌های غیرفعال در قالب فعلی")).toBeVisible();
+  await expect(nav.getByText("اسلایدهای مستقل")).toBeHidden();
+  await expect(nav.getByText("مجموعه‌های محصول")).toBeHidden();
+  await expect(nav.getByText("منو و تماس")).toHaveCount(0);
+  await page.screenshot({path:info.outputPath("features.png"),fullPage:true});
+  await nav.locator("summary").click();
+  await nav.getByText("اسلایدهای مستقل").click();
+  await expect(page.getByText(/قالب فعلی این بخش را نمایش/)).toBeVisible();
+  await expect(page.getByRole("button",{name:"اسلاید جدید"})).toBeVisible();
+  await verifyViewport(page);
+});
+
+test("ویژگی‌های دسته در ثبت محصول",async({page,baseURL},info)=>{
+  const writes=await fixture(page,baseURL);
+  const defs=[{id:"capacity",name:"ظرفیت",unit:"لیتر",data_type:"number"},{id:"motor",name:"نوع موتور",data_type:"option",options:[{id:"inverter",label:"اینورتر"}]},{id:"battery",name:"باتری",data_type:"boolean"}];
+  await page.route("**/admin/attributes",route=>route.fulfill({json:{data:defs}}));
+  await page.route("**/categories/c1/attributes",route=>route.fulfill({json:{data:defs.map(d=>({attribute_id:d.id,selected:true,required:true}))}}));
+  await page.goto("/admin/products");
+  await page.getByRole("button",{name:"محصول جدید",exact:true}).click();
+  const form=page.locator("#product-create-form");
+  await form.locator('[name="name"]').fill("جاروبرقی");
+  await form.locator('[name="category_id"]').selectOption("c1");
+  await form.getByLabel(/ظرفیت/).fill("۲٫۵");
+  await form.getByLabel(/نوع موتور/).selectOption("inverter");
+  await form.getByLabel(/باتری/).selectOption("false");
+  await form.locator('[name="category_id"]').selectOption("");
+  await expect(form.locator('[name="category_values"]')).toHaveCount(0);
+  await form.locator('[name="category_id"]').selectOption("c1");
+  await expect(form.getByLabel(/ظرفیت/)).toHaveValue("۲٫۵");
+  await expect(form.getByLabel(/نوع موتور/)).toHaveValue("inverter");
+  await expect(form.getByLabel(/باتری/)).toHaveValue("false");
+  await form.getByLabel("قیمت فروش به تومان").fill("۱۲۳٫۴");
+  await verifyViewport(page);
+  await page.screenshot({path:info.outputPath("attributes.png"),fullPage:true});
+  await page.getByRole("button",{name:"ذخیره",exact:true}).click();
+  await expect.poll(()=>writes.find(w=>w.path==="/products")?.body).toMatchObject({price_rial:1234,category_id:"c1",attributes:[
+    {attribute_id:"capacity",number_value:2.5},{attribute_id:"motor",option_id:"inverter"},{attribute_id:"battery",bool_value:false}
+  ]});
+});
+
+test("الگوی صنفی انتخابی و ساخت برند",async({page,baseURL},info)=>{
+  await fixture(page,baseURL);
+  const fields=[{code:"litres",name:"ظرفیت",unit:"لیتر"},{code:"origin",name:"کشور سازنده"}];
+  let applied:string[]=[];
+  await page.route("**/admin/category-presets",route=>route.fulfill({json:{data:[{id:"appliances",name:"لوازم خانگی",fields}]}}));
+  await page.route("**/admin/categories/c1/attributes",route=>route.fulfill({json:{data:applied.map(code=>({attribute_id:code,name:"ظرفیت",selected:true,required:false,position:0}))}}));
+  await page.route("**/admin/categories/c1/presets",route=>{
+    applied=route.request().postDataJSON().codes;
+    return route.fulfill({json:{data:{added:applied.length}}});
+  });
+  let brand:{id:string;name:string;slug:string}|undefined;
+  await page.route("**/admin/brands",route=>{
+    if(route.request().method()==="POST"){
+      brand={...route.request().postDataJSON(),id:"b1",description:"",logo_url:""};
+      return route.fulfill({json:{data:brand}});
+    }
+    return route.fulfill({json:{data:brand?[brand]:[]}});
+  });
+  await page.goto("/admin/products");
+  await page.getByRole("button",{name:"دسته‌بندی‌ها",exact:true}).click();
+  const panel=page.locator(".category-fields");
+  await panel.getByRole("combobox").selectOption("appliances");
+  await panel.getByLabel("کشور سازنده").uncheck();
+  await verifyViewport(page);
+  await panel.screenshot({path:info.outputPath("presets.png")});
+  await panel.getByText("افزودن ویژگی‌های انتخابی").click();
+  await expect(panel.getByText(/ویژگی به فرم محصول/)).toBeVisible();
+  expect(applied).toEqual(["litres"]);
+  await page.getByRole("button",{name:"برندها",exact:true}).click();
+  await page.getByText("افزودن برند",{exact:true}).click();
+  await page.locator('#brands input[name="name"]').fill("بهار");
+  await page.getByRole("button",{name:"ثبت برند",exact:true}).click();
+  await expect(page.locator(".brand-editor h3")).toHaveText("بهار");
+  expect(brand?.slug).toBe("bhar");
+  await verifyViewport(page);
+});
+
+test("ورود جدول ترکیبی کالا و مدل‌ها",async({page,baseURL},info)=>{
+  await fixture(page,baseURL);
+  let upload="";
+  await page.route("**/api/v1/admin/imports**",async route=>{
+    if(route.request().method()==="POST")upload=route.request().postDataBuffer()!.toString();
+    await route.fulfill({json:{data:route.request().method()==="POST"?{id:"1"}:[]}});
+  });
+  await page.goto("/admin/imports");
+  const input=page.getByLabel("جدول محصولات");
+  const table="نام محصول\tکد کالا\tقیمت\tموجودی\tکد گروه\tنام مدل\nکفش\tA1\t۲۰۰\t۲\tSH\tقرمز\nکیف\tB\t۳۰۰\t۴\t\t\nکفش\tA2\t۴۰۰\t۵\tSH\t";
+  await input.fill(table+"قرمز");
+  await expect(page.getByText(/نام مدل در همین محصول تکراری/)).toBeVisible();
+  await input.fill(table+"آبی");
+  await expect(page.locator(".sheet-preview tbody tr")).toHaveCount(3);
+  await expect(page.getByText("پیش‌نمایش ۲ محصول در ۳ ردیف")).toBeVisible();
+  await page.locator(".sheet-preview").screenshot({path:info.outputPath("models.png")});
+  await page.getByText("بررسی بدون ذخیره",{exact:true}).click();
+  await expect.poll(()=>upload).toContain('"sheet_row":4');
+  const data=JSON.parse(upload.slice(upload.indexOf('{"schema_version"'),upload.lastIndexOf("}")+1));
+  expect(data.products).toMatchObject([{external_id:"SH",variants:[{sku:"A1",title:"قرمز",price_rial:2000},{sku:"A2",title:"آبی",on_hand:5}]},{external_id:"B",variants:[{sku:"B"}]}]);
+});
+
+test("دسترسی تنظیمات بدون مجوز محتوا",async({page,baseURL})=>{
+  await fixture(page,baseURL);
+  await page.route("**/api/v1/admin/permissions",route=>route.fulfill({json:{data:["settings.read"]}}));
+  await page.route("**/api/v1/store-profile",route=>route.fulfill({json:{data:{name:"نمونه",menu_links:[],footer_links:[]}}}));
+  await page.goto("/admin/store");
+  await expect(page.getByText("شناسنامه عمومی فروشگاه")).toBeVisible();
+  await expect(page.getByLabel("متن اطلاعیه")).toHaveCount(0);
+  await page.getByRole("link",{name:"لوگو و اینماد"}).click();
+  const nav=page.getByRole("navigation",{name:"ویرایش فروشگاه"});
+  await expect(nav.getByText("تصاویر و متن قالب")).toHaveCount(0);
+  await nav.getByText("اطلاعیه",{exact:true}).click();
+  await expect(page.getByLabel("متن اطلاعیه")).toBeDisabled();
+  await verifyViewport(page);
+});
+
+test("میانبرهای داشبورد براساس دسترسی",async({page,baseURL},info)=>{
+  await fixture(page,baseURL);
+  await page.route("**/api/v1/admin/queue-counts",r=>r.fulfill({json:{data:{orders:3,inventory:7}}}));
+  await page.route("**/api/v1/admin/catalog/activity**",r=>r.fulfill({json:{data:{queries:[],products:[],demand:[]}}}));
+  await page.goto("/admin");
+  const nav=page.getByRole("navigation",{name:"دسترسی سریع"});
+  await expect(nav.locator('a[href*="processing"] b')).toHaveText("۳");
+  await expect(nav.locator('a[href*="low_stock"] b')).toHaveText("۷");
+  await expect(nav.locator('a[href*="returns"]')).toHaveCount(0);
+  await verifyViewport(page);
+  await page.screenshot({path:info.outputPath("dashboard.png")});
+  await nav.getByText("ویرایش فروشگاه").click();
+  await expect(page).toHaveURL(/admin\/theme-content$/);
+});
+
+test("حفظ تغییرات هنگام بازگشت مرورگر",async({page,baseURL})=>{
+  await fixture(page,baseURL);
+  await page.goto("/admin/theme-content");
+  const nav=page.getByRole("navigation",{name:"ویرایش فروشگاه"});
+  await nav.getByText("صفحات ثابت").click();
+  const title=page.getByLabel("عنوان صفحه",{exact:true});
+  await title.fill("تغییر آزمایشی");
+  const before=page.url();
+  let prompts=0;
+  page.on("dialog",async dialog=>{
+    prompts++;
+    if(prompts===1)await dialog.dismiss();else await dialog.accept();
+  });
+  await page.evaluate(()=>history.back());
+  await expect.poll(()=>prompts).toBe(1);
+  await expect(page).toHaveURL(before);
+  await expect(title).toHaveValue("تغییر آزمایشی");
+  await page.evaluate(()=>history.back());
+  await expect(page).toHaveURL(/\/admin\/theme-content$/);
+  expect(prompts).toBe(2);
+  await page.evaluate(()=>history.forward());
+  await expect(page).toHaveURL(before);
+  await expect(title).toHaveValue("");
+});
+
+test("حفظ برند و دسته در تغییر انتخاب و تب",async({page,baseURL})=>{
+  await fixture(page,baseURL);
+  const entries=["بهار","پاییز"].map((name,i)=>({...category,description:"",id:"c"+i,logo_url:"",position:i,is_featured:false,name}));
+  await page.route("**/admin/brands",r=>r.fulfill({json:{data:entries}}));
+  await page.route("**/admin/categories",r=>r.fulfill({json:{data:entries}}));
+  await page.goto("/admin/products");
+  const tabs=page.getByRole("group",{name:"بخش‌های محصولات"});
+  await tabs.getByText("برندها").click();
+  let prompts=0;
+  page.on("dialog",async dialog=>{
+    prompts++;
+    if(prompts===3||prompts===5)await dialog.accept();else await dialog.dismiss();
+  });
+  const brand=page.locator(".brand-editor input:not([type=file])").first();
+  await brand.fill("بهار تازه");
+  await page.locator(".brand-list button").last().click();
+  await expect(brand).toHaveValue("بهار تازه");
+  await tabs.getByText("دسته‌بندی‌ها").click();
+  await expect(brand).toHaveValue("بهار تازه");
+  await tabs.getByText("دسته‌بندی‌ها").click();
+  const field=page.locator(".category-editor").getByLabel("نام دسته",{exact:true});
+  await field.fill("نو");
+  await page.locator(".category-list button").last().click();
+  await expect(field).toHaveValue("نو");
+  await page.locator(".category-list button").last().click();
+  await expect(field).toHaveValue("پاییز");
+  await tabs.getByText("برندها").click();
+  await expect(brand).toHaveValue("بهار");
+  expect(prompts).toBe(5);
+  await verifyViewport(page);
+});
+
+test("حفظ قیمت و عکس در تغییر حالت محصول",async({page,baseURL})=>{
+  const writes=await fixture(page,baseURL);
+  await page.goto("/admin/products");
+  await page.getByRole("button",{name:"محصول جدید",exact:true}).click();
+  const form=page.locator("#product-create-form");
+  await form.locator("input[name=name]").fill("کفش ورزشی");
+  await form.getByLabel("قیمت فروش به تومان").fill("۱۲۳٫۵");
+  await form.locator("input[name=on_hand]").fill("7");
+  const toggle=form.getByLabel("این محصول چند رنگ، سایز یا مدل دارد");
+  await toggle.check();
+  const matrix=form.locator("#variant-matrix");
+  await matrix.getByText("افزودن نوع تنوع",{exact:false}).click();
+  await matrix.getByRole("button",{name:"رنگ",exact:true}).click();
+  await matrix.getByPlaceholder("مثلاً مشکی یا ۲۵۶ گیگ").fill("آبی");
+  await matrix.getByRole("button",{name:"آبی",exact:true}).click();
+  await expect(matrix.getByLabel("قیمت آبی")).toHaveValue("123.5");
+  await expect(matrix.getByLabel("موجودی آبی")).toHaveValue("0");
+  await matrix.getByLabel("موجودی آبی").fill("2");
+  await matrix.getByLabel("انتخاب عکس‌های آبی").setInputFiles({
+    name:"blue.png",mimeType:"image/png",
+    buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64"),
+  });
+  const image=matrix.getByAltText("blue.png");
+  await expect(image).toBeVisible();
+  await toggle.uncheck();
+  await expect(matrix).toBeHidden();
+  await expect(form.locator("input[name=on_hand]")).toHaveValue("7");
+  await expect(form.locator("input[name=price_rial]")).toHaveValue("1235");
+  expect(await form.evaluate(f=>new FormData(f as HTMLFormElement).has("variant_rows"))).toBe(false);
+  const save=page.getByRole("button",{name:"ذخیره",exact:true});
+  let confirmed=false;
+  page.once("dialog",async d=>{confirmed=d.message().includes("محصول ساده");await d.dismiss()});
+  await save.click();
+  expect(confirmed).toBe(true);
+  await toggle.check();
+  await expect(image).toBeVisible();
+  await expect(matrix.getByLabel("موجودی آبی")).toHaveValue("2");
+  await matrix.getByLabel("قیمت مشترک (تومان)").fill("۲۵۰٫۵");
+  await save.click();
+  await expect(matrix.getByLabel("قیمت مشترک (تومان)")).toBeFocused();
+  expect(writes.filter(w=>w.path==="/products"&&w.method==="POST")).toHaveLength(0);
+  await matrix.getByRole("button",{name:/اعمال روی/}).click();
+  await expect(matrix.getByLabel("قیمت آبی")).toHaveValue("250.5");
+  await expect.poll(()=>form.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await expect.poll(()=>matrix.locator(".matrix-scroll").evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await matrix.locator(".matrix-scroll").evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  await expect(matrix.getByLabel("موجودی آبی")).toBeInViewport({ratio:0.95});
+  await expect(image).toBeInViewport({ratio:0.95});
+  await matrix.locator(".matrix-scroll").screenshot({scale:"css",path:"/tmp/variant-create-"+test.info().project.name+".png"});
+});
+
+test("ساخت و انتخاب دسته و برند داخل فرم محصول",async({page,baseURL},info)=>{
+  const writes=await fixture(page,baseURL);
+  const added:{name:string;parent_id?:string;slug:string}[]=[];
+  await page.route("**/admin/categories",async route=>{
+    if(route.request().method()==="GET")return route.fulfill({json:{data:[category]}});
+    const body=route.request().postDataJSON();
+    added.push(body);
+    return route.fulfill({json:{data:{id:"c2",name:body.name,slug:body.slug}}});
+  });
+  await page.route("**/admin/categories/c2/attributes",route=>route.fulfill({json:{data:[]}}));
+  await page.route("**/admin/brands",async route=>{
+    if(route.request().method()==="GET")return route.fulfill({json:{data:[]}});
+    const body=route.request().postDataJSON();
+    added.push(body);
+    return route.fulfill({json:{data:{id:"b2",...body}}});
+  });
+  await page.goto("/admin/products");
+  await page.getByRole("button",{name:"محصول جدید",exact:true}).click();
+  const form=page.locator("#product-create-form");
+  await form.locator('[name="name"]').fill("جاروبرقی شارژی");
+  const dialog=page.getByRole("dialog");
+  await form.getByRole("button",{name:"جست‌وجو یا افزودن دسته"}).click();
+  await dialog.getByLabel("نام دسته").fill("شارژی");
+  await dialog.getByLabel("دستهٔ بالاتر").selectOption("c1");
+  await expect.poll(()=>dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await dialog.screenshot({path:"/tmp/reference-"+info.project.name+".png",scale:"css"});
+  await dialog.getByRole("button",{name:"افزودن و انتخاب دسته"}).click();
+  await expect(form.locator('[name="category_id"]')).toHaveValue("c2");
+  expect(added[0]).toMatchObject({name:"شارژی",parent_id:"c1"});
+  const brand=form.getByRole("button",{name:"جست‌وجو یا افزودن برند"});
+  await brand.click();
+  await dialog.getByLabel("نام برند").fill("کیان");
+  page.once("dialog",d=>d.dismiss());
+  await page.keyboard.press("Escape");
+  await expect(dialog.getByLabel("نام برند")).toHaveValue("کیان");
+  await dialog.getByRole("button",{name:"افزودن و انتخاب برند"}).click();
+  await expect(form.locator('[name="brand_id"]')).toHaveValue("b2");
+  await brand.click();
+  await dialog.getByLabel("نام برند").fill(" كيان ");
+  await dialog.getByRole("button",{name:"انتخاب برند",exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+  expect(added).toHaveLength(2);
+  expect(writes.filter(w=>w.path==="/products")).toHaveLength(0);
+  await expect(form.locator('[name="name"]')).toHaveValue("جاروبرقی شارژی");
+  await page.getByRole("button",{name:"ذخیره",exact:true}).click();
+  await expect.poll(()=>writes.find(w=>w.path==="/products")?.body).toMatchObject({category_id:"c2",brand_id:"b2"});
+});
+
+test("مسیر تصویر دسته و حفظ لوگوی ذخیره‌نشده",async({page,baseURL})=>{
+  await fixture(page,baseURL);
+  await page.route("**/api/v1/admin/permissions",route=>route.fulfill({json:{data:["content.read","settings.read","settings.write","catalog.read","catalog.write"]}}));
+  await page.route("**/commerce-editor.json",route=>route.fulfill({json:{version:1,features:{showcase:false,gallery:true}}}));
+  const second={...category,id:"c2",name:"کفش",slug:"shoes",description:"",parent_id:""};
+  await page.route("**/api/v1/admin/categories",route=>route.fulfill({json:{data:[category,second]}}));
+  await page.route("**/api/v1/categories",route=>route.fulfill({json:{data:[{...second,count:2}]}}));
+  await page.route("**/api/v1/storefront-palette",route=>route.fulfill({json:{data:[]}}));
+  await page.route("**/api/v1/store-profile",route=>route.fulfill({json:{data:{name:"نمونه",logo_url:"",menu_links:[],footer_links:[]}}}));
+  await page.route("**/media/logo.png",route=>route.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72"/>'}));
+  await page.route("**/api/v1/admin/store-profile/media",route=>route.fulfill({json:{data:{url:"/media/logo.png"}}}));
+  await page.goto("/admin/store?area=images");
+  const save=page.getByRole("button",{name:"ذخیره تصاویر و اینماد"});
+  await expect(save).toBeDisabled();
+  await page.getByLabel("لوگوی مشترک هدر و فوتر",{exact:true}).setInputFiles({name:"logo.png",mimeType:"image/png",buffer:Buffer.from("sample")});
+  await expect(save).toBeEnabled();
+  await page.getByText("تصاویر گالری و راهنمای خرید در قالب‌های سازگار").click();
+  const link=page.getByRole("link",{name:"ویرایش تصویر دستهٔ کفش"});
+  await expect(link).toHaveAttribute("href","/admin/products?area=categories&category=c2");
+  page.once("dialog",d=>d.dismiss());
+  await link.click();
+  await expect(save).toBeEnabled();
+  await expect(page.locator('.home-image-card img[src$="/media/logo.png"]')).toHaveCount(1);
+  page.once("dialog",d=>d.accept());
+  await link.click();
+  await expect(page.locator(".category-editor h3").first()).toHaveText("کفش",{timeout:15000});
+});
+
+test("ارسال با مبلغ تومانی، شناسه خودکار و حفظ هزینه قبلی",async({page,baseURL},info)=>{
+  await fixture(page,baseURL);
+  await page.route("**/api/v1/admin/permissions",r=>r.fulfill({json:{data:["settings.read","settings.write"]}}));
+  await page.route("**/api/v1/store-profile",r=>r.fulfill({json:{data:{name:"نمونه",menu_links:[],footer_links:[]}}}));
+  await page.route("**/commerce-editor.json",r=>r.fulfill({json:{version:1,features:{menu:false,announcement:false,gallery:false}}}));
+  const writes:Array<{method:string;data:Record<string,unknown>}>=[];
+  let reads=0;
+  await page.route("**/api/v1/admin/shipping-methods",r=>{
+    const method=r.request().method();
+    if(method==="GET"){
+      reads++;
+      return r.fulfill({json:{data:[{code:"post",name:"پست پیشتاز",base_price_rial:456789,free_from_subtotal_rial:20000000,is_active:true,delivery_note:"",provinces:[]}]}});
+    }
+    const data=r.request().postDataJSON();
+    writes.push({method,data});
+    return r.fulfill({json:{data}});
+  });
+  await page.goto("/admin/store");
+  await expect(page.getByText("شناسنامه عمومی فروشگاه")).toBeVisible();
+  expect(reads).toBe(0);
+  const links=page.getByRole("navigation",{name:"تنظیمات مرتبط"});
+  await expect(links.getByRole("link")).toHaveCount(2);
+  await expect(links.getByText("منو و تماس")).toHaveCount(0);
+  const shipping=page.getByRole("button",{name:"روش‌های ارسال"});
+  await shipping.click();
+  const post=page.getByRole("button",{name:/پست پیشتاز/});
+  await expect(post).toContainText("۴۵٬۶۷۸٫۹ تومان");
+  await post.click();
+  const cost=page.getByLabel("هزینه ثابت (تومان)");
+  const threshold=page.getByLabel(/حداقل خرید برای ارسال رایگان/);
+  const save=page.getByRole("button",{name:"ذخیره روش ارسال"});
+  await expect(cost).toHaveValue("۴۵٬۶۷۸٫۹");
+  await expect(threshold).toHaveValue("۲٬۰۰۰٬۰۰۰");
+  await expect(save).toBeDisabled();
+  await page.getByLabel("زمان تحویل و شرایط ارسال").fill("دو روز کاری");
+  await save.click();
+  await expect(page.getByText(/پست پیشتاز» ذخیره/)).toBeVisible();
+  expect(writes[0]).toMatchObject({method:"PUT",data:{code:"post",base_price_rial:456789,free_from_subtotal_rial:20000000}});
+  await page.getByRole("button",{name:"افزودن روش ارسال"}).click();
+  await page.getByLabel("نام روش ارسال").fill("پیک شهری");
+  await expect(page.getByLabel("شناسهٔ روش ارسال")).toBeHidden();
+  await cost.fill("۴۵٬۰۰۰");
+  await threshold.fill("۰");
+  await expect(save).toBeDisabled();
+  await threshold.fill("۱۰۰۰۰۰۰");
+  await page.getByLabel(/استان‌های تحت پوشش/).fill("تهران");
+  await page.getByRole("button",{name:"مشخصات فروشگاه"}).click();
+  await expect(cost).toBeHidden();
+  await shipping.click();
+  await expect(cost).toHaveValue("۴۵٬۰۰۰");
+  page.once("dialog",d=>d.dismiss());
+  await post.click();
+  await expect(cost).toHaveValue("۴۵٬۰۰۰");
+  await verifyViewport(page);
+  if(info.project.name==="mobile"){
+    const positions=await page.locator(".admin-topbar > *").evaluateAll(items=>items.map(item=>{
+      const r=item.getBoundingClientRect();
+      return r.y+r.height/2;
+    }));
+    expect(Math.max(...positions)-Math.min(...positions)).toBeLessThan(3);
+  }
+  await page.screenshot({path:info.outputPath("shipping.png"),fullPage:true});
+  await save.click();
+  await expect(page.getByText(/پیک شهری» ذخیره/)).toBeVisible();
+  expect(writes[1]).toMatchObject({method:"POST",data:{name:"پیک شهری",code:expect.stringMatching(/^ship-[a-f0-9]{16}$/),base_price_rial:450000,free_from_subtotal_rial:10000000,provinces:["تهران"]}});
+  expect(writes).toHaveLength(2);
+  await links.getByText("لوگو و اینماد").click();
+  await expect(page.getByText("اینماد پایین سایت")).toBeVisible();
+  await expect(page.locator(".home-image-card img")).toHaveCount(0);
+  await expect(page.getByText("پیش‌نمایش لینک استعلام اینماد")).toHaveCount(0);
+  await page.getByLabel("شناسهٔ رسمی اینماد").fill("123");
+  await page.getByLabel("کد رسمی اینماد").fill("code");
+  await expect(page.getByText("پیش‌نمایش لینک استعلام اینماد")).toHaveAttribute("href",/id=123&Code=code/);
+  const nav=page.getByRole("navigation",{name:"ویرایش فروشگاه"});
+  await expect(nav.getByText("مشخصات و ارسال")).toBeVisible();
+  await expect(nav.getByText("منو و تماس")).toBeHidden();
+  await expect(nav.getByText("اطلاعیه",{exact:true})).toBeHidden();
+  await verifyViewport(page);
 });

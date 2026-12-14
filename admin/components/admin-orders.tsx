@@ -10,7 +10,7 @@ import {EntityChangeHistory} from "./admin-change-history";
 import {FormEvent,useCallback,useEffect,useRef,useState} from "react";
 import {api} from "@/lib/api";
 import {useAdminPermissions} from "./admin-shell";
-import {toLatinDigits, faMoney} from "@/lib/format";
+import {toLatinDigits, formatToman as formatPrice} from "@/lib/format";
 import {ArrowUpLeft, ClipboardList, Plus, Printer, Search, Tag} from "lucide-react";
 
 import {PickList,RecallSearch} from "./stock-trace";
@@ -19,7 +19,7 @@ type OrderSummary={id:string;number:number;status:string;payment_status:string;t
 type Page<T>={items:T[];total:number;limit:number;offset:number};
 type OrderDetail=OrderSummary&{is_manual?:boolean;wallet_rial:number;allowed_shipment_statuses?:string[];subtotal_rial:number;shipping_rial:number;discount_rial:number;customer_note:string;address:{recipient_name:string;phone:string;province:string;city:string;address:string;postal_code:string};items:Array<{id:string;product_name:string;variant_title:string;sku:string;unit_price_rial:number;quantity:number;line_total_rial:number}>;payments:Array<{id:string;provider:string;authority:string;reference_number:string;status:string;amount_rial:number;verified_at?:string;created_at:string;events:Array<{type:string;created_at:string}>}>;shipments:Array<{id:string;carrier:string;tracking_code:string;status:string;shipped_at?:string;delivered_at?:string;created_at:string}>;history:Array<{from_status:string;to_status:string;reason:string;actor:string;created_at:string}>;refunds:Array<{id:string;status:string;amount_rial:number;provider_reference:string;created_at:string}>};
 
-const formatPrice = (rial: number) => `${faMoney.format(rial)} ریال`;
+
 const orderLabels:Record<string,string>={pending_payment:"در انتظار پرداخت",paid:"پرداخت‌شده",processing:"در حال آماده‌سازی",shipped:"ارسال‌شده",delivered:"تحویل‌شده",cancelled:"لغوشده",refunded:"بازپرداخت‌شده",partially_refunded:"بازپرداخت جزئی"};
 const paymentLabels:Record<string,string>={initiated:"آغازشده",pending:"در انتظار",succeeded:"موفق",failed:"ناموفق",cancelled:"لغوشده",refunded:"بازپرداخت‌شده",partially_refunded:"بازپرداخت جزئی"};
 const shipmentLabels:Record<string,string>={pending:"ثبت اولیه",ready:"آماده ارسال",shipped:"ارسال‌شده",delivered:"تحویل‌شده",returned:"مرجوع‌شده",cancelled:"لغوشده"};

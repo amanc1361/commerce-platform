@@ -6,7 +6,7 @@ import {api} from "@/lib/api";
 
 import {CustomerWallet} from "./customer-wallet";
 import {useAdminPermissions} from "./admin-shell";
-import {formatRial} from "@/lib/format";
+import {formatToman} from "@/lib/format";
 type Summary={count:number;gross:number;refunds:number;net:number;last:string|null};
 type Customer = {id:string; first_name:string; last_name:string; phone:string; orders:number};
 type Purchase = {id:string;number:number; created_at:string; status:string; total_rial:number; returns:number};
@@ -54,9 +54,9 @@ export function AdminCustomers(){
       <div className="inventory-pagination"><button disabled={!page} onClick={()=>{setCustomer(undefined);setPage(page-1);}}>قبلی</button><span>صفحه {(page+1).toLocaleString("fa-IR")}</span><button disabled={items.length<26} onClick={()=>{setCustomer(undefined);setPage(page+1);}}>بعدی</button></div>
     </div>
     <section className="inventory-detail"><header className="inventory-register-head"><h2>سابقه سفارش و مرجوعی</h2>{customer&&<bdi dir="ltr">{customer.phone}</bdi>}</header>
-      {customer&&<><CustomerWallet key={customer.id} customer={customer.id} manage={permissions.includes("wallet.write")}/>{summary&&<dl>{[["خرید موفق",summary.count.toLocaleString("fa-IR")],["مبلغ خرید",formatRial(summary.gross)],["بازپرداخت",formatRial(summary.refunds)],["خرید خالص",formatRial(summary.net)],["آخرین خرید موفق",summary.last?new Date(summary.last).toLocaleDateString("fa-IR"):"—"]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}<label>شماره سفارش<input value={number} onChange={e=>{setNumber(e.target.value);setHistoryPage(0)}}/></label></>}
+      {customer&&<><CustomerWallet key={customer.id} customer={customer.id} manage={permissions.includes("wallet.write")}/>{summary&&<dl>{[["خرید موفق",summary.count.toLocaleString("fa-IR")],["مبلغ خرید",formatToman(summary.gross)],["بازپرداخت",formatToman(summary.refunds)],["خرید خالص",formatToman(summary.net)],["آخرین خرید موفق",summary.last?new Date(summary.last).toLocaleDateString("fa-IR"):"—"]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}<label>شماره سفارش<input value={number} onChange={e=>{setNumber(e.target.value);setHistoryPage(0)}}/></label></>}
       {!customer?<p>برای مشاهده پرونده، مشتری را انتخاب کنید.</p>:!history?<p>در حال دریافت سابقه…</p>:history.length===0?<p>سابقه‌ای برای نمایش در دسترس نیست.</p>:
-      <div className="inventory-table-scroll"><table><caption>سفارش‌های مشتری</caption><thead><tr>{["سفارش","تاریخ","وضعیت","مبلغ (ریال)","درخواست مرجوعی"].map(t=><th key={t}>{t}</th>)}</tr></thead><tbody>{history.slice(0,25).map(row=><tr key={row.number}><td>{permissions.includes("orders.read")?<a href={`/admin/orders?order=${row.id}`}>{row.number.toLocaleString("fa-IR")}</a>:row.number.toLocaleString("fa-IR")}</td><td>{new Date(row.created_at).toLocaleDateString("fa-IR")}</td><td>{statuses[row.status]??row.status}</td><td>{row.total_rial.toLocaleString("fa-IR")}</td><td>{row.returns.toLocaleString("fa-IR")}</td></tr>)}</tbody></table></div>}
+      <div className="inventory-table-scroll"><table><caption>سفارش‌های مشتری</caption><thead><tr>{["سفارش","تاریخ","وضعیت","مبلغ سفارش","درخواست مرجوعی"].map(t=><th key={t}>{t}</th>)}</tr></thead><tbody>{history.slice(0,25).map(row=><tr key={row.number}><td>{permissions.includes("orders.read")?<a href={`/admin/orders?order=${row.id}`}>{row.number.toLocaleString("fa-IR")}</a>:row.number.toLocaleString("fa-IR")}</td><td>{new Date(row.created_at).toLocaleDateString("fa-IR")}</td><td>{statuses[row.status]??row.status}</td><td>{formatToman(row.total_rial)}</td><td>{row.returns.toLocaleString("fa-IR")}</td></tr>)}</tbody></table></div>}
     {customer&&<div><button disabled={!historyPage} onClick={()=>setHistoryPage(historyPage-1)}>قبلی</button><button disabled={!history||history.length<=25} onClick={()=>setHistoryPage(historyPage+1)}>بعدی</button></div>}
     </section>
   </section>;

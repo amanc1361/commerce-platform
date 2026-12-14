@@ -1,12 +1,12 @@
 package httpapi
 
 import (
+	"commerce-platform/backend/internal/operations"
+	"commerce-platform/backend/internal/stocktrace"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"commerce-platform/backend/internal/operations"
-	"commerce-platform/backend/internal/stocktrace"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -86,6 +86,13 @@ func TestStockTraceLifecycle(t *testing.T) {
 		call(server.receiveStock, "POST", id, string(raw), key, status)
 	}
 	uuid := func() string { return one(`SELECT gen_random_uuid()::text`) }
+	existing := variant("existing")
+	exec(`UPDATE inventory SET on_hand=2 WHERE variant_id=$1`, existing)
+	receipt(existing, stockReceipt{Mode: "serial", Codes: []string{user + "-a"}, Quantity: 1, Existing: true}, uuid(), 409)
+	receipt(existing, stockReceipt{Mode: "serial", Codes: []string{user + "-a", user + "-b"}, Quantity: 2, Existing: true}, uuid(), 204)
+	if got := one(`SELECT on_hand::text FROM inventory WHERE variant_id=$1`, existing); got != "2" {
+		t.Fatalf("existing stock counted twice: %s", got)
+	}
 	first := stockReceipt{Mode: "serial", Codes: []string{user + "-1", user + "-2"}, Quantity: 2}
 	key := uuid()
 	receipt(serial, first, key, 204)

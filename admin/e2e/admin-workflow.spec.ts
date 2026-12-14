@@ -59,8 +59,8 @@ test("bulk preview blocks invalid prices and saves only after confirmation", asy
   await page.goto("/admin/products");
   const row = page.locator("tbody tr").filter({ hasText: "V15-TEST" });
   await row.getByRole("checkbox").check();
-  const price = page.getByRole("textbox", { name: "قیمت گروهی به ریال" });
-  await price.fill("3000");
+  const price = page.getByRole("textbox", { name: "قیمت گروهی به تومان" });
+  await price.fill("300");
   await page.getByRole("button", { name: "بررسی و اعمال" }).click();
   const dialog = page.getByRole("dialog", { name: "پیش‌نمایش تغییرات گروهی" });
   await expect(dialog).toBeVisible();
@@ -68,9 +68,9 @@ test("bulk preview blocks invalid prices and saves only after confirmation", asy
   await expect(dialog.getByText("قیمت جدید از قیمت مقایسه‌ای بیشتر است.")).toBeVisible();
   expect(writes.filter(item => item.path === "/catalog/bulk")).toHaveLength(0);
   await dialog.getByRole("button", { name: "انصراف" }).click();
-  await price.fill("1500");
+  await price.fill("150");
   await page.getByRole("button", { name: "بررسی و اعمال" }).click();
-  await expect(dialog.getByText("۱٬۵۰۰ ریال", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("۱۵۰ تومان", { exact: true })).toBeVisible();
   await page.screenshot({ path: `/tmp/dyson-bulk-preview-${info.project.name}.png` });
   await dialog.getByRole("button", { name: "تأیید و ثبت تغییرات" }).click();
   await expect.poll(() => writes.filter(item => item.path === "/catalog/bulk").length).toBe(1);
@@ -129,8 +129,15 @@ test("editor saves only changed quick fields and reuses reference data", async (
     requests.push(url.pathname);
   });
   const variant = { id: "v1", sku: "V15-TEST", title: "آبی", barcode: "", is_active: true, weight_grams: null, price_rial: 1000, compare_at_rial: null, on_hand: 10, reserved: 1, options: {} };
+  const second = {...variant,id:"v2",sku:"V2",title:"سبز"};
+  await page.route("**/api/v1/admin/products/p1/variants/matrix", async route=>{
+    const {rows}=route.request().postDataJSON();
+    expect(rows.map((row:{id:string})=>row.id)).toEqual(["v2"]);
+    second.on_hand=rows[0].on_hand;
+    await route.fulfill({json:{data:{}}});
+  });
   await page.route("**/api/v1/admin/products/p1", route => route.fulfill({ json: { data: {
-    id: "p1", slug: "test-product", name: "جاروبرقی آزمایشی", model: "", brand_id: "", primary_category_id: "", state: "draft", short_description: "", description: "", category_ids: [], media: [], attributes: [], variants: [variant],
+    id: "p1", slug: "test-product", name: "جاروبرقی آزمایشی", model: "", brand_id: "", primary_category_id: "", state: "draft", short_description: "", description: "", category_ids: [], media: [], attributes: [], variants: [variant,second],
     seo: { title: "", description: "", canonical_url: "", robots: "index,follow", og_image_url: "" },
   } } }));
   await page.route("**/api/v1/admin/variants/v1/quick", async route => {
@@ -141,17 +148,77 @@ test("editor saves only changed quick fields and reuses reference data", async (
   });
   await page.goto("/admin/products");
   await page.getByRole("button", { name: "ویرایش کامل", exact: true }).click();
-  const quick = page.locator(".product-quick-stock");
+  const pricing=page.locator("#admin-product-variants");
+  const matrixButton=pricing.getByRole("button",{name:"رنگ، سایز و ویرایش گروهی"});
+  const quickButton=pricing.getByRole("button",{name:"ویرایش سریع",exact:true});
+  await expect(page.locator("#variant-matrix")).toBeHidden();
+  await expect(pricing.getByRole("heading",{name:"قیمت و موجودی"})).toHaveCount(1);
+  const quick = page.locator(".product-quick-stock form").first();
+  await expect(pricing.locator(".product-quick-stock form")).toHaveCount(1);
+  const selector=pricing.getByRole("combobox",{name:"انتخاب مدل"});
+  await quick.getByRole("spinbutton").fill("99");
+  await expect(selector).toBeDisabled();
+  await expect(matrixButton).toBeDisabled();
+  await quick.getByRole("button",{name:"لغو ویرایش"}).click();
+  await expect(quick.getByRole("spinbutton")).toHaveValue("10");
   await expect(quick.getByRole("button", { name: "ذخیره قیمت و موجودی" })).toBeVisible();
   const referenceCount = () => requests.filter(path => /\/(brands|categories|attributes)$/.test(path)).length;
   const baseline = referenceCount();
   const listBaseline = requests.filter(path => path === "/api/v1/admin/products").length;
+  const warranty = page.locator("#service-info input[name=provider]");
+  const pending = page.locator(".product-pending");
+  await page.route("**/api/v1/admin/products/p1/service-info", route => route.fulfill({json:{data:{}}}));
+  await warranty.fill("گارانتی آزمایشی");
   variant.on_hand = 8;
-  await quick.getByRole("textbox", { name: "مبلغ به ریال" }).fill("1500");
+  await quick.getByRole("textbox", { name: "قیمت فروش به تومان" }).fill("150");
   await quick.getByRole("button", { name: "ذخیره قیمت و موجودی" }).click();
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0]).toEqual({ price_rial: 1500 });
   await expect(quick.getByRole("spinbutton")).toHaveValue("8");
+  await expect(pending.getByRole("button")).toHaveCount(1);
+  await pending.getByRole("button",{name:"گارانتی و نصب"}).click();
+  await expect(warranty).toHaveValue("گارانتی آزمایشی");
+  let warned = false;
+  page.once("dialog", async dialog => { warned = dialog.type() === "confirm"; await dialog.dismiss(); });
+  await page.getByRole("button", { name:"بازگشت به محصولات", exact:true }).click();
+  expect(warned).toBe(true);
+  await expect(warranty).toHaveValue("گارانتی آزمایشی");
+  await page.getByRole("button",{name:"ذخیره اطلاعات خدمات محصول"}).click();
+  await expect(pending).toHaveCount(0);
+  await matrixButton.click();
+  const matrix = page.locator("#variant-matrix");
+  await expect(matrix).toBeVisible();
+  await expect(quick).toHaveCount(0);
+  await matrix.getByLabel("موجودی آبی").fill("12");
+  await expect(pending).toContainText("جدول تنوع‌ها");
+  await expect(quickButton).toBeDisabled();
+  await matrix.getByRole("checkbox",{name:"آبی",exact:true}).uncheck();
+  await matrix.getByRole("checkbox",{name:"سبز",exact:true}).check();
+  await matrix.getByLabel("موجودی هر مدل").fill("۱۷");
+  await expect(matrix.getByRole("button",{name:/ذخیره .* ردیف/})).toBeDisabled();
+  await matrix.getByRole("button",{name:/اعمال روی/}).click();
+  await matrix.getByRole("button",{name:/ذخیره .* ردیف/}).click();
+  await expect(matrix).toContainText("تغییرات ردیف‌های دیگر");
+  await expect(matrix.getByLabel("موجودی آبی")).toHaveValue("12");
+  expect(second.on_hand).toBe(17);
+  page.once("dialog", dialog=>dialog.accept());
+  await matrix.getByRole("button",{name:"لغو تغییرات جدول"}).click();
+  await expect(matrix.getByLabel("موجودی آبی")).toHaveValue("8");
+  await expect(pending).toHaveCount(0);
+  await pricing.getByRole("button",{name:"جزئیات و افزودن مدل"}).click();
+  await expect(matrix).toBeHidden();
+  await pricing.locator(".admin-variant-card summary").first().click();
+  await pricing.locator("input[name=sku]").first().fill("UNSAVED");
+  await expect(quickButton).toBeDisabled();
+  page.once("dialog", dialog=>dialog.accept());
+  await pricing.getByRole("button",{name:"لغو ویرایش مدل‌ها"}).click();
+  await quickButton.click();
+  await selector.selectOption("v2");
+  await expect(quick.getByRole("spinbutton")).toHaveValue("17");
+  await selector.selectOption("v1");
+  await expect(quick.getByRole("spinbutton")).toHaveValue("8");
+  await expect.poll(()=>pricing.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await pricing.screenshot({scale:"css",path:"/tmp/price-"+test.info().project.name+".png"});
   expect(referenceCount()).toBe(baseline);
   expect(requests.filter(path => path === "/api/v1/admin/products").length).toBe(listBaseline);
   await page.evaluate(() => window.scrollTo({top:0,behavior:"instant"}));
@@ -199,4 +266,109 @@ test("order tools follow the panel layout and reveal print actions after selecti
   await expect(page.locator(".admin-order-preparation")).toBeVisible();
   await expect(page.getByRole("button", { name: "فهرست جمع‌آوری اقلام", exact: true })).toBeVisible();
   await page.screenshot({ path: `/tmp/dyson-orders-selected-${info.project.name}.png`, fullPage: true });
+});
+
+for(const count of [0,1]){
+  test("pricing opens the relevant form with "+count+" models",async({page,baseURL})=>{
+    await setup(page,baseURL!);
+    const variant={id:"v1",title:"معمولی",sku:"S1",is_active:true,price_rial:10000,on_hand:4,reserved:0,options:{}};
+    await page.route("**/api/v1/admin/products/p1",route=>route.fulfill({json:{data:{
+      id:"p1",slug:"single",name:"نمونه",model:"",brand_id:"",primary_category_id:"",state:"draft",
+      category_ids:[],media:[],attributes:[],description:"",short_description:"",variants:count?[variant]:[],
+      seo:{title:"",description:"",canonical_url:"",robots:"index,follow",og_image_url:""},
+    }}}));
+    await page.goto("/admin/products");
+    await page.getByRole("button",{name:"ویرایش کامل",exact:true}).click();
+    const pricing=page.locator("#admin-product-variants");
+    await expect(pricing).toBeVisible();
+    await expect(pricing.getByRole("combobox",{name:"انتخاب مدل"})).toHaveCount(0);
+    await expect(pricing.locator("#variant-matrix")).toBeHidden();
+    if(count){
+      await expect(pricing.locator(".product-quick-stock form")).toBeVisible();
+      await expect(pricing.getByRole("spinbutton")).toHaveValue("4");
+      await expect(pricing.getByRole("button",{name:"ذخیره قیمت و موجودی"})).toBeDisabled();
+    }else{
+      await expect(pricing.locator("#variant-new input[name=sku]")).toBeVisible();
+      await expect(pricing.getByRole("button",{name:"ویرایش سریع"})).toHaveCount(0);
+    }
+  });
+}
+
+test("product references in editor survive conflicts and save only on explicit submit",async({page,baseURL})=>{
+  await setup(page,baseURL!);
+  const patches:Record<string,string>[]=[];
+  const item={id:"p1",slug:"single",name:"نمونه",model:"",brand_id:"",primary_category_id:"",state:"draft",
+    category_ids:[],media:[],attributes:[],description:"",short_description:"",variants:[],
+    seo:{title:"",description:"",canonical_url:"",robots:"index,follow",og_image_url:""}};
+  await page.route("**/api/v1/admin/products/p1",route=>{
+    if(route.request().method()==="PATCH"){
+      patches.push(route.request().postDataJSON());
+      Object.assign(item,patches[0]);
+    }
+    return route.fulfill({json:{data:item}});
+  });
+  await page.route("**/admin/brands",route=>{
+    if(route.request().method()==="GET")return route.fulfill({json:{data:[]}});
+    const body=route.request().postDataJSON();
+    if(body.slug!=="brand-two")return route.fulfill({status:409,json:{error:{message:"تکراری"}}});
+    return route.fulfill({json:{data:{id:"b1",...body}}});
+  });
+  await page.goto("/admin/products");
+  await page.getByRole("button",{name:"ویرایش کامل",exact:true}).click();
+  const dialog=page.getByRole("dialog");
+  await page.getByRole("button",{name:"جست‌وجو یا افزودن دسته"}).click();
+  await dialog.getByRole("button",{name:"جاروبرقی"}).click();
+  await expect(page.locator("select[name=primary_category_id]")).toHaveValue("c1");
+  await page.getByRole("button",{name:"جست‌وجو یا افزودن برند"}).click();
+  await dialog.getByLabel("نام برند").fill("برند دوم");
+  const add=dialog.getByRole("button",{name:"افزودن و انتخاب برند"});
+  await add.click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByLabel("نام برند")).toHaveValue("برند دوم");
+  await dialog.getByLabel("شناسهٔ انگلیسی").fill("brand-two");
+  await add.click();
+  await expect(page.locator("select[name=brand_id]")).toHaveValue("b1");
+  expect(patches).toHaveLength(0);
+  await page.getByRole("button",{name:"ذخیره",exact:true}).click();
+  await expect.poll(()=>patches).toEqual([expect.objectContaining({primary_category_id:"c1",brand_id:"b1"})]);
+});
+
+test("موجودی رهگیری‌شده و فارسی در جدول مدل‌ها",async({page,baseURL},info)=>{
+  await setup(page,baseURL!);
+  const base={sku:"V15-TEST",barcode:"",is_active:true,weight_grams:null,price_rial:1000,compare_at_rial:null,on_hand:10,reserved:2,options:{}};
+  const variants=[{...base,id:"v1",title:"سریالی",tracking_mode:"serial"},{...base,id:"v2",sku:"V2",title:"معمولی",tracking_mode:"none"}];
+  await page.route("**/api/v1/admin/products/p1",route=>route.fulfill({json:{data:{
+    id:"p1",slug:"test-product",name:"محصول",model:"",brand_id:"",primary_category_id:"",state:"draft",short_description:"",description:"",category_ids:[],media:[],attributes:[],variants,
+    seo:{title:"",description:"",canonical_url:"",robots:"index,follow",og_image_url:""}
+  }}}));
+  const writes:unknown[]=[];
+  await page.route("**/api/v1/admin/products/p1/variants/matrix",async route=>{
+    writes.push(route.request().postDataJSON().rows);
+    await route.fulfill({json:{data:{}}});
+  });
+  await page.goto("/admin/products");
+  await page.getByRole("button",{name:"ویرایش کامل",exact:true}).click();
+  const quick=page.locator(".product-quick-stock");
+  await expect(quick.getByRole("link",{name:"مدیریت سریال‌ها"})).toBeVisible();
+  await expect(quick.getByRole("spinbutton")).toHaveCount(0);
+  await page.getByRole("button",{name:"رنگ، سایز و ویرایش گروهی"}).click();
+  const matrix=page.locator("#variant-matrix");
+  await matrix.getByLabel("انتخاب همه").check();
+  await matrix.getByLabel("موجودی هر مدل").fill("۵");
+  await expect(matrix.getByRole("button",{name:/اعمال روی/})).toBeDisabled();
+  await matrix.getByLabel("موجودی هر مدل").fill("");
+  await matrix.getByLabel("قیمت سریالی").fill("۱٬۲۳۴٫۵");
+  const count=matrix.getByLabel("موجودی معمولی");
+  const save=matrix.getByRole("button",{name:/ذخیره .* ردیف/});
+  await count.fill("");
+  await expect(save).toBeDisabled();
+  await count.fill("۱");
+  await expect(save).toBeDisabled();
+  await count.fill("۷");
+  await save.scrollIntoViewIfNeeded();
+  await page.screenshot({path:info.outputPath("managed-models.png")});
+  await save.click();
+  await expect.poll(()=>writes.length).toBe(1);
+  expect(writes[0]).toMatchObject([{id:"v1",price_rial:12345,on_hand:10},{id:"v2",price_rial:1000,on_hand:7}]);
+  expect(writes[0]).not.toEqual(expect.arrayContaining([expect.objectContaining({priceText:expect.anything()})]));
 });

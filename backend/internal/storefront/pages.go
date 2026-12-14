@@ -3,6 +3,7 @@ package storefront
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // PageDefinition is supplied by the theme, never designed in the admin panel.
@@ -75,6 +76,15 @@ func ValidatePages(pages []PageDefinition, m Manifest) error {
 	return nil
 }
 
+func isSource(value string) bool {
+	key, ok := strings.CutPrefix(value, "{{")
+	if !ok {
+		return false
+	}
+	key, ok = strings.CutSuffix(key, "}}")
+	return ok && bindingTypes[key] != ""
+}
+
 // MigratePage preserves merchant values, SEO and repeated content. Any value
 // without a destination stops activation; it is never silently discarded.
 func MigratePage(old Document, p PageDefinition, m Manifest) (Document, error) {
@@ -105,6 +115,11 @@ func MigratePage(old Document, p PageDefinition, m Manifest) (Document, error) {
 			target = nil
 		}
 		for key, value := range s.Settings {
+			// Bindings are part of the design, not merchant-authored text.
+			// A new release may change, remove or replace one with a static field.
+			if isSource(value) {
+				continue
+			}
 			dest, destKey := target, key
 			for _, mapping := range p.FieldMap {
 				if mapping.FromSection == s.ID && mapping.FromField == key {
@@ -127,6 +142,12 @@ func MigratePage(old Document, p PageDefinition, m Manifest) (Document, error) {
 			if !allowed {
 				if value != "" {
 					return next, fmt.Errorf("فیلد %s.%s در قالب جدید مقصد ندارد", s.ID, key)
+				}
+				continue
+			}
+			if isSource(dest.Settings[destKey]) {
+				if value != "" {
+					return next, fmt.Errorf("فیلد %s.%s به دادهٔ زنده متصل شده است. برای حفظ محتوای قبلی، آن را به یک فیلد ثابت نگاشت کنید", s.ID, key)
 				}
 				continue
 			}

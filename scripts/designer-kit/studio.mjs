@@ -1,0 +1,150 @@
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {createHash,randomBytes} from "node:crypto";
+import {openSection,savedSections} from "./saved-sections.mjs";
+import {bindingOptions} from "@commerce/next-storefront/theme-tools";
+import {convert} from "./conversion.mjs";
+
+const token=randomBytes(32).toString("hex");
+const assets=new Map([
+  ["/",["scripts/studio.html","text/html; charset=utf-8"]],
+  ["/studio.js",["scripts/studio.js","text/javascript; charset=utf-8"]],
+  ["/regular.woff",["public/assets/sans-fa.woff","font/woff"]],
+  ["/bold.woff",["public/assets/sans-fa-bold.woff","font/woff"]],
+]);
+const hash=value=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
+// Only embed local public images. The frame cannot request external resources.
+function localImages(fields){
+  const images={};
+  const root=fs.realpathSync("public")+path.sep;
+  const types=new Map(Object.entries({".svg":"svg+xml",".jpg":"jpeg",".jpeg":"jpeg",".png":"png",".webp":"webp",".gif":"gif",".avif":"avif"}));
+  let remaining=8*1024*1024;
+  for(const {key,type,value} of fields){
+    if(type!=="image"||typeof value!=="string"||!/^\/(?!\/)/.test(value))continue;
+    try{
+      const file=fs.realpathSync(path.resolve(root,"."+decodeURIComponent(value.split(/[?#]/)[0])));
+      const format=types.get(path.extname(file).toLowerCase());
+      if(!format||!file.startsWith(root))continue;
+      const stat=fs.statSync(file);
+      if(!stat.isFile()||stat.size>remaining)continue;
+      remaining-=stat.size;
+      images[key]="data:image/"+format+";base64,"+fs.readFileSync(file,"base64");
+    }catch{ /* Missing files are flagged in the field list. */ }
+  }
+  return images;
+}
+function prepareEdits(fields,edits={}){
+  const values={},uploads=[];
+  let bytes=0;
+  for(const {key,type,options} of fields){
+    if(!Object.hasOwn(edits,key))continue;
+    const value=edits[key];
+    if(value&&typeof value==="object"&&options.some(option=>option.key===value.source)){
+      values[key]="{{"+value.source+"}}";
+      continue;
+    }
+    if(typeof value!=="string"||value.includes("{{"))throw Error("منبع داده را از فهرست همان فیلد انتخاب کنید.");
+    if(type==="image"&&!value)throw Error("برای قطع اتصال تصویر، ابتدا یک عکس جایگزین انتخاب کنید.");
+    if(type!=="image"){
+      if(value.length>12000)throw Error("متن فیلد بیش از حد طولانی است.");
+      values[key]=value;
+      continue;
+    }
+    const match=/^data:image\/(png|jpeg|webp);base64,/.exec(value);
+    if(!match)throw Error("تصویر باید PNG، JPEG یا WebP باشد.");
+    const buffer=Buffer.from(value.slice(match[0].length),"base64");
+    const format=match[1];
+    const valid=format==="png"?buffer.subarray(0,8).toString("hex")==="89504e470d0a1a0a":
+      format==="jpeg"?buffer.subarray(0,3).toString("hex")==="ffd8ff":
+      buffer.toString("latin1",0,4)==="RIFF"&&buffer.toString("latin1",8,12)==="WEBP";
+    if(!valid)throw Error("محتوای تصویر با نوع آن سازگار نیست.");
+    bytes+=buffer.length;
+    if(bytes>8*1024*1024)throw Error("حجم کل تصاویر جایگزین حداکثر ۸ مگابایت است.");
+    values[key]="/studio-"+randomBytes(12).toString("hex")+"."+format;
+    uploads.push({file:"public"+values[key],buffer});
+  }
+  return {values,uploads};
+}
+let preview;
+function handle(input,apply){
+  const {id,label,kind,jsx,css}=input;
+  const existing=input.existing===true?openSection({kind,id}):null;
+  if(!existing&&(typeof id!=="string"||typeof label!=="string"||!label.trim()||label.length>100||
+     !/^[a-z][a-z0-9-]{0,49}$/.test(id)))throw Error("نام بخش یا شناسه معتبر نیست.");
+  if(!existing&&(typeof jsx?.name!=="string"||!/^[\w.-]+\.[jt]sx$/i.test(jsx?.name)||typeof jsx?.text!=="string"||
+     (css&&(typeof css.name!=="string"||!/^[\w-]+\.css$/.test(css.name)||typeof css.text!=="string"))))
+    throw Error("یک فایل JSX یا TSX و در صورت نیاز یک فایل CSS هم‌نام با مسیر واردشده انتخاب کنید.");
+  const digest=hash([existing?.revision,id,label,kind,jsx,css,...["manifest.json","pages.json","imported.ts","index.tsx"].map(f=>fs.readFileSync("theme/"+f,"utf8"))]);
+  if(apply&&(!preview||preview.digest!==digest||input.ticket!==preview.ticket))
+    throw Error("فایل‌ها یا پروژه تغییر کرده‌اند. بررسی را دوباره اجرا کنید.");
+  const {values,uploads}=apply?prepareEdits(preview.fields,input.edits):{values:{},uploads:[]};
+  const created=[];
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"commerce-studio-"));
+  try{
+    let file;
+    if(!existing){
+      file=path.join(dir,jsx.name);
+      fs.writeFileSync(file,jsx.text);
+      if(css)fs.writeFileSync(path.join(dir,css.name),css.text);
+    }
+    for(const {file,buffer} of uploads){
+      const fd=fs.openSync(file,"wx");
+      created.push(file);
+      try{fs.writeFileSync(fd,buffer)}finally{fs.closeSync(fd)}
+    }
+    const result=existing
+      ? (apply?existing.save(values,input.labels):existing.result)
+      : convert({file,id,values,label:label.trim(),kind,apply,preview:!apply,labels:apply?input.labels:{}});
+    if(!existing&&!apply&&css&&!result.files.some(f=>f.endsWith(".css")))throw Error("فایل CSS انتخاب شده ولی در کامپوننت وارد نشده است.");
+    if(apply){preview=undefined;result.files.push(...created);return result}
+    for(const f of result.fields){
+      f.options=bindingOptions(kind,f.type);
+      f.source=f.options.find(o=>f.value==="{{"+o.key+"}}")?.key;
+    }
+    result.preview.images=localImages(result.fields);
+    preview={digest,fields:result.fields,ticket:randomBytes(16).toString("hex")};
+    return {...result,ticket:preview.ticket};
+  }catch(error){
+    for(const file of created)fs.unlinkSync(file);
+    throw Error(error.message.replaceAll(dir+path.sep,""));
+  }finally{fs.rmSync(dir,{recursive:true,force:true})}
+}
+
+const server=http.createServer(async(req,res)=>{
+  const host="127.0.0.1:"+server.address().port;
+  res.setHeader("Cache-Control","no-store");
+  res.setHeader("X-Content-Type-Options","nosniff");
+  res.setHeader("Content-Security-Policy","default-src 'self'; img-src data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+  function json(status,value){
+    res.writeHead(status,{"Content-Type":"application/json; charset=utf-8"});
+    res.end(JSON.stringify(value));
+  }
+  if(req.headers.host!==host)return json(403,{});
+  try{
+    if(req.method==="GET"&&req.url==="/sections")return json(200,savedSections());
+    if(req.method==="GET"&&req.url==="/sample"){
+      const sample=name=>({name,text:fs.readFileSync("scripts/"+name,"utf8")});
+      return json(200,{jsx:sample("cover.jsx"),css:sample("cover.css")});
+    }
+    if(req.method==="GET"&&assets.has(req.url)){
+      const [file,type]=assets.get(req.url);
+      const data=fs.readFileSync(file);
+      res.setHeader("Content-Type",type);
+      return res.end(req.url==="/"?data.toString().replace("__TOKEN__",token):data);
+    }
+    if(req.method!=="POST"||!["/review","/apply"].includes(req.url))return json(404,{});
+    if(req.headers.origin!=="http://"+host||req.headers["x-studio-token"]!==token||
+       req.headers["content-type"]!=="application/json")return json(403,{});
+    const chunks=[];
+    let size=0;
+    for await(const chunk of req){
+      size+=chunk.length;
+      if(size>(req.url==="/apply"?13:1)*1048576)return json(413,{error:"حجم فایل‌های طراحی یا تصاویر بیش از حد مجاز است."});
+      chunks.push(chunk);
+    }
+    json(200,handle(JSON.parse(Buffer.concat(chunks).toString()),req.url==="/apply"));
+  }catch(error){json(422,{error:error.message})}
+});
+server.listen(0,"127.0.0.1",()=>console.log("Design Studio  http://127.0.0.1:"+server.address().port));

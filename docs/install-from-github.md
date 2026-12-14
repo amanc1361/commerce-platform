@@ -72,3 +72,14 @@ sudo python3 /path/to/repair-source-permissions.py /opt/commerce/shop.example.co
 ```
 
 ابزار فقط helper محلی checkout را اصلاح می‌کند و قفل ایمیج‌های نصب ناموفق را با نام زمان‌دار داخل `.store` نگه می‌دارد تا اجرای مجدد نصب، تصاویر را از همان commitهای قبلی با مجوز صحیح بازسازی کند. دستور اصلی نصب را با همان کلید SSH و همان مخزن‌ها، refها و دامنه تکرار کنید. دیتابیس، Redis، volumeها و کلیدها حذف یا عوض نمی‌شوند. ابزار برای نصب دارای `.store/active` یا نصب تکمیل‌شده اجرا نمی‌شود؛ تعمیر نصب فعال نیازمند برنامه ارتقای جداست.
+
+## فرانت با متغیر COMMERCE_API_ORIGIN
+
+بعضی فرانت‌های مستقل (از جمله نسخه بررسی‌شده آجیل مولودی) مسیر `/api/v1` را در کد به origin اضافه می‌کنند و به‌جای `INTERNAL_API_URL` از `COMMERCE_API_ORIGIN` می‌خوانند. سرویس storefront در هر دو Compose مستقل و مشترک اکنون هر دو قرارداد را دریافت می‌کند:
+
+```text
+INTERNAL_API_URL=http://backend:8080/api/v1
+COMMERCE_API_ORIGIN=http://backend:8080
+```
+
+برای فرانت دوم نباید `/api/v1` را دوباره داخل COMMERCE_API_ORIGIN قرار داد. خطای `ECONNREFUSED 127.0.0.1:18880` با origin پیش‌فرض محیط توسعه، با اصلاح همین متغیر زمان اجرا و recreate فقط storefront بررسی می‌شود؛ وجود خطاهای مستقل در route یا manifest هنوز نیازمند بررسی جداگانه است.

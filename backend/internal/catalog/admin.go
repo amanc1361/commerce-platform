@@ -7,6 +7,7 @@ import (
 
 	"commerce-platform/backend/internal/changehistory"
 	"commerce-platform/backend/internal/domain"
+	"commerce-platform/backend/internal/stocktrace"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -48,6 +49,8 @@ type AdminProductSEO struct {
 }
 
 type AdminVariant struct {
+	Weighted      bool              `json:"weighted"`
+	TrackingMode  string            `json:"tracking_mode"`
 	ID            string            `json:"id"`
 	SKU           string            `json:"sku"`
 	Title         string            `json:"title"`
@@ -94,6 +97,8 @@ type ProductUpdate struct {
 }
 
 type VariantInput struct {
+	PreviousStock *int
+	KeepStock     bool
 	SKU           string
 	Title         string
 	Barcode       string
@@ -132,14 +137,14 @@ func (s *AdminService) Product(ctx context.Context, id string) (AdminProduct, er
 	}
 	rows.Close()
 	p.Variants = []AdminVariant{}
-	rows, err = s.db.Query(ctx, `SELECT v.id::text,v.sku,v.title,COALESCE(v.barcode,''),v.is_active,v.weight_grams,vp.price_rial,vp.compare_at_rial,COALESCE(i.on_hand,0),COALESCE(i.reserved,0) FROM product_variants v LEFT JOIN variant_prices vp ON vp.variant_id=v.id LEFT JOIN inventory i ON i.variant_id=v.id WHERE v.product_id=$1 ORDER BY v.created_at,v.id`, id)
+	rows, err = s.db.Query(ctx, `SELECT v.id::text,v.sku,v.title,COALESCE(v.barcode,''),v.is_active,v.weight_grams,vp.price_rial,vp.compare_at_rial,COALESCE(i.on_hand,0),COALESCE(i.reserved,0),v.sale_step_grams IS NOT NULL,v.tracking_mode FROM product_variants v LEFT JOIN variant_prices vp ON vp.variant_id=v.id LEFT JOIN inventory i ON i.variant_id=v.id WHERE v.product_id=$1 ORDER BY v.created_at,v.id`, id)
 	if err != nil {
 		return p, err
 	}
 	for rows.Next() {
 		var v AdminVariant
 		v.Options = map[string]string{}
-		if err = rows.Scan(&v.ID, &v.SKU, &v.Title, &v.Barcode, &v.IsActive, &v.WeightGrams, &v.PriceRial, &v.CompareAtRial, &v.OnHand, &v.Reserved); err != nil {
+		if err = rows.Scan(&v.ID, &v.SKU, &v.Title, &v.Barcode, &v.IsActive, &v.WeightGrams, &v.PriceRial, &v.CompareAtRial, &v.OnHand, &v.Reserved, &v.Weighted, &v.TrackingMode); err != nil {
 			rows.Close()
 			return p, err
 		}
@@ -199,6 +204,17 @@ func (s *AdminService) UpdateProduct(ctx context.Context, id string, in ProductU
 	defer tx.Rollback(ctx)
 	if err := changehistory.SetActor(ctx, tx); err != nil {
 		return err
+	}
+	if in.State == "active" && in.PrimaryCategoryID != nil {
+		var publishing bool
+		if err := tx.QueryRow(ctx, "SELECT state!='active' OR primary_category_id IS DISTINCT FROM $2::uuid FROM products WHERE id=$1 FOR UPDATE", id, *in.PrimaryCategoryID).Scan(&publishing); err != nil {
+			return err
+		}
+		if publishing {
+			if err := checkFeatures(ctx, tx, id, *in.PrimaryCategoryID); err != nil {
+				return err
+			}
+		}
 	}
 	tag, err := tx.Exec(ctx, `UPDATE products SET slug=$2,name=$3,model=NULLIF($4,''),brand_id=$5,primary_category_id=$6,short_description=NULLIF($7,''),description=NULLIF($8,''),state=$9::product_state,published_at=CASE WHEN $9::text='active' THEN COALESCE(published_at,now()) ELSE published_at END,updated_at=now() WHERE id=$1`, id, in.Slug, in.Name, in.Model, in.BrandID, in.PrimaryCategoryID, in.ShortDescription, in.Description, in.State)
 	if err != nil {
@@ -280,6 +296,17 @@ func (s *AdminService) UpdateVariant(ctx context.Context, id string, in VariantI
 	if err != nil {
 		return err
 	}
+	if !in.KeepStock && in.PreviousStock != nil && *in.PreviousStock != oldOnHand {
+		return stocktrace.ErrStockChanged
+	}
+	if in.KeepStock {
+		in.OnHand = oldOnHand
+	}
+	if in.OnHand != oldOnHand {
+		if err := stocktrace.RequireManualStock(ctx, tx, id); err != nil {
+			return err
+		}
+	}
 	if in.OnHand < reserved {
 		return ErrInventoryBelowReserved
 	}
@@ -290,7 +317,7 @@ func (s *AdminService) UpdateVariant(ctx context.Context, id string, in VariantI
 	if err == nil && (oldPrice == nil || *oldPrice != in.PriceRial || !sameOptionalInt64(oldCompare, in.CompareAtRial)) {
 		_, err = tx.Exec(ctx, `INSERT INTO price_history(variant_id,price_rial,compare_at_rial) VALUES($1,$2,$3)`, id, in.PriceRial, in.CompareAtRial)
 	}
-	if err == nil {
+	if err == nil && !in.KeepStock && oldOnHand != in.OnHand {
 		_, err = tx.Exec(ctx, `INSERT INTO inventory(variant_id,on_hand) VALUES($1,$2) ON CONFLICT(variant_id) DO UPDATE SET on_hand=$2,updated_at=now()`, id, in.OnHand)
 	}
 	if err == nil && oldOnHand != in.OnHand {
@@ -306,6 +333,10 @@ func (s *AdminService) UpdateVariant(ctx context.Context, id string, in VariantI
 }
 
 func (s *AdminService) QuickUpdateVariant(ctx context.Context, id string, price *int64, onHand *int) error {
+	return s.QuickUpdateVariantChecked(ctx, id, price, onHand, nil)
+}
+
+func (s *AdminService) QuickUpdateVariantChecked(ctx context.Context, id string, price *int64, onHand, previous *int) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
@@ -323,6 +354,19 @@ func (s *AdminService) QuickUpdateVariant(ctx context.Context, id string, price 
 		WHERE v.id=$1 FOR UPDATE OF v`, id).Scan(&oldOnHand, &reserved, &oldPrice, &compareAt)
 	if err != nil {
 		return err
+	}
+	if onHand != nil {
+		if err := stocktrace.RequireManualStock(ctx, tx, id); err != nil {
+			return err
+		}
+		// Reservations and sales can change inventory without locking the variant.
+		err = tx.QueryRow(ctx, `SELECT on_hand,reserved FROM inventory WHERE variant_id=$1 FOR UPDATE`, id).Scan(&oldOnHand, &reserved)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if previous != nil && *previous != oldOnHand {
+			return stocktrace.ErrStockChanged
+		}
 	}
 	if onHand != nil && *onHand < reserved {
 		return ErrInventoryBelowReserved
@@ -462,6 +506,10 @@ func (s *AdminService) SetProductAttributes(ctx context.Context, productID strin
 		return err
 	}
 	defer tx.Rollback(ctx)
+	var category string
+	if err := tx.QueryRow(ctx, "SELECT CASE WHEN state='active' THEN COALESCE(primary_category_id::text,'') ELSE '' END FROM products WHERE id=$1 FOR UPDATE", productID).Scan(&category); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(ctx, `DELETE FROM product_attribute_values WHERE product_id=$1`, productID); err != nil {
 		return err
 	}
@@ -477,6 +525,11 @@ func (s *AdminService) SetProductAttributes(ctx context.Context, productID strin
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO product_attribute_values(product_id,attribute_id,option_id,text_value,numeric_value,bool_value) VALUES($1,$2,$3,$4,$5,$6)`, productID, value.AttributeID, value.OptionID, value.TextValue, value.NumberValue, value.BoolValue)
 		if err != nil {
+			return err
+		}
+	}
+	if category != "" {
+		if err := checkFeatures(ctx, tx, productID, category); err != nil {
 			return err
 		}
 	}

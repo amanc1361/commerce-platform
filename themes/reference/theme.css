@@ -5,3 +5,10 @@
 
 
 .sf-footer a[href^="tel:"]{direction:ltr;unicode-bidi:isolate;display:inline-block}
+
+.sf-brand{display:inline-flex;align-items:center;gap:10px;overflow-wrap:anywhere}
+.sf-brand img{width:auto;height:44px;max-width:128px;object-fit:contain}
+.sf-header nav,.sf-footer nav{display:flex;flex-wrap:wrap;overflow-wrap:anywhere}
+.sf-footer nav{gap:12px 24px}
+.sf-announcement{padding:9px 16px;background:var(--sf-accent);color:white;text-align:center;overflow-wrap:anywhere}
+.sf-announcement a{margin-inline-start:12px;text-decoration:underline}

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"commerce-platform/backend/internal/catalog"
 	"commerce-platform/backend/internal/changehistory"
 	"commerce-platform/backend/internal/operations"
 	"github.com/go-chi/chi/v5"
@@ -113,22 +114,23 @@ func (s *Server) adminCreateCategory(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Slug             string  `json:"slug"`
-		Name             string  `json:"name"`
-		Model            string  `json:"model"`
-		BrandID          *string `json:"brand_id"`
-		CategoryID       *string `json:"category_id"`
-		ShortDescription string  `json:"short_description"`
-		Description      string  `json:"description"`
-		State            string  `json:"state"`
-		SKU              string  `json:"sku"`
-		VariantTitle     string  `json:"variant_title"`
-		PriceRial        int64   `json:"price_rial"`
-		CompareAtRial    *int64  `json:"compare_at_rial"`
-		OnHand           int     `json:"on_hand"`
-		WeightGrams      *int    `json:"weight_grams"`
-		ImageURL         string  `json:"image_url"`
-		ImageAlt         string  `json:"image_alt"`
+		Attributes       []catalog.ProductAttributeValue `json:"attributes"`
+		Slug             string                          `json:"slug"`
+		Name             string                          `json:"name"`
+		Model            string                          `json:"model"`
+		BrandID          *string                         `json:"brand_id"`
+		CategoryID       *string                         `json:"category_id"`
+		ShortDescription string                          `json:"short_description"`
+		Description      string                          `json:"description"`
+		State            string                          `json:"state"`
+		SKU              string                          `json:"sku"`
+		VariantTitle     string                          `json:"variant_title"`
+		PriceRial        int64                           `json:"price_rial"`
+		CompareAtRial    *int64                          `json:"compare_at_rial"`
+		OnHand           int                             `json:"on_hand"`
+		WeightGrams      *int                            `json:"weight_grams"`
+		ImageURL         string                          `json:"image_url"`
+		ImageAlt         string                          `json:"image_alt"`
 	}
 	if decodeJSON(w, r, &body) != nil {
 		return
@@ -176,6 +178,12 @@ func (s *Server) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
 	err = tx.QueryRow(r.Context(), `INSERT INTO products(slug,name,model,brand_id,primary_category_id,short_description,description,state,published_at)VALUES($1,$2,NULLIF($3,''),$4,$5,NULLIF($6,''),NULLIF($7,''),$8::product_state,CASE WHEN $8::text='active' THEN now() END)RETURNING id::text`, body.Slug, body.Name, strings.TrimSpace(body.Model), brand, category, strings.TrimSpace(body.ShortDescription), strings.TrimSpace(body.Description), body.State).Scan(&productID)
 	if err == nil && category != nil {
 		_, err = tx.Exec(r.Context(), `INSERT INTO product_categories(product_id,category_id)VALUES($1,$2)ON CONFLICT DO NOTHING`, productID, category)
+	}
+	if err == nil && len(body.Attributes) > 0 {
+		if category == nil || catalog.InsertCategoryValues(r.Context(), tx, productID, strings.TrimSpace(*body.CategoryID), body.Attributes) != nil {
+			problem(w, 422, "invalid_attributes", "ویژگی‌های محصول با دسته انتخاب‌شده سازگار نیستند. اطلاعات را بررسی کنید.")
+			return
+		}
 	}
 	var variantID string
 	if err == nil {
@@ -261,7 +269,7 @@ func (s *Server) adminProducts(w http.ResponseWriter, r *http.Request) {
 		ORDER BY rank,updated_at DESC,created_at,variant_id,product_id LIMIT $1 OFFSET $2
 	)
 	SELECT COALESCE(v.id::text,''),p.id::text,p.name,COALESCE(v.sku,''),p.state,COALESCE(v.is_active,false),
-		vp.price_rial,COALESCE(i.on_hand,0),COALESCE(i.reserved,0),COALESCE(media.url,''),p.updated_at,COALESCE(v.title,'')
+		vp.price_rial,COALESCE(i.on_hand,0),COALESCE(i.reserved,0),COALESCE(media.url,''),p.updated_at,COALESCE(v.title,''),v.sale_step_grams IS NOT NULL,COALESCE(v.tracking_mode,'none')
 	FROM page
 	JOIN products p ON p.id=page.product_id
 	LEFT JOIN product_variants v ON v.id=page.variant_id
@@ -280,16 +288,17 @@ func (s *Server) adminProducts(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	items := []map[string]any{}
 	for rows.Next() {
-		var id, productID, name, sku, state, image, title string
+		var weighted bool
+		var id, productID, name, sku, state, image, title, tracking string
 		var price *int64
 		var active bool
 		var onHand, reserved int
 		var updated any
-		if err = rows.Scan(&id, &productID, &name, &sku, &state, &active, &price, &onHand, &reserved, &image, &updated, &title); err != nil {
+		if err = rows.Scan(&id, &productID, &name, &sku, &state, &active, &price, &onHand, &reserved, &image, &updated, &title, &weighted, &tracking); err != nil {
 			problem(w, 500, "internal_error", "دریافت محصولات انجام نشد.")
 			return
 		}
-		items = append(items, map[string]any{"id": id, "product_id": productID, "name": name, "sku": sku, "title": title, "state": state, "is_active": active, "price_rial": price, "on_hand": onHand, "reserved": reserved, "image_url": image, "updated_at": updated})
+		items = append(items, map[string]any{"id": id, "product_id": productID, "name": name, "sku": sku, "title": title, "state": state, "is_active": active, "price_rial": price, "on_hand": onHand, "reserved": reserved, "weighted": weighted, "tracking_mode": tracking, "image_url": image, "updated_at": updated})
 	}
 	write(w, 200, map[string]any{"data": items})
 }

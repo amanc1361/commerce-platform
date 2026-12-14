@@ -50,6 +50,19 @@ footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;paddin
 <div class="path"><div><b>درباره ما و صفحات اختصاصی</b><small>هر کلید، یک صفحه مانند /pages/about است.</small></div><code class="inline">theme/content-pages.json</code></div>
 <div class="path"><div><b>متن و تصویر قابل مدیریت</b><small>فیلدهای فرم پنل را به قالب معرفی کنید.</small></div><code class="inline">theme/manifest.json</code></div>
 </div>
+<h3>استودیوی محلی طراحی</h3>
+<p>بعد از آماده‌سازی کیت، این دستور را اجرا کنید و نشانی محلی نمایش‌داده‌شده را باز کنید.</p>
+<div class="command"><code id="studio-command">npm run commerce:studio</code><button class="copy" type="button" data-copy="studio-command">کپی دستور</button></div>
+<p>نمونهٔ آماده یا یک کامپوننت ثابت JSX یا TSX همراه با CSS آن را انتخاب کنید. صفحه و نام بخش را تعیین کنید. در پیش‌نمایش موبایل یا دسکتاپ روی متن یا عکس بزنید، مقدار اولیه را تغییر دهید و نام فیلدها را برای فروشنده تنظیم کنید. عکس جایگزین با نام تازه ذخیره می‌شود. «افزودن به قالب محلی» فقط پروژهٔ شما را تغییر می‌دهد. تصویرهای محلی را در پوشهٔ public قرار دهید.</p>
+<p>برای تغییر بخش ساخته‌شده با مبدل، از فهرست «بخش‌های ذخیره‌شده» آن را باز کنید. با «ذخیرهٔ تغییرات بخش» محتوای همان بخش به‌روز می‌شود و عکس قبلی باقی می‌ماند.</p>
+<p>با انتخاب متن یا عکس، «منبع محتوا» را باز کنید. در صفحهٔ محصول می‌توانید نام، قیمت به تومان و عکس محصول را به طراحی وصل کنید. استودیو دادهٔ نمونه نمایش می‌دهد. برای قیمت و نشان فروشگاه، سرویس نصب، بک‌اند و پنل به‌روز لازم است.</p>
+<details><summary>تبدیل عکس و متن یک کامپوننت React به فیلدهای پنل</summary>
+<p>برای دیدن فهرست فیلدها، نمونهٔ همراه کیت را بررسی کنید. این فرمان چیزی را تغییر نمی‌دهد.</p>
+<div class="command"><code id="convert-command">npm run commerce:convert -- scripts/offer.jsx weekly "انتخاب هفته" home</code><button class="copy" type="button" data-copy="convert-command">کپی دستور</button></div>
+<p>برای پس‌زمینهٔ موبایل و دسکتاپ که در فایل CSS جداگانه تعریف شده است، نمونهٔ دوم را بررسی کنید.</p>
+<div class="command"><code id="cover-command">npm run commerce:convert -- scripts/cover.jsx cover "بنر اصلی" home</code><button class="copy" type="button" data-copy="cover-command">کپی دستور</button></div>
+<p>برای افزودن بخش به صفحهٔ اصلی در نسخهٔ محلی، پس از بررسی، <code dir="ltr">--apply</code> را به انتهای فرمان اضافه کنید. راهنمای فارسی شرایط تبدیل فایل خودتان را توضیح می‌دهد.</p>
+</details>
 <p class="help">قالب آماده دارید؟ ظاهر و کامپوننت‌های آن را به این پروژه منتقل کنید؛ اتصال محصول، سبد و تسویه موجود را حفظ کنید. نمونه اتصال در راهنمای کامل است.</p>
 <div class="actions"><a class="button secondary" href="AI-DESIGNER-PROMPT.fa.md">دستور آماده برای ابزار هوش مصنوعی ↗</a><a class="button secondary" href="START-HERE.fa.md">راهنمای کامل فارسی ↗</a></div>
 </section>

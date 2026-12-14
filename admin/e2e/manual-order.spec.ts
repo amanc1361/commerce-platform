@@ -60,8 +60,8 @@ test("operator creates an order, copies its link and reopens it from the order",
   await page.screenshot({ path: `/tmp/dyson-manual-order-form-${info.project.name}.png` });
   await dialog.getByRole("button", { name: "ادامه و تنظیم ارسال", exact: true }).click();
   await dialog.getByRole("combobox", { name: "روش ارسال", exact: true }).selectOption("standard");
-  await dialog.locator("label").filter({ hasText: "هزینه ارسال" }).getByRole("textbox").fill("50000");
-  await dialog.locator("label").filter({ hasText: "تخفیف سفارش" }).getByRole("textbox").fill("50000");
+  await dialog.locator("label").filter({ hasText: "هزینه ارسال" }).getByRole("textbox").fill("۵٬۰۰۰");
+  await dialog.locator("label").filter({ hasText: "تخفیف سفارش" }).getByRole("textbox").fill("۵٬۰۰۰");
   await dialog.getByRole("button", { name: "ثبت سفارش و ساخت لینک پرداخت", exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: `/tmp/dyson-manual-order-totals-${info.project.name}.png` });
   await expect(dialog.getByRole("heading", { name: "ثبت سفارش توسط مدیر", exact: true })).toBeInViewport();

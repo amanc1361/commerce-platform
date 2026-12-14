@@ -12,7 +12,8 @@ export function AdminSettingsLastChange({section}:{section:"store"|"services"}) 
       .then(setChange).catch(()=>{});
     return ()=>controller.abort();
   },[canRead,section]);
-  if (!canRead || !change) return null;
+  if (!canRead || !change?.changed_at) return null;
   const date=new Date(change.changed_at);
+  if (!Number.isFinite(date.getTime())) return null;
   return <p>آخرین تغییر ثبت‌شده: {change.actor||"کاربر نامشخص"} · <time dateTime={change.changed_at}>{date.toLocaleString("fa-IR",{timeZone:"Asia/Tehran"})}</time></p>;
 }

@@ -1,0 +1,66 @@
+import {existsSync, readFileSync, readdirSync} from "node:fs";
+import {join} from "node:path";
+import ts from "typescript";
+import postcss from "postcss";
+
+let files = 0, markers = 0, findings = 0;
+function inspect(path) {
+  files++;
+  if(path.endsWith(".css")){
+    const css=postcss.parse(readFileSync(path,"utf8"),{from:path});
+    css.walkDecls(/^background(-image)?$/i,decl=>{
+      if(!/url\s*\(/i.test(decl.value))return;
+      findings++;
+      console.log(path+":"+decl.source.start.line,"تصویر پس‌زمینه ثابت",decl.parent.selector);
+    });
+    return;
+  }
+  const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  function flag(node, reason) {
+    findings++;
+    const {line} = source.getLineAndCharacterOfPosition(node.getStart(source));
+    console.log(path + ":" + (line + 1), reason);
+  }
+  function visit(node) {
+    if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) {
+      const tag = node.tagName.getText(source);
+      const attrs = node.attributes.properties.filter(ts.isJsxAttribute);
+      const marker = attrs.find(attr => attr.name.getText(source) === "data-commerce-field" || attr.name.getText(source)==="data-commerce-background" ||
+        (["EditableImage","EditableText","EditableLink","EditableSource"].includes(tag) && attr.name.getText(source)==="field"));
+      if (marker) markers++;
+      for (const attr of attrs) {
+        const name = attr.name.getText(source);
+
+        const value = attr.initializer;
+        const expr = value && ts.isJsxExpression(value) ? value.expression : value;
+        if(name==="style" && expr && ts.isObjectLiteralExpression(expr)){
+          for(const prop of expr.properties){
+            if(!ts.isPropertyAssignment(prop)||!["backgroundImage","background"].includes(prop.name.text))continue;
+            if(ts.isStringLiteralLike(prop.initializer)&&/url\(/i.test(prop.initializer.text))flag(prop,"تصویر پس‌زمینه ثابت");
+            else if(!marker&&prop.name.text==="backgroundImage")flag(prop,"پس‌زمینه بدون نشانگر ویرایش مستقیم");
+          }
+        }
+        if (!["src", "srcSet", "href", "poster"].includes(name)) continue;
+        if (expr && ts.isStringLiteralLike(expr)) flag(attr, name==="href" ? "لینک ثابت" : "رسانه ثابت");
+        else if (!marker && ["img","Image","video","source"].includes(tag)) flag(attr, "رسانه بدون نشانگر ویرایش مستقیم");
+      }
+    }
+    if (ts.isJsxText(node) && node.text.trim() && ts.isJsxElement(node.parent) &&
+        /^(h[1-6]|p|a|button)$/.test(node.parent.openingElement.tagName.getText(source))) flag(node, "متن ثابت");
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+}
+function walk(dir) {
+  for (const entry of readdirSync(dir, {withFileTypes:true})) {
+    const path = join(dir,entry.name);
+    if (entry.isDirectory() && !["node_modules",".next",".git"].includes(entry.name)) walk(path);
+    if (entry.isFile() && /\.(?:[jt]sx|css)$/.test(path)) inspect(path);
+  }
+}
+const roots = existsSync("theme") && !process.argv.includes("--all")
+  ? ["theme"] : ["theme","components","app","src"];
+for (const dir of roots) if (existsSync(dir)) walk(dir);
+console.log("فایل‌های بررسی‌شده",files,"نشانگرها",markers,"موارد نیازمند بررسی",findings);
+console.log("این گزارش پیشنهادی است. اتصال فیلدها و ذخیره تغییرات را در پیش‌نمایش بررسی کنید.");
+if (!files) process.exitCode = 1;

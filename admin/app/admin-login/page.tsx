@@ -1,3 +1,4 @@
+import {adminReturnPath} from "@/lib/admin-navigation";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { LoginMethods } from "./login-methods";
@@ -16,9 +17,7 @@ export default async function AdminLoginPage({ searchParams }: {
 }) {
   const target = (await searchParams).return;
   const profile = await getStoreProfile();
-  const destination = typeof target === "string" && /^\/admin(?:\/[a-z0-9-]+)?$/.test(target)
-    ? target
-    : "/admin";
+  const destination = adminReturnPath(target);
 
   return (
     <main id="main" className={`admin-login-page ${styles.page}`}>

@@ -63,3 +63,26 @@
 .variant-matrix .variant-axis-row > strong {min-width:65px;font-size:13px}
 .variant-matrix .variant-axis-row .variant-option-picker {flex:0 1 auto}
 .variant-matrix .variant-new-axis {justify-self:start;color:#17665c;padding:5px 10px;border:1px solid #cddcdb;border-radius:7px}
+
+@media (max-width: 1190px) {
+  .variant-matrix .matrix-scroll :is(table,thead,tbody) {display:block;min-width:0;width:100%}
+  .variant-matrix .matrix-scroll thead tr {display:block}
+  .variant-matrix .matrix-scroll thead th:first-child {display:flex;align-items:center;gap:10px}
+  .variant-matrix .matrix-scroll thead th:first-child::after {content:"انتخاب همه مدل‌ها"}
+  .variant-matrix .matrix-scroll thead th:not(:first-child) {display:none}
+  .variant-matrix .matrix-scroll tbody tr {
+    display:grid;
+    grid-template-columns:32px minmax(0,1fr);
+    padding:6px; border-bottom:4px solid #e6eeee;
+  }
+  .variant-matrix .matrix-scroll tbody tr:last-child {border-bottom:0}
+  .variant-matrix .matrix-scroll tbody :is(td,th) {display:block;min-width:0;border:0;overflow-wrap:anywhere}
+  .variant-matrix .matrix-scroll tbody td:not(:first-child) {
+    grid-column:1/-1; display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr);
+    align-items:center;gap:6px;
+  }
+  .variant-matrix .matrix-scroll tbody td[data-label]::before {content:attr(data-label);font-size:12px}
+  .variant-matrix .matrix-scroll tbody td input:not([type=checkbox],[type=file]) {min-inline-size:0;min-height:40px}
+  .variant-matrix .matrix-scroll input[type=checkbox] {width:20px;height:20px;accent-color:#135c53}
+  .variant-matrix .matrix-scroll .variant-row-photos {min-width:0;max-width:none;gap:9px}
+}

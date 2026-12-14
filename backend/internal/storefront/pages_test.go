@@ -110,3 +110,26 @@ func TestMigrationPreservesClearedRepeatedContent(t *testing.T) {
 		t.Fatal("cleared merchant entries replaced by theme defaults")
 	}
 }
+
+func TestMigrationUsesUpdatedSourcesWithoutLosingMerchantValues(t *testing.T) {
+	m := Manifest{ID: "shop", Version: "2.0.0", ContractVersion: 1, Label: "Shop", Inherits: "commerce:v1"}
+	old := Document{Version: 1, Theme: "shop", Sections: []Section{{ID: "intro", Type: "hero", Settings: map[string]string{"title": "{{store.name}}", "image": "{{store.logo_url}}", "text": ""}}}}
+	p := PageDefinition{Kind: "home", Key: "default", Name: "Home", Document: Document{Version: 1, Theme: "shop", ThemeVersion: m.Version, Sections: []Section{{ID: "intro", Type: "hero", Settings: map[string]string{"title": "{{store.seo_description}}", "image": "/new.png", "text": "{{store.name}}"}}}}}
+	migrated, err := MigratePage(old, p, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := migrated.Sections[0].Settings
+	if settings["title"] != "{{store.seo_description}}" || settings["image"] != "/new.png" || settings["text"] != "{{store.name}}" {
+		t.Fatalf("stale source: %+v", settings)
+	}
+	old.Sections[0].Settings["text"] = "فروشگاه من"
+	if _, err = MigratePage(old, p, m); err == nil || !strings.Contains(err.Error(), "intro.text") {
+		t.Fatal("unmapped merchant content must not get lost")
+	}
+	p.FieldMap = []FieldMapping{{FromSection: "intro", FromField: "text", ToSection: "intro", ToField: "label"}}
+	migrated, err = MigratePage(old, p, m)
+	if err != nil || migrated.Sections[0].Settings["label"] != "فروشگاه من" || migrated.Sections[0].Settings["text"] != "{{store.name}}" {
+		t.Fatalf("remapping failed: %v %+v", err, migrated)
+	}
+}
