@@ -73,7 +73,7 @@ shutil.copy2(root/'scripts/standalone-product-sections.tsx',target/'theme/produc
 with (target/'theme/theme.css').open('a') as css:css.write((root/'scripts/standalone-product-sections.css').read_text())
 (target/'scripts').mkdir(exist_ok=True)
 shutil.copy2(root/'scripts/check-connection.mjs',target/'scripts/check-connection.mjs')
-for name in ['convert.mjs','conversion.mjs','studio.mjs','design-preview.mjs','saved-sections.mjs','page-target.mjs','studio.html','studio.js','static-jsx.mjs','static-html.mjs','section-css.mjs','cover.jsx','cover.css','collection.tsx','collection.css','look.html','look.css','offer.jsx','scan.mjs','project-review.mjs','setup.mjs','init.mjs','deliver.mjs','archive.mjs']:
+for name in ['convert.mjs','conversion.mjs','studio.mjs','design-preview.mjs','saved-sections.mjs','transfer.mjs','page-target.mjs','studio.html','studio.js','static-jsx.mjs','static-html.mjs','section-css.mjs','cover.jsx','cover.css','collection.tsx','collection.css','look.html','look.css','offer.jsx','scan.mjs','project-review.mjs','setup.mjs','init.mjs','deliver.mjs','archive.mjs']:
     shutil.copy2(root/'scripts/designer-kit'/name,target/'scripts'/name)
 for name in ['START-HERE.html','START-HERE.fa.md','AI-DESIGNER-PROMPT.fa.md','AGENTS.md']:
     shutil.copy2(root/'scripts/designer-kit'/name,target/name)

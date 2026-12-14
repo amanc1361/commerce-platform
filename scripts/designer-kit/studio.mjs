@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {createHash,randomBytes} from "node:crypto";
-import {openSection,savedSections,pageLibrary,changeLayout,saveContentPage,managePage,stepHistory} from "./saved-sections.mjs";
+import {transferPage,openSection,savedSections,pageLibrary,changeLayout,saveContentPage,managePage,stepHistory} from "./saved-sections.mjs";
 import {bindingOptions} from "@commerce/next-storefront/theme-tools";
 import {inspectSection} from "./project-review.mjs";
 import {convert} from "./conversion.mjs";
@@ -143,7 +143,7 @@ const server=http.createServer(async(req,res)=>{
       res.setHeader("Content-Type",type);
       return res.end(req.url==="/"?data.toString().replace("__TOKEN__",token).replace("__LIVE__",live?.origin||""):data);
     }
-    if(req.method!=="POST"||!["/review","/apply","/inspect","/layout","/content-page","/manage-page","/history","/choices"].includes(req.url))return json(404,{});
+    if(req.method!=="POST"||!["/review","/apply","/inspect","/layout","/content-page","/manage-page","/transfer","/history","/choices"].includes(req.url))return json(404,{});
     if(req.headers.origin!=="http://"+host||req.headers["x-studio-token"]!==token||
        req.headers["content-type"]!=="application/json")return json(403,{});
     const chunks=[];
@@ -155,6 +155,7 @@ const server=http.createServer(async(req,res)=>{
     }
     const input=JSON.parse(Buffer.concat(chunks).toString());
     if(req.url==="/choices"&&live)return json(200,await live.choices(input.kind));
+    if(req.url==="/transfer")return json(200,transferPage(input));
     if(req.url==="/manage-page")return json(200,managePage(input));
     if(req.url==="/history")return json(200,stepHistory(input));
     if(req.url==="/content-page")return json(200,saveContentPage(input));

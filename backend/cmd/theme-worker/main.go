@@ -155,6 +155,17 @@ func verify(base string, j job) (r runtimeManifest, e error) {
 	}
 	return r, errors.New("سرویس قالب آماده پاسخ نیست.")
 }
+
+// Only versions declared for installed themes may keep an unselected page.
+func (r runtimeManifest) installedVersions() map[string]string {
+	versions := make(map[string]string)
+	for _, id := range r.Themes {
+		if v := r.Versions[id]; v != "" {
+			versions[id] = v
+		}
+	}
+	return versions
+}
 func contains(xs []string, x string) bool {
 	for _, v := range xs {
 		if v == x {
@@ -191,6 +202,8 @@ func prepare(j job) error {
 		return errors.New("شبکه یکتای فروشگاه پیدا نشد.")
 	}
 	run("rm", "-f", candidate(j))
+	images := newImageTransfer("")
+	images.source = front
 	args := []string{"run", "-d", "--name", candidate(j), "--network", network, "--restart", "unless-stopped", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "768m", "--pids-limit", "128", "-p", "127.0.0.1::3000", "-e", "INTERNAL_API_URL=http://backend:8080/api/v1", "-e", "PUBLIC_URL=" + os.Getenv("PUBLIC_URL"), "-e", "ADMIN_ORIGIN=" + os.Getenv("ADMIN_ORIGIN"), "-e", "STOREFRONT_THEME=" + j.manifest.ID, "-e", "STOREFRONT_THEME_VERSION=" + j.manifest.Version, "-e", "COMMERCE_CANDIDATE=1"}
 	if len(j.pkg.Pages) > 0 {
 		definitions := append([]storefront.PageDefinition(nil), j.pkg.Pages...)
@@ -203,6 +216,9 @@ func prepare(j job) error {
 			if err == nil {
 				var old storefront.Document
 				if err = json.Unmarshal(raw, &old); err != nil {
+					return err
+				}
+				if err = images.document(db, &old, true); err != nil {
 					return err
 				}
 				definitions[i].Document, err = storefront.MigratePage(old, p, j.manifest)
@@ -233,12 +249,16 @@ func prepare(j job) error {
 	if e != nil {
 		return e
 	}
+	if e = images.verifyDeferred(candidate(j)); e != nil {
+		return e
+	}
 	port, e := previewPort(j)
 	if e != nil {
 		return e
 	}
 	url := "http://127.0.0.1:" + port
-	if _, e = verify(url, j); e != nil {
+	runtime, e := verify(url, j)
+	if e != nil {
 		return e
 	}
 	tx, e := db.Begin(ctx)
@@ -263,7 +283,7 @@ func prepare(j job) error {
 	if prefix := os.Getenv("THEME_PREVIEW_ORIGIN"); prefix != "" {
 		url = strings.ReplaceAll(prefix, "{port}", port)
 	}
-	_, e = db.Exec(ctx, "UPDATE storefront_theme_imports SET state='ready',operation='',preview_url=$2,message='' WHERE id=$1", j.id, url)
+	_, e = db.Exec(ctx, "UPDATE storefront_theme_imports SET state='ready',operation='',preview_url=$2,message='',preview_versions=$3 WHERE id=$1", j.id, url, runtime.installedVersions())
 	if e != nil {
 		return e
 	}
@@ -489,8 +509,10 @@ func switchTheme(j job) error {
 			return rows.Err()
 		}
 		b.Others = make(map[string]string)
+		installed := runtime.installedVersions()
+		images := newImageTransfer(candidate(j))
 		for _, p := range records {
-			selected := (p.key == "default" && contains(j.scope, p.kind)) || (p.key != "default" && contains(j.scope, p.id)) || (p.kind == "page" && contains(j.scope, "page:"+p.key))
+			selected := contains(j.scope, storefront.PageScope(j.pkg.Pages, p.id, p.kind, p.key))
 			var nextDraft, nextPublished map[string]any
 			for i, raw := range [][]byte{p.draft, p.doc} {
 				if len(raw) == 0 {
@@ -500,8 +522,13 @@ func switchTheme(j job) error {
 				if e = json.Unmarshal(raw, &d); e != nil {
 					return e
 				}
+				if !created[p.id] {
+					if e = images.document(tx, &d, selected); e != nil {
+						return e
+					}
+				}
 				if !selected {
-					if !contains(runtime.Themes, d.Theme) || runtime.Versions[d.Theme] != storefront.ThemeVersion(d.ThemeVersion) {
+					if installed[d.Theme] != storefront.ThemeVersion(d.ThemeVersion) {
 						return fmt.Errorf("قالب %s برای صفحه %s نصب نشده است", d.Theme, p.key)
 					}
 					continue
@@ -774,6 +801,13 @@ func tick() error {
 	return e
 }
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "save-image" {
+		if err := saveImage(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	for _, key := range []string{"DATABASE_URL", "PUBLIC_URL", "ADMIN_ORIGIN"} {
 		if os.Getenv(key) == "" {
 			panic("missing " + key)

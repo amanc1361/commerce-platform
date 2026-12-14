@@ -185,6 +185,16 @@ func (s *Server) themeImportAction(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if action == "activate" {
+		plans, err := s.planThemePages(r.Context(), id)
+		if templateError(w, err) {
+			return
+		}
+		if err := validateThemeSelection(plans, in.Scope); err != nil {
+			problem(w, 409, "theme_selection", err.Error())
+			return
+		}
+	}
 	if action != "rollback" {
 		var pkg themePackage
 		if templateError(w, s.db.QueryRow(r.Context(), "SELECT package FROM storefront_theme_imports WHERE id=$1", id).Scan(&pkg)) {
@@ -200,7 +210,7 @@ func (s *Server) themeImportAction(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	claims, _ := s.currentUser(r)
-	tag, e := s.db.Exec(r.Context(), `UPDATE storefront_theme_imports SET operation=$2,actor=$3,scope=CASE WHEN $2='activate' THEN $4 ELSE scope END,message='',updated_at=now() WHERE id=$1 AND operation='' AND state=ANY($5)`, id, action, claims.UserID, in.Scope, allowed)
+	tag, e := s.db.Exec(r.Context(), `UPDATE storefront_theme_imports SET operation=$2,actor=$3,preview_versions=CASE WHEN $2='prepare' THEN NULL ELSE preview_versions END,scope=CASE WHEN $2='activate' THEN $4 ELSE scope END,message='',updated_at=now() WHERE id=$1 AND operation='' AND state=ANY($5)`, id, action, claims.UserID, in.Scope, allowed)
 	if templateError(w, e) {
 		return
 	}

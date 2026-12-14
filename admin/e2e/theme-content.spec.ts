@@ -48,7 +48,7 @@ test('content management preserves external theme structure',async({page,baseURL
 test('theme import shows migration conflicts and selects new pages',async({page,baseURL},info)=>{
  test.setTimeout(120000);
  await page.context().addCookies([{name:'commerce_access',value:'fixture',url:baseURL!}]);
- let activated=false;
+ let activated=false,blocked=true;
  await page.route('**/api/v1/admin/**',async route=>{
   const path=new URL(route.request().url()).pathname.replace('/api/v1/admin','');
   let data:unknown=[];
@@ -57,18 +57,32 @@ test('theme import shows migration conflicts and selects new pages',async({page,
   if(path==='/storefront/imports/status')data={online:true};
   if(path==='/storefront/imports')data=[{id:'import-1',package:{label:'قالب بیرونی',version:'2.0.0',image:'registry.example.com/shop:2.0.0',digest:'sha256:test',platform:'linux/amd64'},state:activated?'active':'ready',operation:'',message:'',preview_url:'http://localhost:3096',scope:[]}];
   if(path==='/storefront/imports/import-1/plan')data=[
-   {scope:'home',name:'صفحه اصلی',compatible:false,new:false,message:'محتوای عنوان مقصد ندارد؛ نگاشت قالب را تکمیل کنید.'},
+   {scope:'home',name:'صفحه اصلی',required:blocked,compatible:false,new:false,message:'محتوای عنوان مقصد ندارد؛ نگاشت قالب را تکمیل کنید.'},
+   {scope:'product',name:'محصول',required:true,compatible:true,new:false,message:'محتوای موجود حفظ می‌شود.'},
    {scope:'page:about',name:'درباره ما',compatible:true,new:true,message:'صفحه جدید همراه قالب ایجاد می‌شود.'},
   ];
   if(path==='/storefront/imports/import-1/activate'){
-   expect(route.request().postDataJSON()).toEqual({scope:['page:about']});activated=true;data=true;
+   expect(route.request().postDataJSON()).toEqual({scope:['page:about','product']});activated=true;data=true;
   }
   await route.fulfill({json:{data}});
  });
  await page.goto('/admin/theme-content');
  await page.getByText('قالب‌های فروشگاه و نصب بسته جدید',{exact:true}).click();
  await page.getByRole('button',{name:'بررسی سازگاری و انتقال محتوا',exact:true}).click();
- await expect(page.getByLabel('گزارش انتقال محتوا')).toContainText('نیازمند اصلاح نگاشت');
+ const report=page.getByLabel('گزارش انتقال محتوا');
+ const activate=page.getByRole('button',{name:'فعال‌سازی صفحه‌های انتخاب‌شده',exact:true});
+ await expect(report).toContainText('مانع فعال‌سازی');
+ await page.getByRole('checkbox',{name:'درباره ما · جدید',exact:true}).check();
+ await page.getByRole('checkbox',{name:'محصول',exact:true}).check();
+ await expect(activate).toBeDisabled();
+ await page.getByRole('checkbox',{name:'محصول',exact:true}).uncheck();
+ blocked=false;
+ await page.getByRole('button',{name:'بررسی سازگاری و انتقال محتوا',exact:true}).click();
+ await expect(report).toContainText('نیازمند اصلاح نگاشت');
+ await expect(report).toContainText('انتخاب ضروری');
+ await expect(activate).toBeDisabled();
+ await page.getByRole('checkbox',{name:'محصول',exact:true}).check();
+ await expect(activate).toBeEnabled();
  await expect(page.getByRole('checkbox',{name:'صفحه اصلی',exact:true})).toBeDisabled();
  await page.getByRole('checkbox',{name:'درباره ما · جدید',exact:true}).check();
  await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
@@ -350,4 +364,48 @@ test('عرض واقعی پیش‌نمایش و تغییر مستقل پس‌زم
   await expect(page.locator('.sf-content-image-preview img[src$="new-phone.svg"]')).toHaveCount(1);
   await page.getByRole('button',{name:'ذخیره پیش‌نویس',exact:true}).click();
   await expect.poll(()=>saved).toEqual({image1:'/media/desktop.svg',image2:'/media/new-phone.svg'});
+});
+
+test('repeatable FAQ can be reordered, copied, edited and saved independently',async({page,baseURL},info)=>{
+ await page.context().addCookies([{name:'commerce_access',value:'fixture',url:baseURL!}]);
+ const blocks=[{id:'one',title:'ارسال',text:'پاسخ اول'},{id:'two',title:'مرجوعی',text:'پاسخ دوم'}];
+ const template={id:'questions',kind:'page',key:'help',name:'راهنما',revision:1,published_release_id:null,
+   document:{version:1,theme:'reference',seo:{title:'',description:''},sections:[{id:'faq',type:'faq',settings:{title:'سؤال‌ها'},blocks}]}};
+ await page.route('**/api/v1/admin/**',async route=>{
+  const path=new URL(route.request().url()).pathname;
+  let data:unknown=[];
+  if(path.endsWith('/permissions'))data=['content.read','content.write'];
+  if(path.endsWith('/manifest'))data={sections:[{type:'faq',label:'پرسش‌ها',blocks:true,fields:[{key:'title',type:'text',label:'عنوان بخش'}]}]};
+  if(path.endsWith('/templates'))data=[template];
+  if(path.endsWith('/questions/content')){
+    template.document=route.request().postDataJSON().document;
+    template.revision++;
+    data=template;
+  }
+  await route.fulfill({json:{data}});
+ });
+ await page.goto('/admin/theme-content');
+ await page.locator('.sf-builder-blocks').waitFor({state:'attached'});
+ const settings=page.locator('.sf-builder-pane-tabs').getByRole('button',{name:'تنظیمات'});
+ if(await settings.isVisible())await settings.click();
+ const rows=page.locator('.sf-builder-blocks > [role=group]');
+ await expect(rows).toHaveCount(2);
+ const action=(n:number,name:string)=>rows.nth(n).getByRole('button',{name,exact:true});
+ await expect(action(0,'بالاتر')).toBeDisabled();
+ await action(1,'بالاتر').click();
+ await action(0,'تکثیر').click();
+ await expect(rows).toHaveCount(3);
+ await rows.nth(1).locator('input').fill('مرجوعی کالای معیوب');
+ await expect(rows.first().locator('input')).toHaveValue('مرجوعی');
+ page.once('dialog',d=>d.dismiss());
+ await action(1,'حذف مورد').click();
+ await expect(rows).toHaveCount(3);
+ await page.locator('.sf-builder-blocks').screenshot({path:'/tmp/repeated-'+info.project.name+'.png'});
+ await page.getByRole('button',{name:'ذخیره پیش‌نویس',exact:true}).click();
+ await expect.poll(()=>template.revision).toBe(2);
+ const saved=template.document.sections[0].blocks;
+ expect(saved.map(b=>b.title)).toEqual(['مرجوعی','مرجوعی کالای معیوب','ارسال']);
+ expect(new Set(saved.map(b=>b.id)).size).toBe(3);
+ expect(saved[0].id).toBe('two');
+ expect(saved[2].id).toBe('one');
 });

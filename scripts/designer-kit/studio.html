@@ -103,6 +103,9 @@ iframe{position:absolute;top:0;left:50%;border:0;transform-origin:top left;backg
 #liveControls>*{flex:1 1 170px}
 #liveFrame{display:block;position:static;transform:none;width:100%;max-width:100%;height:65vh;margin:12px auto 0;border:1px solid #dce5e1;border-radius:10px}
 #liveNote{display:block;margin-top:8px}
+#transferRows{max-height:46vh;overflow:auto;overflow-wrap:anywhere}
+#transferRows label{font-size:13px;padding:4px}
+#transferNote{display:block;margin-top:10px}
 </style>
 <header><div><strong>استودیوی طراحی فروشگاه</strong><span>نسخهٔ محلی</span></div></header>
 <main>
@@ -129,6 +132,14 @@ iframe{position:absolute;top:0;left:50%;border:0;transform-origin:top left;backg
 <label>نشانی کوتاه جدید<input id="nextKey" dir="ltr" required maxlength="80" pattern="[a-z0-9][a-z0-9_\-]{0,79}"></label>
 <small>فقط در پروژهٔ محلی. تغییر نشانی صفحهٔ منتشرشده نیازمند انتقال محتوا و تنظیم پیوندها در سرور است.</small>
 <div class="line"><button type="button" id="renamePage">تغییر نشانی</button><button type="button" id="removePage">حذف از قالب</button></div>
+</details>
+<details id="transfer">
+<summary>انتقال محتوا از قالب قبلی</summary>
+<small>پوشهٔ اصلی کیت قبلی را انتخاب کنید. فقط شناسنامه و تعریف صفحهٔ فعلی مقایسه می‌شوند. ذخیره، مسیر انتقال را در قالب محلی ثبت می‌کند. اطلاعات فروشگاه هنگام فعال‌سازی منتقل می‌شود.</small>
+<label class="picker">انتخاب پوشهٔ قالب قبلی<input type="file" id="oldTheme" webkitdirectory multiple aria-label="انتخاب پوشهٔ قالب قبلی"></label>
+<small role="status" id="transferNote"></small>
+<div id="transferRows"></div>
+<button type="button" id="saveTransfer" hidden>تأیید و ذخیرهٔ اتصال‌ها</button>
 </details>
 <div id="history" hidden><div class="line"><button id="undo" type="button"></button><button id="redo" type="button"></button></div>
 <small>تاریخچهٔ همین اجرای استودیو بین صفحه‌ها مشترک است. تغییر ساختار قالب یا ویرایش بیرون از استودیو می‌تواند آن را پاک کند.</small></div>
@@ -184,6 +195,7 @@ iframe{position:absolute;top:0;left:50%;border:0;transform-origin:top left;backg
 </div>
 <div class="line"><h2 id="fieldsTitle">۲. نام فیلدها در پنل</h2><span class="tag" id="count"></span></div>
 <p id="fieldsHelp">کنار هر مقدار اولیه، نامی بنویسید که برای فروشنده روشن باشد.</p>
+<button type="button" id="designPhotos" hidden></button>
 <div id="fields"></div>
 <details><summary>فایل‌هایی که تغییر می‌کنند</summary><ul dir="ltr" id="paths"></ul></details>
 <button type="button" id="apply">افزودن به قالب محلی</button>

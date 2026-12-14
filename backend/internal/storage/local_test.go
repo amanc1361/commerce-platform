@@ -71,3 +71,43 @@ func TestURLForKeyRequiresManagedFile(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestThemeImageIdentityAndCollision(t *testing.T) {
+	store, err := NewLocal(t.TempDir(), "/media", 128)
+	if err != nil {
+		t.Fatal(err)
+	}
+	save := func(value string) (string, error) {
+		return store.PreserveThemeImage(context.Background(), strings.NewReader(value))
+	}
+	raw := "\x89PNG\r\n\x1a\noriginal"
+	path, err := save(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same, err := save(raw); err != nil || same != path {
+		t.Fatal(same, err)
+	}
+	if other, err := save(raw + "other"); err != nil || other == path {
+		t.Fatal(other, err)
+	}
+	if _, err = save("<svg/>"); !errors.Is(err, ErrUnsupportedType) {
+		t.Fatal(err)
+	}
+	if _, err = save(strings.Repeat("x", 129)); !errors.Is(err, ErrFileTooLarge) {
+		t.Fatal(err)
+	}
+	file, err := store.Resolve(strings.TrimPrefix(path, "/media/"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(file, []byte("existing"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = save(raw); err == nil {
+		t.Fatal("corrupt destination accepted")
+	}
+	if current, err := os.ReadFile(file); err != nil || string(current) != "existing" {
+		t.Fatal("overwritten", err)
+	}
+}

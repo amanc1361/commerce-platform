@@ -157,3 +157,10 @@ func TestPageActivationAndRollback(t *testing.T) {
 		t.Fatal("previous theme not restored", err)
 	}
 }
+
+func TestInstalledThemeVersions(t *testing.T) {
+	r := runtimeManifest{Themes: []string{"reference", "missing"}, Versions: map[string]string{"reference": "1.0.0", "unused": "2.0.0"}}
+	if got := r.installedVersions(); len(got) != 1 || got["reference"] != "1.0.0" {
+		t.Fatal(got)
+	}
+}

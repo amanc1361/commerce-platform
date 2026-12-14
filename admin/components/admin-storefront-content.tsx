@@ -201,7 +201,7 @@ export function AdminStorefrontContent({storefrontOrigin}:{storefrontOrigin?:str
          </div> : <>{f.type==="select"?<select id={`${current.id}-${f.key}`} aria-label={f.label} value={current.settings[f.key]||""} onChange={e=>field(f.key,e.target.value)}><option value="">انتخاب کنید</option>{f.options?.map(option=><option key={option} value={option}>{option}</option>)}</select>:f.type==="checkbox"?<input id={`${current.id}-${f.key}`} aria-label={f.label} type="checkbox" checked={current.settings[f.key]==="true"} onChange={e=>field(f.key,String(e.target.checked))}/>:f.type==="textarea"?<textarea id={`${current.id}-${f.key}`} aria-label={f.label} value={current.settings[f.key]||""} rows={5} onChange={e=>field(f.key,e.target.value)}/>:<input id={`${current.id}-${f.key}`} aria-label={f.label} dir={f.type==="url"?"ltr":undefined} type={f.type==="number"?"number":"text"} required={f.required} min={f.min} max={f.max} value={current.settings[f.key]||""} onChange={e=>field(f.key,e.target.value)}/>}</>}
        </div>;
      })}
-     {definition?.blocks&&<div className="sf-builder-blocks">{current.blocks?.map((b,index)=><div key={b.id}><label>عنوان {index+1}<input value={b.title} onChange={e=>changeSection(s=>({...s,blocks:s.blocks?.map(item=>item.id===b.id?{...item,title:e.target.value}:item)}))}/></label><label>متن<textarea rows={3} value={b.text} onChange={e=>changeSection(s=>({...s,blocks:s.blocks?.map(item=>item.id===b.id?{...item,text:e.target.value}:item)}))}/></label><button type="button" className="secondary" onClick={()=>changeSection(s=>({...s,blocks:s.blocks?.filter(item=>item.id!==b.id)}))}>حذف مورد</button></div>)}<button type="button" className="secondary" disabled={(current.blocks?.length||0)>=30} onClick={()=>changeSection(s=>({...s,blocks:[...(s.blocks||[]),{id:uid(),title:"",text:""}]}))}><Plus size={14}/>افزودن مورد</button></div>}
+     {definition?.blocks&&<RepeatedItems section={current} onChange={blocks=>changeSection(s=>({...s,blocks}))}/>}
     </>}
     <details className="sf-builder-page-settings"><summary>سئوی صفحه</summary><label>عنوان سئو<input value={template?.document.seo.title||""} onChange={e=>changeDocument(d=>({...d,seo:{...d.seo,title:e.target.value}}))}/></label><label>توضیح سئو<textarea rows={3} value={template?.document.seo.description||""} onChange={e=>changeDocument(d=>({...d,seo:{...d.seo,description:e.target.value}}))}/></label><label className="sf-builder-checkbox"><input type="checkbox" checked={!!template?.document.seo.noindex} onChange={e=>changeDocument(d=>({...d,seo:{...d.seo,noindex:e.target.checked}}))}/>نمایش ندادن صفحه در نتایج جست‌وجو</label></details>
    </fieldset>{template?.kind==="product"&&<StorefrontRules templates={templates} canWrite={canWrite} onMessage={setMessage}/>} {template&&["product","category"].includes(template.kind)&&<details className="sf-builder-assignment"><summary>اختصاص این قالب</summary><form onSubmit={assign}><label>نشانی کوتاه {kinds[template.kind]}<input name="resource_key" required placeholder="مثلاً cotton-shirt"/></label><button className="secondary" disabled={busy||!canWrite||!template.published_release_id}>اختصاص قالب</button><small>ابتدا قالب را منتشر کنید. شناسه همان بخش پایانی نشانی صفحه است.</small></form></details>}</div>
@@ -287,4 +287,41 @@ function BoundField({id,label,value,kind,itemId}:{
     <span>{source?"از "+source+" خوانده می‌شود.":"منبع این فیلد در قالب مشخص نشده است."}</span>
     {source&&(canEdit?<Link href={href} prefetch={false} onNavigate={guard}>{action}</Link>:<small>برای تغییر این مورد دسترسی ویرایش ندارید.</small>)}
   </div>;
+}
+
+function RepeatedItems({section,onChange}:{section:Section;onChange:(items:Block[])=>void}){
+ const items=section.blocks??[];
+ const faq=section.type==="faq";
+ const move=(index:number,delta:number)=>{
+  const next=items.slice();
+  const [item]=next.splice(index,1);
+  next.splice(index+delta,0,item);
+  onChange(next);
+ };
+ const insert=(index:number,copy?:Block)=>{
+  if(items.length>=30)return;
+  const next=items.slice();
+  next.splice(index,0,{title:copy?.title??"",text:copy?.text??"",id:uid()});
+  onChange(next);
+ };
+ return <div className="sf-builder-blocks">
+  <small>{items.length.toLocaleString("fa-IR")} از ۳۰ مورد</small>
+  {items.map((item,index)=>{
+   const n=(index+1).toLocaleString("fa-IR");
+   const update=(patch:Partial<Pick<Block,"text"|"title">>)=>onChange(items.map(row=>row.id===item.id?{...row,...patch}:row));
+   return <div key={item.id} role="group" aria-label={"مورد "+n}>
+    <label>{faq?"پرسش":"عنوان"} {n}<input maxLength={300} value={item.title} onChange={event=>update({title:event.target.value})}/></label>
+    <label>{faq?"پاسخ":"متن"} {n}<textarea maxLength={4000} rows={3} value={item.text} onChange={event=>update({text:event.target.value})}/></label>
+    <div className="sf-item-actions">
+     <button type="button" className="secondary" disabled={!index} onClick={()=>move(index,-1)}>بالاتر</button>
+     <button type="button" className="secondary" disabled={index===items.length-1} onClick={()=>move(index,1)}>پایین‌تر</button>
+     <button type="button" className="secondary" disabled={items.length>=30} onClick={()=>insert(index+1,item)}>تکثیر</button>
+     <button type="button" className="secondary" onClick={()=>{
+       if((!item.title&&!item.text)||window.confirm("مورد "+n+" از این بخش حذف شود؟"))onChange(items.filter(row=>row.id!==item.id));
+     }}>حذف مورد</button>
+    </div>
+   </div>
+  })}
+  <button type="button" className="secondary" disabled={items.length>=30} onClick={()=>insert(items.length)}><Plus size={14}/>{faq?"افزودن پرسش":"افزودن مورد"}</button>
+ </div>;
 }

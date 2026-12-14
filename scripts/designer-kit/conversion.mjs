@@ -32,7 +32,7 @@ function bind(type,label,initial){
  const title=Object.hasOwn(labels,key)?labels[key]:label+" "+n.toLocaleString("fa-IR");
  if(typeof title!=="string"||!title.trim()||title.length>120)throw Error("برای هر فیلد یک عنوان کوتاه بنویسید.");
  fields.push({key,type,label:title.trim()});
- if(type==="image"&&/\.html?$/i.test(file)&&typeof initial==="string"&&
+ if(type==="image"&&typeof initial==="string"&&
     !/^(?:\/|[a-z][a-z0-9+.-]*:)/i.test(initial)&&/\.(?:png|jpe?g|webp)(?:[?#].*)?$/i.test(initial)){
   relativeImages.set(key,initial);
   if(apply&&!Object.hasOwn(values,key))throw Error("برای "+initial+" در استودیو عکس طرح یا یک جایگزین انتخاب کنید.");
@@ -113,7 +113,7 @@ function render(node,parent=tree){
  };
  if(tag==="picture"){
   const parts=children.filter(c=>!(ts.isJsxText(c)&&!c.text.trim())&&!(ts.isJsxExpression(c)&&!c.expression));
-  if(!parts.length||parts.some((c,i)=>!ts.isJsxSelfClosingElement(c)||c.tagName.getText(source)!==(i===parts.length-1?"img":"source")))
+  if(!parts.length||parts.some((c,i)=>!ts.isJsxSelfClosingElement(c)||(aliases.get(c.tagName.getText(source))??c.tagName.getText(source))!==(i===parts.length-1?"img":"source")))
    fail(node,"برای picture یک یا چند source و یک img انتهایی لازم است.");
  }
  const inPicture=ts.isJsxElement(node.parent)&&node.parent.openingElement.tagName.getText(source)==="picture";

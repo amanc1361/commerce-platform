@@ -159,7 +159,7 @@ func MigratePage(old Document, p PageDefinition, m Manifest) (Document, error) {
 			assigned[destination] = source
 			dest.Settings[destKey] = value
 		}
-		if len(s.Blocks) > 0 || (target != nil && target.Type == s.Type && defs[target.Type].Blocks) {
+		if len(s.Blocks) > 0 || (target != nil && (target.Type == s.Type || p.SectionMap[s.ID] != "") && defs[target.Type].Blocks) {
 			if target == nil || !defs[target.Type].Blocks {
 				return next, fmt.Errorf("محتوای تکراری بخش %s مقصد ندارد", s.ID)
 			}
@@ -183,4 +183,20 @@ func FindPage(pages []PageDefinition, kind, key string) *PageDefinition {
 		}
 	}
 	return nil
+}
+
+// PageScope identifies the same page in the review report and deployment queue.
+// Named content pages without a corresponding package entry keep their UUID,
+// even when the merchant chose "default" as their slug.
+func PageScope(pages []PageDefinition, id, kind, key string) string {
+	if kind == "page" {
+		if FindPage(pages, kind, key) != nil {
+			return "page:" + key
+		}
+		return id
+	}
+	if key == "default" {
+		return kind
+	}
+	return id
 }

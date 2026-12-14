@@ -1,9 +1,11 @@
+import {transferPlan} from "./transfer.mjs";
 import {pageTarget} from "./page-target.mjs";
 import {createHash,randomUUID} from "node:crypto";
 import fs from "node:fs";
 import ts from "typescript";
 import {checkProject,validateDocument,validateManifest} from "@commerce/next-storefront/theme-tools";
 
+const mappingsFile="theme/page-mappings.json";
 const contentFile="theme/content-pages.json";
 const manifestFile="theme/manifest.json", pagesFile="theme/pages.json";
 const read=file=>fs.readFileSync(file,"utf8");
@@ -124,8 +126,9 @@ function readPages(){
   const documents=JSON.parse(raw);
   const pages=Object.fromEntries(kinds.filter(kind=>Object.hasOwn(documents,kind)).map(kind=>[kind,documents[kind]]));
   for(const [key,doc] of Object.entries(JSON.parse(content)))pages["page:"+key]=doc;
-  return {raw,content,pages,manifest:JSON.parse(manifestRaw),
-    revision:createHash("sha256").update(JSON.stringify([raw,content,manifestRaw])).digest("hex")};
+  const mappings=read(mappingsFile);
+  return {raw,content,pages,mappings,manifest:JSON.parse(manifestRaw),
+    revision:createHash("sha256").update(JSON.stringify([raw,content,manifestRaw,mappings])).digest("hex")};
 }
 
 export function pageLibrary(){
@@ -159,7 +162,7 @@ function replaceChecked(file,original,updated){
   }
 }
 function commit(state,file,documents,scope,label){
-  const original=file===contentFile?state.content:state.raw;
+  const original=file===mappingsFile?state.mappings:file===contentFile?state.content:state.raw;
   const updated=JSON.stringify(documents,null,2)+"\n";
   if(original===updated)return [];
   if(readPages().revision!==state.revision)throw Error("صفحه‌ها تغییر کرده‌اند. صفحه را تازه کنید.");
@@ -175,7 +178,7 @@ export function stepHistory({revision,action}){
   const state=readPages();
   if(state.revision!==revision||!historyAvailable(from,revision))throw Error("بازگشت به این نسخه ممکن نیست. صفحه را تازه کنید.");
   const step=from.at(-1);
-  const current=step.file===contentFile?state.content:state.raw;
+  const current=step.file===mappingsFile?state.mappings:step.file===contentFile?state.content:state.raw;
   replaceChecked(step.file,current,step.value);
   from.pop();
   to.push({...step,value:current,revision:readPages().revision});
@@ -351,4 +354,16 @@ export function openSection({kind,id}){
       return {fields,files:written.map(([file])=>file)};
     }
   };
+}
+
+export function transferPage({scope,previous,revision,choices}){
+  const state=readPages();
+  if(revision!==state.revision)throw Error("صفحه یا نگاشت تغییر کرده است. استودیو را تازه و دوباره مقایسه کنید.");
+  if(scope==="page"||!Object.hasOwn(state.pages,scope))throw Error("یک صفحهٔ قابل انتشار را انتخاب کنید.");
+  const mappings=JSON.parse(state.mappings);
+  const plan=transferPlan({previous,manifest:state.manifest,document:state.pages[scope],
+    kind:pageTarget(scope).kind,mapping:mappings[scope],choices});
+  if(choices===undefined)return plan;
+  commit(state,mappingsFile,{...mappings,[scope]:plan},scope,"اتصال محتوای نسخهٔ قبلی");
+  return pageLibrary();
 }

@@ -63,6 +63,32 @@ try{
     assert.ok(html.includes(value),value);
   assert.doesNotMatch(html,/تابستان|commerce-mark/);
   console.log("PASS HTML to editable React, merchant overrides and 8 rejected inputs without theme writes");
+  for(const [id,file,source] of [
+    ["appliance","catalog.jsx",`import cover from "../assets/oven.jpg";
+      const items=[{name:"فر",cover:cover}];
+      export default ()=><ul>{items.map(item=><li><b>{item.name}</b><img src={item.cover}/></li>)}</ul>`],
+    ["books","books.tsx",`import Cover from "next/image";
+      import book from "./book.webp";
+      export default function Books(){return <article><h2>ادبیات</h2><picture><source media="(max-width: 500px)" srcSet={book.src}/><Cover src={book} alt=""/></picture></article>}`]
+  ]){
+    fs.writeFileSync(file,source);
+    const input={...options,file,id,label:id};
+    const before=snapshot();
+    const {fields}=convert({...input,apply:false});
+    assert.throws(()=>convert(input),/عکس طرح/);
+    assert.deepEqual(snapshot(),before);
+    const images=fields.filter(f=>f.type==="image");
+    assert.equal(images.length,id==="books"?2:1);
+    const values=Object.fromEntries(images.map(({key})=>[key,"/"+key+".png"]));
+    convert({...input,values});
+    const section=JSON.parse(fs.readFileSync("theme/pages.json","utf8")).home.sections.at(-1);
+    const component=compile("theme/imported-"+id+".tsx",{"@commerce/next-storefront/editable":sdk})["Imported_"+id];
+    for(const {key} of images)section.settings[key]="/edited-"+key+".png";
+    const output=renderToStaticMarkup(component({section,context:{}}));
+    for(const {key} of images)assert.ok(output.includes("/edited-"+key+".png"),output);
+    assert.doesNotMatch(output,/pending-image|oven.jpg|book.webp/);
+  }
+  console.log("PASS JSX collection and Next picture with replaced images and no partial writes");
 }finally{
   process.chdir(cwd);
   fs.rmSync(root,{recursive:true,force:true});

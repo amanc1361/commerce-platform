@@ -301,3 +301,6 @@
 .sf-store-dialog > p {line-height: 1.9; margin-block: 12px}
 .sf-store-dialog fieldset {min-width: 0}
 .sf-store-dialog .content-admin-inline {grid-template-columns: repeat(auto-fit,minmax(min(100%, 14rem),1fr))}
+.admin-shell .sf-item-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:6px}
+.admin-shell .sf-item-actions button.secondary{padding:7px 4px;min-height:40px;font-size:.73rem}
+.admin-shell .sf-item-actions button:last-child{color:#983323}

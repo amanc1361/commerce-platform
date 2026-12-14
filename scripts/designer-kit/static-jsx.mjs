@@ -7,7 +7,7 @@ export function readStaticJSX(source) {
     throw Error(source.fileName+":"+(line+1)+":"+(character+1)+" — "+reason+" هیچ تغییری ثبت نشد.");
   }
   if(source.parseDiagnostics.length)fail(source,"ساختار JSX معتبر نیست.");
-  const constants=new Map(),lists=new Map(),aliases=new Map();
+  const imageImports=new Map(),constants=new Map(),lists=new Map(),aliases=new Map();
   let scope;
   const inRow=()=>!!scope;
   function unwrap(node) {
@@ -19,7 +19,9 @@ export function readStaticJSX(source) {
     if(ts.isStringLiteralLike(node))return node.text;
     if(ts.isNumericLiteral(node)&&Number.isFinite(Number(node.text)))return Number(node.text);
     if(ts.isPropertyAccessExpression(node)&&!node.questionDotToken&&ts.isIdentifier(node.expression)){
-      const row=scope?.get(node.expression.text);
+      const name=node.expression.text;
+      if(node.name.text==="src"&&!scope?.has(name)&&imageImports.has(name))return imageImports.get(name);
+      const row=scope?.get(name);
       if(row instanceof Map&&row.has(node.name.text))return row.get(node.name.text);
     }
     if(ts.isIdentifier(node)){
@@ -125,6 +127,15 @@ export function readStaticJSX(source) {
   let stylesheet;
   for(const statement of statements){
     if(ts.isImportDeclaration(statement)&&statement.importClause&&statement.moduleSpecifier.text==="react")continue;
+    // Keep only the relative asset name. Never resolve a designer's import on disk.
+    if(ts.isImportDeclaration(statement)&&statement.importClause?.name&&!statement.importClause.namedBindings&&
+       !statement.importClause.isType&&!statement.attributes&&/^(?:\.\.?\/)[^?#:\\]+\.(?:png|jpe?g|webp)$/i.test(statement.moduleSpecifier.text)){
+      const name=statement.importClause.name.text;
+      if(constants.has(name)||lists.has(name)||aliases.has(name))fail(statement);
+      imageImports.set(name,statement.moduleSpecifier.text);
+      constants.set(name,statement.moduleSpecifier.text);
+      continue;
+    }
     if(ts.isImportDeclaration(statement)&&statement.importClause?.name&&!statement.importClause.namedBindings&&
        ["next/image","next/link"].includes(statement.moduleSpecifier.text)){
       aliases.set(statement.importClause.name.text,statement.moduleSpecifier.text==="next/image"?"img":"a");

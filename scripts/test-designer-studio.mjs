@@ -399,6 +399,31 @@ try{
   const pathToImage=read("pages.json").home.sections.at(-1).settings.image2;
   assert.match(pathToImage,/^\/studio-/);
   assert.deepEqual(fs.readFileSync(path.join(root,"public",pathToImage)),fs.readFileSync(path.join(project,"public/photo.png")));
+  fixture("parts/next-cover.tsx",`
+    import Image from "next/image";
+    import hero from "../public/photo.png";
+    export default function Cover(){
+      return <section><h2>تازه‌ها</h2><Image src={hero} alt=""/><img src={hero.src}/><img src="../public/photo.png"/></section>;
+    }`);
+  await inspectFolder(project);
+  await items.filter({hasText:"next-cover.tsx"}).locator("button").click();
+  await page.getByRole("button",{name:"بررسی فایل‌ها"}).click();
+  await wait("review");
+  const beforePhotos=snapshot();
+  await design.locator("img").first().click();
+  await page.selectOption("#binding","store.logo_url");
+  await wait("designPhotos");
+  assert.match(await page.innerText("#designPhotos"),/۲/);
+  await click("designPhotos");
+  await page.waitForSelector("#designPhotos",{state:"hidden"});
+  assert.deepEqual(snapshot(),beforePhotos);
+  await click("apply");await wait("done");
+  const nextCover=read("pages.json").home.sections.at(-1);
+  assert.equal(nextCover.settings.image2,"{{store.logo_url}}");
+  for(const key of ["image3","image4"]){
+    assert.match(nextCover.settings[key],/^\/studio-/);
+    assert.deepEqual(fs.readFileSync(path.join(root,"public",nextCover.settings[key])),fs.readFileSync(path.join(project,"public/photo.png")));
+  }
   await page.reload();await wait("library");
   assert.equal(await page.locator("#pageSelect option").count(),4);
   await page.selectOption("#sections","welcome");
@@ -408,7 +433,7 @@ try{
   assert.equal(await page.locator('[name="title"]').evaluate(n=>n.readOnly),true);
   await click("cancel");
   await page.selectOption("#pageSelect","product");
-  await page.locator("#sectionPicker summary:visible").click();
+  await page.getByText("چیدمان و تکثیر بخش",{exact:true}).click();
   assert.ok(await page.isDisabled("#toggleSection"));
   assert.ok(await page.isHidden("#openSection"));
   await page.selectOption("#sections","description");

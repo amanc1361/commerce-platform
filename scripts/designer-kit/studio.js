@@ -107,6 +107,7 @@ function sectionInfo(){
     item.hidden?"این بخش در فروشگاه نمایش داده نمی‌شود. محتوای آن محفوظ است.":"";
 }
 function listSections(selected){
+  resetTransfer();
   byId("fullPreview").disabled=pageSelect.value==="page";
   byId("fullPreview").title=pageSelect.value==="page"?"ابتدا یک صفحهٔ دارای نشانی بسازید.":"";
   byId("pageSettings").hidden=!pageSelect.value.startsWith("page:");
@@ -493,6 +494,10 @@ binding.onchange=()=>{
 };
 function refreshDesign(){
   const {result,edits}=pending;
+  const available=designPhotos();
+  const button=byId("designPhotos");
+  button.hidden=!available.length;
+  button.textContent="استفاده از عکس‌های همین بخش ("+available.length.toLocaleString("fa-IR")+")";
   const images={...result.preview.images};
   const cells=new Map(inputs().map(input=>[input.name,input.previousElementSibling]));
   const fields=result.fields.map(field=>{
@@ -553,7 +558,7 @@ function originalImage(field){
     const {files,directory,html}=pending.assets;
     const path=decodeURIComponent(field.value.split(/[?#]/)[0]);
     if(/^\/(?!\/)/.test(path))return files.get("public"+path)??(html?files.get(path.slice(1)):undefined);
-    if(!html||/[:\\]/.test(path))return;
+    if(!path||path.startsWith("/")||/[:\\]/.test(path))return;
     const parts=[];
     for(const segment of (directory+path).split("/")){
       if(!segment||segment===".")continue;
@@ -571,26 +576,41 @@ photo.onchange=()=>{
   photo.value="";
   usePhoto(file);
 };
+function designPhotos(){
+  return pending.result.fields.filter(f=>f.type==="image"&&!Object.hasOwn(pending.edits,f.key)&&!activeSource(f))
+    .map(f=>[f.key,originalImage(f)]).filter(([,file])=>file);
+}
+byId("designPhotos").onclick=()=>usePhotos(designPhotos());
 function usePhoto(file){
-  if(!file)return;
-  const key=edit.dataset.key;
+  if(file)usePhotos([[edit.dataset.key,file]]);
+}
+function usePhotos(entries){
+  const current=pending;
   run(async()=>{
-    const others=Object.entries(pending.edits).reduce((sum,[k,v])=>sum+(k!==key&&typeof v==="string"&&v.startsWith("data:image/")&&k.startsWith("image")?Math.floor(v.split(",")[1].replace(/=+$/,"").length*3/4):0),0);
-    if(others+file.size>8*1024*1024)throw Error("حجم کل تصاویر جایگزین حداکثر ۸ مگابایت است.");
-    if(!["image/jpeg","image/png","image/webp"].includes(file.type))throw Error("تصویر باید PNG، JPEG یا WebP باشد.");
-    const src=await new Promise((resolve,reject)=>{
-      const reader=new FileReader();
-      reader.onerror=()=>reject(Error("خواندن عکس ممکن نیست."));
-      reader.onload=()=>resolve(reader.result);
-      reader.readAsDataURL(file);
-    });
-    const check=new Image();
-    check.src=src;
-    try{await check.decode()}catch{throw Error("فایل تصویر خوانا نیست.")}
-    pending.edits[key]=src;
+    const replacing=new Set(entries.map(([key])=>key));
+    const others=Object.entries(current.edits).reduce((sum,[k,v])=>sum+(!replacing.has(k)&&typeof v==="string"&&v.startsWith("data:image/")&&k.startsWith("image")?Math.floor(v.split(",")[1].replace(/=+$/,"").length*3/4):0),0);
+    if(others+entries.reduce((sum,[,file])=>sum+file.size,0)>8*1024*1024)
+      throw Error("حجم کل تصاویر جایگزین حداکثر ۸ مگابایت است. عکس‌ها را جداگانه یا با حجم کمتر انتخاب کنید.");
+    const updates={};
+    for(const [key,file] of entries){
+      if(!["image/jpeg","image/png","image/webp"].includes(file.type))throw Error("تصویر باید PNG، JPEG یا WebP باشد.");
+      const src=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onerror=()=>reject(Error("خواندن عکس ممکن نیست."));
+        reader.onload=()=>resolve(reader.result);
+        reader.readAsDataURL(file);
+      });
+      const check=new Image();
+      check.src=src;
+      try{await check.decode()}catch{throw Error("فایل تصویر خوانا نیست. "+file.name)}
+      updates[key]=src;
+    }
+    if(current!==pending)return;
+    Object.assign(current.edits,updates);
     refreshDesign();
+    if(!edit.hidden)selectField(edit.dataset.key);
   });
-};
+}
 
 // Browser-selected paths only identify sibling files in this selection. The
 // local server receives text, never a path for opening a file on the machine.
@@ -794,3 +814,67 @@ window.addEventListener("message",e=>{
     }
   });
 });
+
+function resetTransfer(){
+  byId("transfer").hidden=pageSelect.value==="page";
+  byId("transferRows").replaceChildren();
+  byId("transferNote").textContent="";
+  byId("saveTransfer").hidden=true;
+  byId("saveTransfer").onclick=null;
+}
+byId("oldTheme").onchange=()=>{
+  const files=Array.from(byId("oldTheme").files);
+  byId("oldTheme").value="";
+  if(!files.length)return;
+  resetTransfer();
+  run(async()=>{
+    const scope=pageSelect.value;
+    const named=scope.startsWith("page:");
+    async function read(name){
+      const file=files.find(f=>f.webkitRelativePath.split("/").slice(1).join("/")==="theme/"+name+".json");
+      if(!file||file.size>8*1024*1024)throw Error("پوشهٔ اصلی کیت قبلی را انتخاب کنید. فایل theme/"+name+".json پیدا نشد یا بیش از حد بزرگ است.");
+      try{return JSON.parse(await file.text())}catch{throw Error("فایل "+name+".json خوانا نیست.")}
+    }
+    const manifest=await read("manifest"),pages=await read(named?"content-pages":"pages");
+    const key=named?scope.slice(5):scope;
+    if(!Object.hasOwn(pages,key))throw Error("این صفحه در نسخهٔ قبلی با همین نشانی پیدا نشد.");
+    const input={scope,revision:library.revision,previous:{manifest,document:pages[key]}};
+    const plan=await request("/transfer",input);
+    const note=byId("transferNote"),save=byId("saveTransfer"),rows=byId("transferRows");
+    const summary=manifest.label+" · "+manifest.version+" | "+plan.retained.toLocaleString("fa-IR")+" اتصال حفظ شده";
+    note.textContent=summary;
+    if(!plan.rows.length){note.textContent+=" · اتصال تازه‌ای لازم نیست.";return}
+    const controls=plan.rows.map(row=>{
+      const label=document.createElement("label"),select=document.createElement("select");
+      label.textContent=row.name;
+      select.add(new Option("مقصد را انتخاب کنید",""));
+      for(const target of plan.targets){
+        if(target.type===row.type)select.add(new Option(target.name+(row.suggest===target.id?" · پیشنهادی":""),target.id));
+      }
+      if(select.length===1)select.options[0].text="مقصد سازگار ندارد";
+      select.value=row.suggest;
+      label.append(select);
+      rows.append(label);
+      return select;
+    });
+    function update(){
+      const values=controls.map(c=>c.value).filter(Boolean);
+      const missing=controls.length-values.length;
+      const duplicate=new Set(values).size!==values.length;
+      save.disabled=duplicate||!!missing;
+      note.textContent=summary+" · "+(duplicate?"برای هر مقدار یک مقصد متفاوت انتخاب کنید.":missing?
+        missing.toLocaleString("fa-IR")+" مقصد مشخص نشده است. در صورت نبود مقصد، ابتدا فیلد سازگار به قالب اضافه کنید.":
+        "پیشنهادها را بررسی کنید و در صورت نیاز مقصد را تغییر دهید.");
+    }
+    controls.forEach(c=>c.onchange=update);
+    update();
+    save.hidden=false;
+    save.onclick=()=>run(async()=>{
+      if(!canLeave())return;
+      const choices=controls.map((c,i)=>({from:plan.rows[i].id,to:c.value}));
+      const updated=await request("/transfer",{...input,choices});
+      finishOperation(updated,{kind:scope,id:sections.value},"اتصال‌ها در قالب محلی ذخیره شد. پیش از فعال‌سازی، گزارش انتقال محتوا را در پنل بررسی کنید.");
+      byId("transfer").open=false;
+    });
+  });
+};
