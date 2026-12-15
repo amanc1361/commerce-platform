@@ -1,4 +1,5 @@
 "use client";
+import {AdminDraftRecovery} from "./admin-draft-recovery";
 
 import {useEffect, useState, type FormEvent} from "react";
 import {api} from "@/lib/api";
@@ -86,6 +87,8 @@ export function ShippingSettings({canWrite}:{canWrite:boolean}){
 
   if(!methods)return error?<div role="alert">{error} <button type="button" onClick={()=>{setError("");retry(v=>v+1)}}>تلاش دوباره</button></div>:<p role="status">در حال دریافت روش‌های ارسال…</p>;
   return <section className="content-admin-card shipping-settings">
+    {methods&&<AdminDraftRecovery id="shipping-method" label="روش ارسال" value={{selected,draft}} baseline={methods} dirty={dirty} enabled={canWrite} busy={busy} restore={v=>{setSelected(v.selected);setDraft(v.draft)}}/>}
+
     <div className="shipping-heading">
       <h2>ارسال سفارش‌ها</h2>
       {canWrite&&selected!==""&&<button type="button" disabled={busy} onClick={()=>choose("")}>افزودن روش ارسال</button>}

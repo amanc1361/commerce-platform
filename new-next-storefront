@@ -24,7 +24,7 @@ package['engines']={'node':'>=24'}
 package['dependencies'].pop('@commerce/theme-classic',None)
 for name in ['storefront-contract','next-storefront','theme-reference']:
     package['dependencies']['@commerce/'+name]='file:vendor/commerce-'+name+'-'+json.loads((root/({'storefront-contract':'packages/storefront-contract','next-storefront':'packages/next-storefront','theme-reference':'themes/reference'}[name])/'package.json').read_text())['version']+'.tgz'
-package['scripts'].update({'commerce:studio':'node scripts/studio.mjs','commerce:design':'node scripts/studio.mjs --design','commerce:convert':'node scripts/convert.mjs','commerce:scan':'node scripts/scan.mjs','commerce:check':'commerce-theme check','commerce:pack':'commerce-theme pack','commerce:connect':'node scripts/check-connection.mjs','commerce:setup':'node scripts/setup.mjs','commerce:init':'node scripts/init.mjs','commerce:deliver':'node scripts/deliver.mjs'})
+package['scripts'].update({'commerce:slider':'node scripts/install-slider.mjs','commerce:studio':'node scripts/studio.mjs','commerce:design':'node scripts/studio.mjs --design','commerce:attach':'node scripts/attach.mjs','commerce:detach':'node scripts/detach.mjs','commerce:convert':'node scripts/convert.mjs','commerce:scan':'node scripts/scan.mjs','commerce:check':'commerce-theme check','commerce:pack':'commerce-theme pack','commerce:connect':'node scripts/check-connection.mjs','commerce:setup':'node scripts/setup.mjs','commerce:init':'node scripts/init.mjs','commerce:deliver':'node scripts/deliver.mjs'})
 (target/'package.json').write_text(json.dumps(package,indent=2)+'\n')
 config=target/'next.config.ts';config.write_text(config.read_text().replace('path.resolve(process.cwd(),"..")','process.cwd()').replace(',"@commerce/theme-classic"',''))
 (target/'lib/themes.ts').write_text('import {reference} from "@commerce/theme-reference";\nimport {studio} from "@/theme";\nimport type {Theme} from "@commerce/storefront-contract";\nexport const installedThemes:Record<string,Theme>={reference,[studio.id]:studio};\nexport function installedTheme(id:string){const theme=installedThemes[id];if(!theme)throw new Error(`Theme ${id} is not installed`);return theme}\n')
@@ -52,6 +52,7 @@ local_pages={
  'category':local_document([{'id':'intro','type':'hero','settings':{'title':'{{category.name}}','text':'{{category.description}}'}},{'id':'products','type':'product-grid','settings':{'title':'{{category.name}}','limit':'12'}}]),
  'page':local_document([{'id':'copy','type':'text','settings':{'title':'','text':''}}]),
 }
+local_pages['home']['sections'].insert(1,{'id':'home-slider','type':'landing-slider','settings':{'title':'اسلایدر اصلی','slides':json.dumps([{'id':'slide-'+str(i),'image':'','mobile_image':'','alt':'','title':'','text':'','href':'','label':''} for i in range(1,4)],ensure_ascii=False)}})
 (target/'theme/content-pages.json').write_text('{}\n')
 (target/'theme/page-mappings.json').write_text('{}\n')
 (target/'theme/pages.json').write_text(json.dumps(local_pages,ensure_ascii=False,indent=2)+'\n')
@@ -59,14 +60,16 @@ local_pages={
 (target/'theme/capabilities.json').write_text(json.dumps({'home':'/','product':'/product/[slug]','category':'/category/[slug]','page':'/pages/[slug]','catalog':'/shop','account':'/account','cart':'/cart','checkout':'/checkout'},indent=2)+'\n')
 manifest={'id':'studio','version':'1.1.0','label':'قالب من','contract_version':1,'inherits':'commerce:v1','sections':[{'type':'size-guide','label':'راهنمای سایز اختصاصی','kinds':['product'],'fields':[{'key':'title','label':'عنوان راهنما','type':'text','required':True},{'key':'unit','label':'واحد اندازه‌گیری','type':'select','options':['سانتی‌متر','اینچ']},{'key':'notice','label':'نمایش توضیح اندازه‌گیری','type':'checkbox'}],'blocks':True}]}
 manifest['sections'].extend(json.loads((root/'scripts/standalone-product-sections.json').read_text()))
+manifest['sections'].append(json.loads((root/'packages/next-storefront/landing-slider.json').read_text()))
 (target/'theme/manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n')
 (target/'theme/imported.ts').write_text('export const importedSections = {\n  // commerce:sections\n};\n')
 (target/'theme/index.tsx').write_text('''import {importedSections} from "./imported";
 import {studioProductSections} from "./product-sections";
+import {EditableLandingSlider} from "@commerce/next-storefront/slider";
 import manifest from "./manifest.json";
 import {reference} from "@commerce/theme-reference";
 import type {Theme} from "@commerce/storefront-contract";
-export const studio:Theme={...reference,id:manifest.id,label:manifest.label,Header:({store})=><div className="studio-header">{reference.Header({store})}</div>,Footer:({store})=><div className="studio-footer">{reference.Footer({store})}</div>,sections:{...reference.sections,...importedSections,...studioProductSections,"size-guide":({section})=><div className="studio-size-guide"><p className="studio-eyebrow">راهنمای انتخاب</p><h2>{section.settings.title}</h2><table><thead><tr><th>سایز</th><th>اندازه ({section.settings.unit||"سانتی‌متر"})</th></tr></thead><tbody>{section.blocks?.map(row=><tr key={row.id}><th>{row.title}</th><td>{row.text}</td></tr>)}</tbody></table>{section.settings.notice==="true"&&<p>اندازه لباس را با جدول مقایسه کنید.</p>}</div>}};
+export const studio:Theme={...reference,id:manifest.id,label:manifest.label,Header:({store})=><div className="studio-header">{reference.Header({store})}</div>,Footer:({store})=><div className="studio-footer">{reference.Footer({store})}</div>,sections:{...reference.sections,...importedSections,...studioProductSections,"landing-slider":EditableLandingSlider,"size-guide":({section})=><div className="studio-size-guide"><p className="studio-eyebrow">راهنمای انتخاب</p><h2>{section.settings.title}</h2><table><thead><tr><th>سایز</th><th>اندازه ({section.settings.unit||"سانتی‌متر"})</th></tr></thead><tbody>{section.blocks?.map(row=><tr key={row.id}><th>{row.title}</th><td>{row.text}</td></tr>)}</tbody></table>{section.settings.notice==="true"&&<p>اندازه لباس را با جدول مقایسه کنید.</p>}</div>}};
 ''')
 (target/'theme/theme.css').write_text('''.studio-header .sf-header{background:#171c24;color:#fff;border:0}.studio-header .sf-brand{letter-spacing:.02em}.sf-theme-studio{--sf-accent:#2a3c50}.sf-theme-studio .sf-hero{border-radius:0;background:#e9edf1}.studio-size-guide{padding:32px;border:1px solid #d6dfe6;background:#f9fafb}.studio-eyebrow{color:#66788a;font-size:.8rem}.studio-size-guide table{width:100%;border-collapse:collapse}.studio-size-guide th,.studio-size-guide td{text-align:start;padding:12px;border-bottom:1px solid #d6dfe6}.studio-footer .sf-footer{background:#e9edf1}.sf-theme-studio .sf-product-card{border-radius:0}
 ''')
@@ -74,10 +77,11 @@ shutil.copy2(root/'scripts/standalone-product-sections.tsx',target/'theme/produc
 with (target/'theme/theme.css').open('a') as css:css.write((root/'scripts/standalone-product-sections.css').read_text())
 (target/'scripts').mkdir(exist_ok=True)
 shutil.copy2(root/'scripts/check-connection.mjs',target/'scripts/check-connection.mjs')
-for name in ['convert.mjs','conversion.mjs','slider-import.mjs','swiper-import.mjs','swiper-demo.jsx','swiper-demo.css','write-source.mjs','studio.mjs','design-preview.mjs','saved-sections.mjs','transfer.mjs','page-target.mjs','studio.html','studio.js','static-jsx.mjs','static-html.mjs','section-css.mjs','slider.html','slider.css','cover.jsx','cover.css','collection.tsx','collection.css','look.html','look.css','offer.jsx','scan.mjs','project-review.mjs','project-report.mjs','setup.mjs','init.mjs','deliver.mjs','archive.mjs']:
+for name in ['install-slider.mjs','migrate-page.mjs','attachment-delivery.mjs','attachment-report.mjs','attached-sections.mjs','studio-list-editor.mjs','attach.mjs','detach.mjs','ATTACH-DESIGN.fa.md','convert.mjs','conversion.mjs','slider-import.mjs','swiper-import.mjs','swiper-demo.jsx','swiper-demo.css','write-source.mjs','studio.mjs','design-preview.mjs','saved-sections.mjs','transfer.mjs','page-target.mjs','studio.html','studio.js','static-jsx.mjs','static-html.mjs','section-css.mjs','slider.html','slider.css','cover.jsx','cover.css','collection.tsx','collection.css','look.html','look.css','offer.jsx','scan.mjs','project-review.mjs','project-report.mjs','setup.mjs','init.mjs','deliver.mjs','archive.mjs']:
     shutil.copy2(root/'scripts/designer-kit'/name,target/'scripts'/name)
-for name in ['START-HERE.html','START-HERE.fa.md','AI-DESIGNER-PROMPT.fa.md','AGENTS.md']:
+for name in ['START-HERE.html','START-HERE.fa.md','AI-DESIGNER-PROMPT.fa.md','NEW-PROJECT-PROMPT.fa.md','CONTENT-MANAGEMENT.fa.md','AGENTS.md']:
     shutil.copy2(root/'scripts/designer-kit'/name,target/name)
+with (target/'.gitignore').open('a') as ignore:ignore.write('\n.commerce/\n')
 (target/'.nvmrc').write_text('24\n')
 (target/'.npmrc').write_text('registry=https://registry.npmjs.org/\n')
 

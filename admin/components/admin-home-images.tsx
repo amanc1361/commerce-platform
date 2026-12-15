@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import {EditorialImagePicker} from "./editorial-image-picker";
 import Link from "next/link";
 import {useGuardedNavigation,useNavigationGuard} from "./admin-navigation-guard";
 import type {StorefrontFeatures} from "./use-storefront-features";
@@ -77,6 +78,7 @@ export function AdminHomeImages({ focus, onUploading, profile, onChange, disable
           event.target.value = "";
           if (file) void upload(key, file);
         }}/></label>
+        <EditorialImagePicker disabled={disabled||uploading} onPick={url=>onChange({[key]:url})}/>
         <small>{profile[key] ? "تصویر تنظیم‌شده در پنل" : "هنوز تصویری انتخاب نشده است"}</small>
         {profile[key] && <button type="button" className="secondary" onClick={() => onChange({ [key]: "" })}>حذف تصویر</button>}
       </div>)}
@@ -100,11 +102,7 @@ export function AdminHomeImages({ focus, onUploading, profile, onChange, disable
     <h2>لوگو و اینماد</h2>
     {permissions.includes("content.read")&&<p>برای تغییر بنر یا نوشتهٔ روی تصویر، <Link prefetch={false} onNavigate={guard} href="/admin/theme-content">تصاویر و متن قالب</Link> را باز کنید.</p>}
     {imageFields(["logo_url","favicon_url"])}
-    <details><summary>ثبت نشانی تصویر به‌صورت دستی</summary>
-      {(["logo_url","favicon_url"] as const).map(key=><label key={key}>نشانی {fields[key]}
-        <input dir="ltr" maxLength={500} disabled={disabled||uploading} value={profile[key]||""} onChange={event=>onChange({[key]:event.target.value})}/>
-      </label>)}
-    </details>
+
     {sealFields}
     <details onToggle={event=>setShowGallery(event.currentTarget.open)}><summary>{features.gallery===false?"تصاویر گالری و راهنما در قالب‌های دیگر":"تصاویر گالری و راهنمای خرید در قالب‌های سازگار"}</summary>
     <p>{features.gallery===false?"قالب فعلی از این تصاویر استفاده نمی‌کند. برای تغییر بنر، ویرایش فروشگاه را باز کنید.":"این گزینه‌ها مربوط به قالب‌هایی هستند که گالری و راهنمای خرید را از تنظیمات فروشگاه می‌خوانند."}</p>

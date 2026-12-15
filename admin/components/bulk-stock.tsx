@@ -1,4 +1,5 @@
 "use client";
+import {AdminDraftRecovery} from "./admin-draft-recovery";
 import {useEffect,useState,type FormEvent} from "react";
 import {useNavigationGuard} from "./admin-navigation-guard";
 import {api,APIError} from "@/lib/api";
@@ -40,7 +41,7 @@ export function BulkStock({id,changed,canAdjust}:{canAdjust:boolean;id:string;ch
    <h3>موجودی مشترک وزنی</h3>
    {stock?<p>کل مخزن {stock.grams.toLocaleString("fa-IR")} گرم · رزرو {stock.reserved.toLocaleString("fa-IR")} گرم · هر بستهٔ {stock.step.toLocaleString("fa-IR")} گرمی {formatToman(stock.price)}</p>:<p role="status">{message||"در حال دریافت موجودی…"}</p>}
  </section>;
- return <section className="inventory-history"><h3>فروش وزنی و موجودی مشترک</h3><p>همهٔ تنوع‌های وزنی این محصول از یک مخزن برداشت می‌کنند. برای بستهٔ ۵۰۰ گرمی، گام را ۵۰۰ وارد کنید.</p>
+ return <section className="inventory-history"><AdminDraftRecovery id={`product-bulk:${id}`} label="فروش وزنی" value={{weight,price}} baseline={stock} dirty={dirty} enabled={canAdjust} busy={busy} restore={v=>{setWeight(v.weight);setPrice(v.price);setDirty(true)}}/><h3>فروش وزنی و موجودی مشترک</h3><p>همهٔ تنوع‌های وزنی این محصول از یک مخزن برداشت می‌کنند. برای بستهٔ ۵۰۰ گرمی، گام را ۵۰۰ وارد کنید.</p>
  {stock&&<form key={[id,stock.step,stock.grams,stock.price].join("-")} className="inventory-adjust" onChange={()=>setDirty(true)} onSubmit={save}>
  <label>موجودی کل مخزن (گرم)<input name="grams" type="number" required max={2147483647} min={stock.reserved} defaultValue={stock.grams}/></label>
  <small>رزرو شده {stock.reserved.toLocaleString("fa-IR")} گرم</small>

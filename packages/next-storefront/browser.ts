@@ -16,15 +16,16 @@ export function createBrowserStorefront(config:{baseURL?:string;fetcher?:typeof 
     if(!refreshing)refreshing=rawAuth.refresh().then(session=>{save(session.access_token);return session.access_token}).catch(()=>{save(null);return null}).finally(()=>{refreshing=null});
     return refreshing;
   }
-  async function request<T>(path:string,init:RequestInit={},retry=true):Promise<T>{
+  async function request<T>(path:string,init:RequestInit={},retry=true,binary=false):Promise<T>{
     if(!path.startsWith('/')||path.startsWith('//'))throw new Error('API path must be relative');
     const headers=new Headers(init.headers),access=token();
     headers.set('X-Commerce-Client','storefront');
     if(access)headers.set('Authorization','Bearer '+access);
     if(init.body && !(typeof FormData!=='undefined'&&init.body instanceof FormData)&&!headers.has('Content-Type'))headers.set('Content-Type','application/json');
     const response=await fetcher(base+path,{...init,headers,credentials:'include',cache:'no-store'});
-    if(response.status===401&&retry&&!path.startsWith('/auth/')&&await refresh())return request<T>(path,init,false);
+    if(response.status===401&&retry&&!path.startsWith('/auth/')&&await refresh())return request<T>(path,init,false,binary);
     if(response.status===204)return undefined as T;
+    if(response.ok&&binary)return await response.blob() as unknown as T;
     const body=await response.json().catch(()=>({}));
     if(!response.ok)throw new APIError(body.error?.message||'انجام درخواست ممکن نشد.',response.status,body.error?.code);
     return body.data as T;
@@ -45,7 +46,7 @@ export function createBrowserStorefront(config:{baseURL?:string;fetcher?:typeof 
     const next=pending.then(()=>cartRequest<T>(path,init));pending=next.catch(()=>undefined);return next;
   });
   return {
-    request,cart,storefront:createStorefrontClient(request),
+    request,download:(path:string)=>request<Blob>(path,{},true,true),cart,storefront:createStorefrontClient(request),
     auth:{...rawAuth,
       async verifyOTP(phone:string,code:string){const session=await rawAuth.verifyOTP(phone,code);save(session.access_token);return session},
       async passwordLogin(username:string,password:string){const session=await rawAuth.passwordLogin(username,password);save(session.access_token);return session},

@@ -13,6 +13,7 @@ import (
 	"commerce-platform/backend/internal/stocktrace"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const structuredDescriptionPrefix = "dysonkala:blocks:v1\n"
@@ -126,6 +127,17 @@ func (s *Server) adminUpdateProductDetails(w http.ResponseWriter, r *http.Reques
 		PrimaryCategoryID: body.PrimaryCategoryID, ShortDescription: strings.TrimSpace(body.ShortDescription),
 		Description: strings.TrimSpace(body.Description), State: body.State, CategoryIDs: body.CategoryIDs,
 	})
+	var specializedError *pgconn.PgError
+	if errors.As(err, &specializedError) && specializedError.Code == "23514" {
+		if specializedError.Message == "upload a private file before publishing" {
+			problem(w, 422, "download_required", "پیش از انتشار فایل دانلودی، حداقل یک فایل خصوصی در بخش نوع محصول اضافه کنید.")
+			return
+		}
+		if specializedError.Message == "service details are incomplete" {
+			problem(w, 422, "service_incomplete", "پیش از انتشار خدمت، مدت، نحوه انجام و راهنمای مشتری را در بخش نوع محصول ذخیره کنید.")
+			return
+		}
+	}
 	if errors.Is(err, catalog.ErrMissingFeatures) {
 		problem(w, 422, "missing_features", err.Error())
 		return

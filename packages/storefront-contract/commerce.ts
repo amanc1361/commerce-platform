@@ -30,6 +30,7 @@ export type StockSelection=Record<string,Record<string,number>>;
 export type Money = { amount: number; currency: "IRR" };
 export type ProductServiceInfo = {warranty_provider?:string;warranty_months?:number;installation?:string;box_contents?:string};
 export type Product = {
+ kind?:"physical"|"digital"|"service";
   service_info?:ProductServiceInfo;
   id: string;
   slug: string;
@@ -74,13 +75,14 @@ export type Category = {
 
 export type CategoryBrand = { slug:string; name:string; count:number };
 
-export type CartItem = { sale_step_grams?:number; variant_id:string; product_id:string; slug:string; name:string; model?:string; variant_title?:string; image:string; quantity:number; available:number; unit_price_rial:number; total_rial:number };
+export type CartItem = { kind?:"physical"|"digital"|"service"; requires_address?:boolean; sale_step_grams?:number; variant_id:string; product_id:string; slug:string; name:string; model?:string; variant_title?:string; image:string; quantity:number; available:number; unit_price_rial:number; total_rial:number };
 export type Cart = { id:string; items:CartItem[]; subtotal_rial:number; item_count:number };
 export type Address = { id:string; title:string; recipient_name:string; phone:string; province:string; city:string; address:string; postal_code:string };
 export type ShippingMethod = { code:string; title:string; description:string; price_rial:number };
 export type OrderItem = { id:string; variant_id?:string; product_name:string; variant_title?:string; sku:string; unit_price_rial:number; quantity:number; line_total_rial:number };
-export type Order = {stock_trace?:StockTraceLine[]; wallet_rial?:number; id:string; number:number; status:string; payment_status?:string; subtotal_rial:number; shipping_rial:number; discount_rial:number; total_rial:number; shipping_method:string; tracking_code?:string; created_at:string; payment_url?:string; address?:Address; items?:OrderItem[] };
-export type PromotionQuote = { code:string; name:string; kind:"percent"|"fixed"|"free_shipping"; amount_rial:number; total_rial:number };
+export type Order = {has_fulfillments?:boolean;stock_trace?:StockTraceLine[]; wallet_rial?:number; id:string; number:number; status:string; payment_status?:string; subtotal_rial:number; shipping_rial:number; discount_rial:number; total_rial:number; shipping_method:string; tracking_code?:string; created_at:string; payment_url?:string; address?:Address; items?:OrderItem[] };
+export type ProductBundle = {id:string;name:string;kind:"percent"|"fixed";value:string;min_subtotal_rial:number;max_discount_rial:number|null;product_ids:string[];product_slugs:string[]};
+export type PromotionQuote = { is_bundle?:boolean; code:string; name:string; kind:"percent"|"fixed"|"free_shipping"|"none"; amount_rial:number; total_rial:number };
 export type ReturnItem = { order_item_id:string; product_name:string; variant_title:string; sku:string; quantity:number; ordered_quantity:number; unit_price_rial:number };
 export type Refund = { id:string; status:string; amount_rial:number; provider_reference:string; created_at:string };
 export type ReturnRequest = {received_codes?:{sku:string;code:string;expires:string;quantity:number;restocked:boolean}[];stock_trace?:StockTraceLine[]; id:string; order_id:string; order_number:number; status:string; reason:string; created_at:string; items:ReturnItem[]; refunds:Refund[]; max_refundable_rial:number; customer_name?:string; customer_phone?:string };
@@ -105,3 +107,6 @@ export type ManualPaymentPage = {
   items: Array<{ id: string; product_name: string; variant_title: string; sku: string; quantity: number; unit_price_rial: number; line_total_rial: number }>;
 };
 export type ManualOrderResult = { order: ManualPaymentPage; payment_link: string };
+
+export type FulfillmentConfig={instructions?:string;mode?:"remote"|"onsite";duration_minutes?:number;download_limit?:number;access_days?:number};
+export type OrderFulfillment={item_id:string;name:string;kind:"digital"|"service";quantity:number;config:FulfillmentConfig;status:"pending"|"scheduled"|"completed";scheduled_at:string|null;note:string;revision:number;access_active:boolean;paid_at:string|null;files:{id:string;name:string;size:number;downloaded:number}[]};

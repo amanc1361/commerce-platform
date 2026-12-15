@@ -1,4 +1,5 @@
 "use client";
+import {AdminDraftRecovery} from "./admin-draft-recovery";
 import {ManagedStock,managedStock,type StockMode} from "./managed-stock";
 
 import {useMayLeave,useNavigationGuard} from "./admin-navigation-guard";
@@ -20,6 +21,7 @@ import { AdminCatalogManager } from "./admin-catalog-manager";
 import { AdminCategories } from "./admin-categories";
 
 type Product = StockMode & {
+  kind?:"physical"|"digital"|"service";
   id: string;
   product_id: string;
   name: string;
@@ -331,7 +333,7 @@ function ProductRow({
               {product.image_url ? <img src={publicMediaUrl(product.image_url)} alt="" loading="lazy"/> : <span><ImageIcon/><small>تصویر محصول ثبت نشده است</small></span>}
             </span>
           </span>
-          <strong>{product.name}</strong>
+          <strong>{product.name}</strong>{product.kind&&product.kind!=="physical"&&<small>{product.kind==="digital"?"فایل دانلودی":"خدمات"}</small>}<AdminDraftRecovery id={`product-list-price:${product.id}`} label={`قیمت و موجودی ${product.name}`} value={{price,onHand}} baseline={{price:product.price_rial,stock:product.on_hand}} dirty={dirty} enabled={canWrite} busy={saving} restore={v=>{setPrice(v.price);setOnHand(v.onHand)}}/>
         </div>
       </td>
       <td>

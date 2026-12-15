@@ -159,13 +159,60 @@ func TestPageActivationAndRollback(t *testing.T) {
 	if err = switchTheme(j); err == nil {
 		t.Fatal("rollback overwrote newer merchant content")
 	}
+	var kept json.RawMessage
+	if err = db.QueryRow(ctx, "SELECT draft FROM storefront_templates WHERE id=$1", homeID).Scan(&kept); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(kept), "edited after activation") {
+		t.Fatal("conflicting merchant edit was changed")
+	}
 	exec("UPDATE storefront_templates SET draft=$2 WHERE id=$1", homeID, activatedDraft)
+	// Reproduce a process stopped after writing deployment files but before SQL commit.
+	// The pending journal holds the still-active deployment and must be restored first.
+	prior, err := snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal := filepath.Join(".store", "theme-"+id, "rollback-pending")
+	if err = save(journal, prior); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile("store.lock.env", []byte("INTERRUPTED=1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	j.action = "rollback"
+	workingRun := run
+	run = func(args ...string) (string, error) {
+		if args[0] == "compose" {
+			return "", fmt.Errorf("fixture: deployment unavailable")
+		}
+		return workingRun(args...)
+	}
+	if err = switchTheme(j); err != errRecovery {
+		t.Fatal("failed recovery must remain retryable", err)
+	}
+	if _, err = os.Stat(journal); err != nil {
+		t.Fatal("pending journal lost after failed recovery", err)
+	}
+	var afterFailedRecovery json.RawMessage
+	if err = db.QueryRow(ctx, "SELECT draft FROM storefront_templates WHERE id=$1", homeID).Scan(&afterFailedRecovery); err != nil {
+		t.Fatal(err)
+	}
+	if string(afterFailedRecovery) != string(activatedDraft) {
+		t.Fatal("database changed before recovery succeeded")
+	}
+	run = workingRun
 	if err = switchTheme(j); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.QueryRow(ctx, "SELECT count(*) FROM storefront_templates WHERE kind='page' AND key=$1", guideKey).Scan(&count); err != nil || count != 0 {
 		t.Fatal("new page not rolled back", err)
+	}
+	if _, err = os.Stat(journal); !os.IsNotExist(err) {
+		t.Fatal("recovered journal was not cleared", err)
+	}
+	if lock, err := os.ReadFile("store.lock.env"); err != nil || strings.Contains(string(lock), "INTERRUPTED") {
+		t.Fatal("interrupted deployment file remained", err)
 	}
 	assertPrivate("reference")
 	if err = db.QueryRow(ctx, "SELECT draft->>'theme' FROM storefront_templates WHERE id=$1", homeID).Scan(&theme); err != nil || theme != original.Theme {

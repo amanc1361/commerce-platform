@@ -1,7 +1,11 @@
-import {lstatSync,existsSync, readFileSync, readdirSync} from "node:fs";
-import {join} from "node:path";
-import ts from "typescript";
-import postcss from "postcss";
+if(process.argv[2]==="--attached"){
+ const {attachmentReport}=await import("./attachment-report.mjs");
+ const report=attachmentReport(process.argv[3]);console.log(JSON.stringify(report,null,2));
+}else{
+const {lstatSync,existsSync, readFileSync, readdirSync}=await import("node:fs");
+const {join}=await import("node:path");
+const {default:ts}=await import("typescript");
+const {default:postcss}=await import("postcss");
 
 if(process.argv[2]==="--project"){
   const folder=process.argv[3],kind=process.argv[4]||"home";
@@ -92,5 +96,7 @@ for (const dir of roots) if (existsSync(dir)) walk(dir);
 console.log("فایل‌های بررسی‌شده",files,"نشانگرها",markers,"موارد نیازمند بررسی",findings);
 console.log("این گزارش پیشنهادی است. اتصال فیلدها و ذخیره تغییرات را در پیش‌نمایش بررسی کنید.");
 if (!files) process.exitCode = 1;
+
+}
 
 }

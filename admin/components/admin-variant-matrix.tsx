@@ -1,4 +1,5 @@
 "use client";
+import {AdminDraftRecovery} from "./admin-draft-recovery";
 import {ManagedStock,managedStock,type StockMode} from "./managed-stock";
 
 import {parseCatalogNumber,parseToman} from "@/lib/catalog-money";
@@ -45,7 +46,7 @@ export type MatrixDraft={
   photos:Record<string,File[]>;addedAxes:Axis[];adding:boolean;axisId:string;query:string;value:string;
 };
 
-export function VariantMatrix({initialDraft,onDraft,axes,variants,prefix,busy,save,media=[],photoRef,onPending,onCreating,initialPrice=0}:{initialDraft?:MatrixDraft;onDraft?:(draft:MatrixDraft)=>void;initialPrice?:number;onCreating?:(creating:boolean)=>void;onPending?:(pending:boolean)=>void;axes:Axis[];variants:Variant[];prefix:string;busy:boolean;media?:BoundPhoto[];photoRef?:Ref<{photos:()=>PhotoJob[]}>;save?:(rows:MatrixRow[],photos:PhotoJob[])=>Promise<boolean>}) {
+export function VariantMatrix({recoveryId,initialDraft,onDraft,axes,variants,prefix,busy,save,media=[],photoRef,onPending,onCreating,initialPrice=0}:{recoveryId?:string;initialDraft?:MatrixDraft;onDraft?:(draft:MatrixDraft)=>void;initialPrice?:number;onCreating?:(creating:boolean)=>void;onPending?:(pending:boolean)=>void;axes:Axis[];variants:Variant[];prefix:string;busy:boolean;media?:BoundPhoto[];photoRef?:Ref<{photos:()=>PhotoJob[]}>;save?:(rows:MatrixRow[],photos:PhotoJob[])=>Promise<boolean>}) {
   const [commonPrice, setCommonPrice] = useState(initialDraft?.commonPrice??"");
   const [commonStock, setCommonStock] = useState(initialDraft?.commonStock??"");
   const [chosen,setChosen]=useState<string[]>(initialDraft?.chosen??[]);
@@ -224,6 +225,8 @@ export function VariantMatrix({initialDraft,onDraft,axes,variants,prefix,busy,sa
     </div>);
   }
   return <section id="variant-matrix" className="admin-subsection variant-matrix">
+    {recoveryId&&<AdminDraftRecovery id={`product-matrix:${recoveryId}`} label="جدول مدل‌های محصول" value={{commonPrice,commonStock,chosen,drafts,photos,addedAxes,adding,axisId,query,value}} baseline={variants} dirty={unsaved} busy={busy} restore={v=>{setCommonPrice(v.commonPrice);setCommonStock(v.commonStock);setChosen(v.chosen);setRows(v.drafts);setPhotos(v.photos);setAddedAxes(v.addedAxes);setAdding(v.adding);setAxisId(v.axisId);setQuery(v.query);setValue(v.value)}}/>}
+
     {!save && <input type="hidden" name="variant_rows" value={JSON.stringify(draftRows)}/>}
     <fieldset disabled={busy||creating} onKeyDown={event=>{
       if(event.key==="Enter"&&event.target instanceof HTMLInputElement&&["text","number"].includes(event.target.type)){

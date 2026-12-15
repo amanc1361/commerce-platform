@@ -1,3 +1,4 @@
+import {attachmentReport} from "./attachment-report.mjs";
 import {pageTarget} from "./page-target.mjs";
 import http from "node:http";
 import fs from "node:fs";
@@ -5,6 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import {createHash,randomBytes} from "node:crypto";
 import {transferPage,openSection,savedSections,pageLibrary,changeLayout,saveContentPage,managePage,stepHistory} from "./saved-sections.mjs";
+import {validateComponentSetting} from "@commerce/next-storefront/component-settings";
+import {validateContentList} from "@commerce/next-storefront/content-rules";
 import {bindingOptions} from "@commerce/next-storefront/theme-tools";
 import {inspectSection} from "./project-review.mjs";
 import {convert} from "./conversion.mjs";
@@ -15,6 +18,7 @@ const assets=new Map([
   ["/",["scripts/studio.html","text/html; charset=utf-8"]],
   ["/project-report.mjs",["scripts/project-report.mjs","text/javascript; charset=utf-8"]],
   ["/studio.js",["scripts/studio.js","text/javascript; charset=utf-8"]],
+  ["/studio-list-editor.mjs",["scripts/studio-list-editor.mjs","text/javascript; charset=utf-8"]],
   ["/regular.woff",["public/assets/sans-fa.woff","font/woff"]],
   ["/bold.woff",["public/assets/sans-fa-bold.woff","font/woff"]],
 ]);
@@ -39,19 +43,35 @@ function localImages(fields){
   }
   return images;
 }
-function prepareEdits(fields,edits={}){
+function prepareEdits(fields,edits={},kind="home"){
   const values={},uploads=[];
   let bytes=0;
-  for(const {key,type,options} of fields){
+  function image(value,label){
+    const match=/^data:image\/(png|jpeg|webp);base64,/.exec(value);if(!match)throw Error("نوع تصویر "+label+" معتبر نیست.");
+    const buffer=Buffer.from(value.slice(match[0].length),"base64"),format=match[1];
+    const valid=format==='png'?buffer.subarray(0,8).toString('hex')==='89504e470d0a1a0a':format==='jpeg'?buffer.subarray(0,3).toString('hex')==='ffd8ff':buffer.toString('latin1',0,4)==='RIFF'&&buffer.toString('latin1',8,12)==='WEBP';
+    if(!valid)throw Error("محتوای تصویر معتبر نیست.");bytes+=buffer.length;if(bytes>8*1024*1024)throw Error("حجم مجموع تصاویر بیش از ۸ مگابایت است.");
+    const url='/studio-'+randomBytes(12).toString('hex')+'.'+format;uploads.push({file:'public'+url,buffer});return url;
+  }
+  for(const field of fields){
+    const {key,type,options=[]}=field;
     if(!Object.hasOwn(edits,key))continue;
     const value=edits[key];
+    if(value&&typeof value==='object'&&value.inherit===true){if(!field.fallback||field.source)throw Error("بازگشت به طرح برای این فیلد مجاز نیست.");values[key]={inherit:true};continue}
+    if(type==='list'){
+      if(typeof value!=='string')throw Error("فهرست معتبر نیست.");let rows;try{rows=JSON.parse(value)}catch{throw Error("فهرست قابل خواندن نیست.")}
+      if(!Array.isArray(rows)||rows.length>50)throw Error("فهرست معتبر نیست.");
+      const next=rows.map(row=>{if(!row||typeof row!=='object'||Array.isArray(row))throw Error("ردیف فهرست معتبر نیست.");const result={...row};for(const child of field.item_fields??[])if(child.type==='image'&&typeof result[child.key]==='string'&&result[child.key].startsWith('data:'))result[child.key]=image(result[child.key],child.label);return result});
+      const raw=JSON.stringify(next);if([...raw].length>12000)throw Error("حجم فهرست بیش از حد مجاز است.");validateContentList(raw,pageTarget(kind).kind,field);values[key]=raw;continue;
+    }
     if(value&&typeof value==="object"&&options.some(option=>option.key===value.source)){
       values[key]="{{"+value.source+"}}";
       continue;
     }
     if(typeof value!=="string"||value.includes("{{"))throw Error("منبع داده را از فهرست همان فیلد انتخاب کنید.");
-    if(type==="image"&&!value)throw Error("برای قطع اتصال تصویر، ابتدا یک عکس جایگزین انتخاب کنید.");
+    if(type==="image"&&!value){if(field.required||field.source)throw Error("تصویر الزامی یا متصل به منبع اصلی را با تصویر خالی جایگزین نکنید.");values[key]="";continue;}
     if(type!=="image"){
+      if(['number','select','checkbox'].includes(type))validateComponentSetting({key:field.key,label:field.label,type,required:field.required,fallback:field.fallback,min:field.min??(type==='number'?0:undefined),max:field.max,options:type==='select'?field.choices:undefined},value,pageTarget(kind).kind);
       if(value.length>12000)throw Error("متن فیلد بیش از حد طولانی است.");
       values[key]=value;
       continue;
@@ -83,7 +103,7 @@ function handle(input,apply,inspect=false){
   const digest=hash([existing?.revision,id,label,kind,jsx,css,...["manifest.json","pages.json","content-pages.json","imported.ts","index.tsx"].map(f=>fs.readFileSync("theme/"+f,"utf8"))]);
   if(apply&&(!preview||preview.digest!==digest||input.ticket!==preview.ticket))
     throw Error("فایل‌ها یا پروژه تغییر کرده‌اند. بررسی را دوباره اجرا کنید.");
-  const {values,uploads}=apply?prepareEdits(preview.fields,input.edits):{values:{},uploads:[]};
+  const {values,uploads}=apply?prepareEdits(preview.fields,input.edits,kind):{values:{},uploads:[]};
   const created=[];
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),"commerce-studio-"));
   try{
@@ -105,8 +125,13 @@ function handle(input,apply,inspect=false){
     if(inspect)return result;
     if(apply){preview=undefined;result.files.push(...created);return result}
     for(const f of result.fields){
-      f.options=result.slider||result.sliderOnly?[]:bindingOptions(pageTarget(kind).kind,f.type);
+      f.choices=f.type==="select"?(f.options??[]):[];
+      f.options=result.slider||result.sliderOnly||f.type==="list"?[]:bindingOptions(pageTarget(kind).kind,f.type);
       f.source=f.options.find(o=>f.value==="{{"+o.key+"}}")?.key;
+    }
+    let listImageBudget=8*1024*1024;
+    for(const field of result.fields.filter(field=>field.type==='list')){
+      try{const rows=JSON.parse(field.value||'[]');field.localImages={};for(const row of rows)for(const child of field.item_fields??[])if(child.type==='image'&&row[child.key]&&!field.localImages[row[child.key]]){const image=localImages([{key:'image',type:'image',value:row[child.key]}]).image;if(image&&image.length<=listImageBudget){field.localImages[row[child.key]]=image;listImageBudget-=image.length}}}catch{/* Validation reports malformed lists on save. */}
     }
     result.preview.images=localImages(result.fields);
     preview={digest,fields:result.fields,ticket:randomBytes(16).toString("hex")};
@@ -149,7 +174,7 @@ const server=http.createServer(async(req,res)=>{
       res.setHeader("Content-Type",type);
       return res.end(req.url==="/"?data.toString().replace("__TOKEN__",token).replace("__LIVE__",live?.origin||""):data);
     }
-    if(req.method!=="POST"||!["/review","/apply","/inspect","/layout","/content-page","/manage-page","/transfer","/history","/choices"].includes(req.url))return json(404,{});
+    if(req.method!=="POST"||!["/review","/apply","/inspect","/layout","/content-page","/manage-page","/transfer","/history","/attachment-report","/choices"].includes(req.url))return json(404,{});
     if(req.headers.origin!=="http://"+host||req.headers["x-studio-token"]!==token||
        req.headers["content-type"]!=="application/json")return json(403,{});
     const chunks=[];
@@ -160,6 +185,7 @@ const server=http.createServer(async(req,res)=>{
       chunks.push(chunk);
     }
     const input=JSON.parse(Buffer.concat(chunks).toString());
+    if(req.url==="/attachment-report")return json(200,attachmentReport(input.type));
     if(req.url==="/choices"&&live)return json(200,await live.choices(input.kind));
     if(req.url==="/transfer")return json(200,transferPage(input));
     if(req.url==="/manage-page")return json(200,managePage(input));

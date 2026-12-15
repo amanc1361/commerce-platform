@@ -1,0 +1,60 @@
+{
+  "type": "landing-slider",
+  "label": "اسلایدر لندینگ",
+  "kinds": [
+    "home",
+    "page"
+  ],
+  "fields": [
+    {
+      "key": "title",
+      "label": "نام اسلایدر",
+      "type": "text"
+    },
+    {
+      "key": "slides",
+      "label": "اسلایدها",
+      "type": "list",
+      "min": 1,
+      "max": 30,
+      "item_fields": [
+        {
+          "key": "image",
+          "label": "عکس اصلی اسلاید",
+          "type": "image"
+        },
+        {
+          "key": "mobile_image",
+          "label": "عکس موبایل (اختیاری)",
+          "type": "image"
+        },
+        {
+          "key": "alt",
+          "label": "توضیح عکس",
+          "type": "text"
+        },
+        {
+          "key": "title",
+          "label": "عنوان اسلاید",
+          "type": "text"
+        },
+        {
+          "key": "text",
+          "label": "توضیحات اسلاید",
+          "type": "textarea"
+        },
+        {
+          "key": "href",
+          "label": "مقصد دکمه یا اسلاید",
+          "type": "url"
+        },
+        {
+          "key": "label",
+          "label": "متن دکمه",
+          "type": "text"
+        }
+      ],
+      "required": true
+    }
+  ]
+}

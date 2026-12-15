@@ -600,7 +600,7 @@ test("ارسال با مبلغ تومانی، شناسه خودکار و حفظ 
   await expect(cost).toHaveValue("۴۵٬۰۰۰");
   await verifyViewport(page);
   if(info.project.name==="mobile"){
-    const positions=await page.locator(".admin-topbar > *").evaluateAll(items=>items.map(item=>{
+    const positions=await page.locator(".admin-topbar > *").evaluateAll(items=>items.filter(item=>item.getClientRects().length>0).map(item=>{
       const r=item.getBoundingClientRect();
       return r.y+r.height/2;
     }));
@@ -981,4 +981,104 @@ test("تکمیل تنظیمات بدون از دست رفتن تغییرات و 
   await expect(page.locator(".integration-card h3")).toContainText("پیامک");
   await verifyViewport(page);
   await page.screenshot({path:info.outputPath("settings-finished.png")});
+});
+
+test("راهنمای خطاهای انتشار همان ورودی را باز می‌کند",async({page,baseURL},info)=>{
+  const writes=await fixture(page,baseURL);
+  await page.goto("/admin/products?area=create");
+  await page.locator('#product-create-form [name="name"]').fill("محصول تازه");
+  await page.getByLabel("وضعیت انتشار",{exact:true}).selectOption("active");
+  await page.getByRole("button",{name:"ذخیره",exact:true}).click();
+  const summary=page.getByRole("region",{name:"موارد نیازمند تکمیل"});
+  await expect(summary).toBeFocused();
+  await expect(summary.getByRole("button")).toHaveCount(5);
+  await summary.getByRole("button",{name:"معرفی کوتاه را برای انتشار بنویسید.",exact:true}).click();
+  await expect(page.locator('[name="short_description"]')).toBeFocused();
+  await summary.getByRole("button",{name:"قیمت فروش باید بیشتر از صفر باشد.",exact:true}).click();
+  await expect(page.getByRole("textbox",{name:"قیمت فروش به تومان",exact:true})).toBeFocused();
+  await summary.getByRole("button",{name:"توضیحات را برای انتشار بنویسید.",exact:true}).click();
+  await expect(page.locator('[contenteditable="true"]')).toBeFocused();
+  await expect(page.locator("html")).toHaveAttribute("dir","rtl");
+  expect(writes.filter(w=>w.path==="/products")).toHaveLength(0);
+  let release:()=>void=()=>{};
+  const pending=new Promise<void>(resolve=>{release=resolve});
+  await page.route("**/api/v1/admin/products",async r=>{
+    if(r.request().method()==="POST")await pending;
+    await r.fallback();
+  });
+  await page.getByLabel("وضعیت انتشار",{exact:true}).selectOption("draft");
+  await page.getByRole("button",{name:"ذخیره",exact:true}).click();
+  await expect(page.locator("#product-create-form")).toHaveAttribute("inert","");
+  release();
+  await expect.poll(()=>writes.filter(w=>w.path==="/products").length).toBe(1);
+  await expect(page.locator("#product-create-errors")).toHaveCount(0);
+});
+
+test("رابط ویرایش محصول مقصد فروشگاه و محدوده ذخیره را روشن می‌کند",async({page,baseURL},info)=>{
+  test.skip(!process.env.ADMIN_STOREFRONT_URL,"Requires storefront origin");
+  await fixture(page,baseURL);
+  await page.route("**/api/v1/admin/products/p1",r=>r.fulfill({json:{data:{
+    ...draft("p1","محصول منتشرشده"),state:"active",slug:"published-item"
+  }}}));
+  await page.goto("/admin/products?entry=p1");
+  const link=page.getByRole("link",{name:"مشاهده در فروشگاه"});
+  await expect(link).toHaveAttribute("href",new URL("/product/published-item",process.env.ADMIN_STOREFRONT_URL).href);
+  await expect(link).toHaveAttribute("target","_blank");
+  await page.locator('#admin-product-info [name="name"]').fill("نام تازه محصول");
+  await expect(page.locator(".product-save-hint")).toContainText("قیمت، موجودی و سایر بخش‌ها");
+  await verifyViewport(page);
+  await page.screenshot({path:info.outputPath("product-save-scope.png")});
+});
+
+test("کتابخانه مشترک برای برند و دسته با جست‌وجو و ذخیره صریح",async({page,baseURL},info)=>{
+ await fixture(page,baseURL);
+ let brand={id:"library-brand",name:"برند نمونه",slug:"brand",description:"",logo_url:""};
+ let cat={...category,description:"",image_url:""};
+ const writes:Array<Record<string,unknown>>=[];
+ await page.route("**/api/v1/admin/brands**",r=>{
+   if(r.request().method()==="PATCH"){const changes=r.request().postDataJSON();writes.push(changes);brand={...brand,...changes};return r.fulfill({json:{data:brand}})}
+   return r.fulfill({json:{data:[brand]}});
+ });
+ await page.route("**/api/v1/admin/categories**",r=>{
+   const url=new URL(r.request().url());
+   if(url.pathname.endsWith("/attributes"))return r.fulfill({json:{data:[]}});
+   if(r.request().method()==="PATCH"){const changes=r.request().postDataJSON();writes.push(changes);cat={...cat,...changes};return r.fulfill({json:{data:cat}})}
+   return r.fulfill({json:{data:[cat]}});
+ });
+ let failed=false;
+ await page.route("**/api/v1/admin/content/media-library**",r=>{
+   if(!failed){failed=true;return r.fulfill({status:503,json:{error:{message:"temporary"}}})}
+   const q=new URL(r.request().url()).searchParams.get("q");
+   return r.fulfill({json:{data:q==="نیست"?[]:["/media/reused.png"]}});
+ });
+ await page.route("**/media/reused.png",r=>r.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="70"><rect width="100%" height="100%" fill="teal"/></svg>'}));
+ await page.goto("/admin/products?area=brands");
+ const library=page.locator(".brand-editor .editorial-image-picker");
+ await library.getByRole("button",{name:"کتابخانه تصاویر",exact:true}).click();
+ await library.getByRole("button",{name:"تلاش دوباره",exact:true}).click();
+ await expect(library.locator('.editorial-image-grid button[aria-label^="انتخاب تصویر"]')).toHaveCount(1);
+ await page.route("**/api/v1/admin/content/media-usage**",r=>r.fulfill({json:{data:{items:[{kind:"template-release",id:"old-release",name:"صفحه خانه"}],truncated:false}}}));
+ await library.getByRole("button",{name:"محل استفاده تصویر 1",exact:true}).click();
+ await expect(library.getByRole("region",{name:"محل استفاده تصویر"})).toContainText("صفحه خانه");
+ expect(writes).toHaveLength(0);
+ await library.getByLabel("جست‌وجوی تصویر",{exact:true}).fill("نیست");
+ await expect(library.locator('.editorial-image-grid button[aria-label^="انتخاب تصویر"]')).toHaveCount(0);
+ await library.getByLabel("جست‌وجوی تصویر",{exact:true}).fill("برند");
+ await library.getByRole("button",{name:"انتخاب تصویر 1",exact:true}).click();
+ expect(writes).toHaveLength(0);
+ await page.getByRole("button",{name:"ذخیره تغییرات برند",exact:true}).click();
+ await expect.poll(()=>brand.logo_url).toBe("/media/reused.png");
+ await page.getByRole("button",{name:"دسته‌بندی‌ها",exact:true}).click();
+ const categoryLibrary=page.locator(".category-editor .editorial-image-picker");
+ await categoryLibrary.getByRole("button",{name:"کتابخانه تصاویر",exact:true}).click();
+ await categoryLibrary.getByRole("button",{name:"انتخاب تصویر 1",exact:true}).click();
+ expect(writes).toHaveLength(1);
+ await page.getByRole("button",{name:"ذخیره تغییرات",exact:true}).click();
+ await expect.poll(()=>cat.image_url).toBe("/media/reused.png");
+ await verifyViewport(page);
+ await categoryLibrary.getByRole("button",{name:"کتابخانه تصاویر",exact:true}).click();
+ await categoryLibrary.getByLabel("جست‌وجوی تصویر",{exact:true}).scrollIntoViewIfNeeded();
+ await expect(categoryLibrary.getByLabel("جست‌وجوی تصویر",{exact:true})).toBeInViewport();
+ await expect(categoryLibrary.locator('.editorial-image-grid button[aria-label^="انتخاب تصویر"]')).toHaveCount(1);
+ await categoryLibrary.screenshot({path:info.outputPath("shared-library.png")});
 });

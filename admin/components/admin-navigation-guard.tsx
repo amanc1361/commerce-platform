@@ -40,7 +40,42 @@ export function useHistoryGuard(guards:Guards){
     type Entry={index:number;key:string;url:string};
     type Traversal=Event & {navigationType:string;destination:Entry & {sameDocument:boolean}};
     const navigation=(window as Window & {navigation?:EventTarget & {currentEntry:Entry|null}}).navigation;
-    if(!navigation)return;
+    if(!navigation){
+      // Preserve Next's history state while numbering entries created in this tab.
+      const marker="__commerceAdminEntry";
+      const push=history.pushState,replace=history.replaceState;
+      let index=typeof history.state?.[marker]==="number"?history.state[marker]:0;
+      let state={...history.state,[marker]:index},url=location.href,restoring=false;
+      replace.call(history,state,"",url);
+      const wrappedPush:History["pushState"]=function(data,unused,target){
+        index++;state={...data,[marker]:index};push.call(history,state,unused,target);url=location.href;
+      };
+      const wrappedReplace:History["replaceState"]=function(data,unused,target){
+        state={...data,[marker]:index};replace.call(history,state,unused,target);url=location.href;
+      };
+      history.pushState=wrappedPush;history.replaceState=wrappedReplace;
+      function fallback(event:PopStateEvent){
+        if(restoring){restoring=false;event.stopImmediatePropagation();return}
+        const next=event.state?.[marker];
+        if(location.href!==url&&!mayLeave(guards)){
+          event.stopImmediatePropagation();
+          if(next===index){replace.call(history,state,"",url);return}
+          restoring=true;
+          // Unnumbered entries precede this shell's first numbered entry.
+          history.go(typeof next==="number"?index-next:1);
+          return;
+        }
+        if(typeof next==="number")index=next;
+        else{index--;replace.call(history,{...event.state,[marker]:index},"",location.href)}
+        state=history.state;url=location.href;
+      }
+      window.addEventListener("popstate",fallback,true);
+      return()=>{
+        window.removeEventListener("popstate",fallback,true);
+        if(history.pushState===wrappedPush)history.pushState=push;
+        if(history.replaceState===wrappedReplace)history.replaceState=replace;
+      };
+    }
     let rejected:{key:string;offset:number}|undefined;
     let restoring="";
     function navigate(event:Event){

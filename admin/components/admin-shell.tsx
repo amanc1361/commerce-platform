@@ -7,8 +7,12 @@ import { BarChart3, Boxes, PackageSearch, ShoppingCart, Tags, Upload, RotateCcw,
 import {NavigationGuards,mayLeave,useHistoryGuard} from "./admin-navigation-guard";
 import { adminNavigation, adminReturnPath, groups, allowedSections, type AdminKey } from "@/lib/admin-navigation";
 import { api, APIError, storefrontAuth } from "@/lib/api";
+import {AdminDraftProvider} from "./admin-draft-recovery";
 import {AdminTaskSearch} from "./admin-task-search";
 import { LogOut, ChevronLeft, PanelsTopLeft, Truck, ShieldCheck, ScanSearch, Store } from "lucide-react";
+
+const StorefrontContext=createContext<string|undefined>(undefined);
+export function useAdminStorefront(){return useContext(StorefrontContext)}
 
 const PermissionContext = createContext<string[]>([]);
 export function useAdminPermissions() { return useContext(PermissionContext); }
@@ -158,10 +162,10 @@ export function AdminShell({ children, storeName, storefrontHref, customerDestin
           {logoutError && <p role="alert">{logoutError}</p>}
           {pathname !== "/admin" && pathname !== "/admin/products" && (pathname !== "/admin/orders" || !permitted.includes("orders")) &&
             <div className="admin-page-heading"><div><h1>{current.label}</h1></div></div>}
-          <div className="admin-page-content"><NavigationGuards.Provider value={guards}><PermissionContext.Provider value={permissions}>
+          <div className="admin-page-content"><NavigationGuards.Provider value={guards}><PermissionContext.Provider value={permissions}><StorefrontContext.Provider value={storefrontHref}><AdminDraftProvider permissions={permissions}>
             {available.some(item => item.key === route.key) ? children :
              <div className="content-admin-card"><p>این بخش در دسترسی حساب شما نیست.</p>{available[0] && <Link href={available[0].href}>ورود به {available[0].label}</Link>}</div>}
-          </PermissionContext.Provider></NavigationGuards.Provider></div>
+          </AdminDraftProvider></StorefrontContext.Provider></PermissionContext.Provider></NavigationGuards.Provider></div>
         </main>
       </div>
     </div>

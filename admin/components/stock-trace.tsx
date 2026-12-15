@@ -1,4 +1,5 @@
 "use client";
+import {AdminDraftRecovery} from "./admin-draft-recovery";
 
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {useNavigationGuard} from "./admin-navigation-guard";
@@ -54,6 +55,8 @@ export function StockReceipts({id,canWrite,refresh,onHand,reserved,tracking}:{id
   }catch(e){setMessage(errorMessage(e))}finally{setBusy(false)}
  }
  return <section className="inventory-history">
+ <AdminDraftRecovery id={`product-receipt:${id}`} label="رسید انبار" value={{mode,raw,count,expiry,attempt:attempt.current}} baseline={{onHand,reserved,tracking}} dirty={!!raw||!!count||!!expiry} enabled={canWrite} busy={busy} restore={v=>{setMode(v.mode);setRaw(v.raw);setCount(v.count);setExpiry(v.expiry);attempt.current=v.attempt}}/>
+
  {tracking!=="none"&&<h3>{tracking==="serial"?"سریال دستگاه‌ها":"سری ساخت و انقضا"}</h3>}
  {canWrite&&data&&<form className="inventory-adjust" onSubmit={submit}>
  {data.mode==="none"&&<>

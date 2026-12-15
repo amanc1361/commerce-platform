@@ -21,3 +21,13 @@ export async function uploadProductImage(productId: string, file: File, position
   });
   return uploaded;
 }
+
+export async function uploadAdminImage(file: File, endpoint: "/admin/media" | "/admin/content/media") {
+  if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type) || !file.size || file.size > 8 * 1024 * 1024)
+    throw new Error("تصویر JPG، PNG، WebP یا GIF با حجم حداکثر ۸ مگابایت انتخاب کنید.");
+  const body = new FormData();
+  body.set("file", file);
+  const uploaded = await api<UploadedMedia>(endpoint, { method: "POST", body });
+  if (!uploaded.mime_type.startsWith("image/")) throw new Error("فایل انتخاب‌شده تصویر معتبر نیست.");
+  return uploaded.url;
+}

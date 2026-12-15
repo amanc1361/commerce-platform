@@ -51,7 +51,7 @@ services:
       SETTINGS_ENCRYPTION_KEY: ${ENCRYPTION_KEY:?}
       APP_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
       PUBLIC_API_URL: http://localhost:${API_PORT:-18880}
-      MEDIA_BASE_URL: http://localhost:${API_PORT:-18880}/media
+      MEDIA_BASE_URL: /media
       SMS_PROVIDER: console
       PAYMENT_PROVIDER: disabled
     volumes: [media:/data/media, imports:/data/imports]

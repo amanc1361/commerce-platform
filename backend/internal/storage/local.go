@@ -142,6 +142,9 @@ func (s *Local) Resolve(key string) (string, error) {
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) || filepath.IsAbs(clean) {
 		return "", ErrInvalidKey
 	}
+	if clean == ".private-products" || strings.HasPrefix(clean, ".private-products"+string(filepath.Separator)) {
+		return "", ErrInvalidKey
+	}
 	resolved := filepath.Join(s.root, clean)
 	relative, err := filepath.Rel(s.root, resolved)
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {

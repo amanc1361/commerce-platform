@@ -1,4 +1,5 @@
 "use client";
+import {AdminDraftRecovery} from "./admin-draft-recovery";
 
 import { useState, type FormEvent } from "react";
 import {useNavigationGuard,useMayLeave} from "./admin-navigation-guard";
@@ -43,7 +44,7 @@ export function ExternalCatalogKey() {
     }
   }
 
-  return <form className="integration-card operator-mapping" onSubmit={submit}>
+  return <form className="integration-card operator-mapping" onSubmit={submit}><AdminDraftRecovery id="external-mapping:editor" label="اتصال کد کالا" value={{provider,sku,key,savedKey,loaded}} baseline={savedKey} dirty={dirty} enabled={editable} busy={busy} restore={v=>{setProvider(v.provider);setSku(v.sku);setKey(v.key);setSavedKey(v.savedKey);setLoaded(v.loaded)}}/>
     <header><span><Link2 aria-hidden="true"/></span><div><p>کاتالوگ فروشگاه</p><h3>تطبیق شناسه با سامانه‌های بیرونی</h3></div></header>
     <fieldset disabled={busy}>
       <label>سامانه<select value={provider} onChange={e=>changeTarget(()=>setProvider(e.target.value))}>

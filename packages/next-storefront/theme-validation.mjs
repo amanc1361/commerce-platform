@@ -1,10 +1,12 @@
+import {bindingOptions,safeURL,validateContentList} from "./content-rules.mjs";
+export {bindingOptions,safeURL,validateContentList} from "./content-rules.mjs";
 import fs from 'node:fs';
 import path from 'node:path';
 
 const id=/^[A-Za-z0-9_-]{1,80}$/;
 const isId=v=>typeof v==='string'&&id.test(v);
 const kinds=['home','product','category','page'];
-const fieldTypes=['text','textarea','image','url','number','select','checkbox'];
+const fieldTypes=['text','textarea','image','url','number','select','checkbox','list'];
 const builtins={
  hero:{fields:{title:'text',text:'textarea',image:'image',label:'text',href:'url'}},
  text:{fields:{title:'text',text:'textarea',image:'image'}},
@@ -14,26 +16,9 @@ const builtins={
  features:{fields:{title:'text'},blocks:true},
  faq:{fields:{title:'text'},blocks:true},
 };
-const sources=[
- ['store.name','نام فروشگاه'],['store.seo_description','توضیح سئوی فروشگاه'],['store.logo_url','نشان فروشگاه','image'],
- ['product.name','نام محصول'],['product.priceToman','قیمت محصول به تومان'],['product.image','تصویر اصلی محصول','image'],
- ['product.brand','برند محصول'],['product.shortDescription','معرفی کوتاه محصول'],['product.description','توضیحات محصول'],
- ['category.name','نام دسته‌بندی'],['category.description','توضیحات دسته‌بندی'],
-];
-export function bindingOptions(kind,type){
- if(!kinds.includes(kind)||!['text','textarea','image'].includes(type))return [];
- return sources.filter(([key,,format='text'])=>
-   (key.startsWith('store.')||key.startsWith(kind+'.'))&&format===(type==='image'?'image':'text')
- ).map(([key,label])=>({key,label}));
-}
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const length=v=>typeof v==='string'?[...v].length:Infinity;
 function requireValue(ok,message){if(!ok)throw Error(message)}
-export function safeURL(value){
- if(value==='')return true;
- if(typeof value!=='string'||/[\\\r\n\t]/.test(value))return false;
- try{const u=new URL(value,'https://relative.invalid');return !u.username&&!u.password&&((value.startsWith('/')&&!value.startsWith('//'))||(u.protocol==='https:'&&value.startsWith('https://')))}catch{return false}
-}
 export function validateManifest(m){
  requireValue(object(m)&&isId(m.id)&&!['reference','classic'].includes(m.id)&&/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(m.version)&&typeof m.label==='string'&&m.label.trim()&&length(m.label)<=120&&m.contract_version===1&&[undefined,'','commerce:v1'].includes(m.inherits)&&Array.isArray(m.sections)&&m.sections.length<=50,'Invalid theme manifest');
  const sections=new Set(m.inherits?Object.keys(builtins):[]);
@@ -41,8 +26,13 @@ export function validateManifest(m){
   requireValue(object(s)&&isId(s.type)&&!sections.has(s.type)&&typeof s.label==='string'&&s.label.trim()&&Array.isArray(s.fields)&&s.fields.length<=30&&[undefined,'','products'].includes(s.data)&&(!s.kinds||Array.isArray(s.kinds)&&s.kinds.every(k=>kinds.includes(k)))&&[undefined,true,false].includes(s.blocks)&&[undefined,true,false].includes(s.block_images)&&(!s.block_images||s.blocks),'Invalid or duplicate section');
   sections.add(s.type);const fields=new Set();
   for(const f of s.fields){
-   requireValue(object(f)&&isId(f.key)&&!fields.has(f.key)&&typeof f.label==='string'&&f.label.trim()&&fieldTypes.includes(f.type)&&(!f.options||Array.isArray(f.options)&&f.options.length<=40&&f.options.every(v=>typeof v==='string'))&&[undefined,true,false].includes(f.required)&&[f.min,f.max].every(v=>v===undefined||Number.isSafeInteger(v))&&(f.min===undefined||f.max===undefined||f.min<=f.max),'Invalid field');
-   requireValue(f.type!=='select'||f.options?.length,'Select field needs options');fields.add(f.key);
+   requireValue(object(f)&&isId(f.key)&&!fields.has(f.key)&&typeof f.label==='string'&&f.label.trim()&&fieldTypes.includes(f.type)&&(!f.options||Array.isArray(f.options)&&f.options.length<=40&&f.options.every(v=>typeof v==='string'))&&[undefined,true,false].includes(f.required)&&[undefined,true,false].includes(f.fallback)&&[f.min,f.max].every(v=>v===undefined||Number.isSafeInteger(v))&&(f.min===undefined||f.max===undefined||f.min<=f.max),'Invalid field');
+   requireValue(f.type!=='select'||f.options?.length,'Select field needs options');
+   if(f.type==='list'){
+    requireValue(Array.isArray(f.item_fields)&&f.item_fields.length>0&&f.item_fields.length<=12&&(f.min===undefined||f.min>=0&&f.min<=50)&&(f.max===undefined||f.max>=0&&f.max<=50),'Invalid list definition');
+    const keys=new Set();for(const child of f.item_fields){requireValue(object(child)&&isId(child.key)&&!['id','__proto__','constructor','prototype'].includes(child.key)&&!keys.has(child.key)&&typeof child.label==='string'&&child.label.trim()&&fieldTypes.includes(child.type)&&child.type!=='list'&&!child.item_fields&&[undefined,true,false].includes(child.required)&&(!child.options||Array.isArray(child.options)&&child.options.length<=40&&child.options.every(v=>typeof v==='string'))&&(child.type!=='select'||child.options?.length)&&[child.min,child.max].every(v=>v===undefined||Number.isSafeInteger(v))&&(child.min===undefined||child.max===undefined||child.min<=child.max),'Invalid list item field');keys.add(child.key)}
+   }else requireValue(!f.item_fields?.length,'Item fields require a list');
+   fields.add(f.key);
   }
  }
  requireValue(sections.size>0,'Theme needs sections');
@@ -68,6 +58,7 @@ export function validateDocument(d,kind,m){
   for(const [key,v]of Object.entries(s.settings)){
    const f=fields.get(key);
    requireValue(f&&length(v)<=12000,`Invalid setting ${s.id}.${key}`);
+   if(f.type==='list'){validateContentList(v,kind,f);continue}
    if(v.includes('{{')){
     const b=v.slice(2,-2);
     requireValue(v==='{{'+b+'}}'&&bindingOptions(kind,f.type).some(option=>option.key===b),`Invalid data binding ${s.id}.${key}`);
@@ -124,6 +115,11 @@ export function buildPageDefinitions(manifest,pages={},contentPages={},mappings=
   for(const f of p.field_map||[]){
    const source=f.from_section+'/'+f.from_field,destination=f.to_section+'/'+f.to_field;
    requireValue(isId(f.from_section)&&isId(f.from_field)&&definitions(manifest).get(targets.get(f.to_section)?.type)?.fields.some(field=>field.key===f.to_field)&&!sources.has(source)&&!destinations.has(destination),'Invalid field mapping');
+   if(f.item_map!==undefined){
+    const field=definitions(manifest).get(targets.get(f.to_section)?.type)?.fields.find(field=>field.key===f.to_field);
+    requireValue(object(f.item_map)&&field?.type==='list'&&Object.keys(f.item_map).length<=12,'Invalid list column mapping');
+    const used=new Set();for(const [from,to]of Object.entries(f.item_map)){requireValue(isId(from)&&from!=='id'&&field.item_fields.some(child=>child.key===to)&&!used.has(to),'Invalid list column destination');used.add(to)}
+   }
    sources.add(source);destinations.add(destination);
   }
   requireValue(!Object.keys(p).some(k=>!['kind','key','name','document','section_map','field_map'].includes(k)),'Unknown page mapping property');
@@ -158,3 +154,4 @@ export function checkProject(root){
  requireValue(Buffer.byteLength(JSON.stringify(pageDefinitions))<=1024*1024,'Page definitions exceed 1 MiB');
  return {manifest,pages,capabilities,pageDefinitions};
 }
+

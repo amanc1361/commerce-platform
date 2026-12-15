@@ -1,4 +1,4 @@
-import type { Address, Cart, Order, Product, PromotionQuote, ShippingMethod } from "@commerce/storefront-contract/commerce";
+import type { Address, Cart, Order, OrderFulfillment, Product, ProductBundle, PromotionQuote, ShippingMethod } from "@commerce/storefront-contract/commerce";
 
 import type {StoreProfile} from "@commerce/storefront-contract/commerce";
 export type {StoreProfile,StoreLink} from "@commerce/storefront-contract/commerce";
@@ -38,6 +38,7 @@ export function createStorefrontClient(request: StorefrontRequest) {
     profile: () => request<StoreProfile>("/store-profile"),
     palette: () => request<string[] | null>("/storefront-palette"),
     product: (slug: string) => request<Product>(`/products/${encodeURIComponent(slug)}`),
+    productBundles: (productID="") => request<ProductBundle[]>("/product-bundles?"+new URLSearchParams({product_id:productID})),
     cart: () => request<Cart>("/cart"),
     addCartItem: (item: AddCartItem) =>
       request<Cart>("/cart/items", { method: "POST", body: JSON.stringify(item) }),
@@ -61,5 +62,6 @@ export function createStorefrontClient(request: StorefrontRequest) {
         body: JSON.stringify(input),
       }),
     order: (id: string) => request<Order>(`/orders/${encodeURIComponent(id)}`),
+    orderFulfillments: (id:string) => request<OrderFulfillment[]>(`/orders/${encodeURIComponent(id)}/fulfillments`),
   };
 }

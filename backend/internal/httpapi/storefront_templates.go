@@ -166,7 +166,11 @@ func (s *Server) adminStorefrontTemplate(w http.ResponseWriter, r *http.Request)
 		if decodeJSON(w, r, &in) != nil {
 			return
 		}
-		if strings.HasSuffix(r.URL.Path, "/content") && !storefront.SameContentStructure(t.Document, in.Document) {
+		manifest, manifestErr := storefront.LoadManifest(r.Context(), s.db, t.Document.Theme, t.Document.ThemeVersion)
+		if templateError(w, manifestErr) {
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/content") && !storefront.SameContentStructureWith(t.Document, in.Document, manifest.Definitions()) {
 			problem(w, 422, "structure_locked", "ساختار صفحه و منابع داده در پروژه قالب تعیین می‌شوند؛ فقط محتوا و سئو قابل ویرایش است.")
 			return
 		}
@@ -341,7 +345,11 @@ func (s *Server) restoreStorefrontRelease(w http.ResponseWriter, r *http.Request
 	if templateError(w, e) {
 		return
 	}
-	if json.Unmarshal(raw, &document) != nil || !storefront.SameContentStructure(current.Document, document) {
+	manifest, manifestErr := storefront.LoadManifest(r.Context(), tx, current.Document.Theme, current.Document.ThemeVersion)
+	if templateError(w, manifestErr) {
+		return
+	}
+	if json.Unmarshal(raw, &document) != nil || !storefront.SameContentStructureWith(current.Document, document, manifest.Definitions()) {
 		problem(w, 422, "structure_locked", "این نسخه متعلق به ساختار دیگری است؛ بازگشت قالب را از بخش بسته‌های قالب انجام دهید.")
 		return
 	}

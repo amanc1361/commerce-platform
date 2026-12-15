@@ -197,8 +197,17 @@ func (s *Server) themeImportAction(w http.ResponseWriter, r *http.Request) {
 	}
 	if action != "rollback" {
 		var pkg themePackage
-		if templateError(w, s.db.QueryRow(r.Context(), "SELECT package FROM storefront_theme_imports WHERE id=$1", id).Scan(&pkg)) {
+		var manifest storefront.Manifest
+		if templateError(w, s.db.QueryRow(r.Context(), "SELECT package,manifest FROM storefront_theme_imports WHERE id=$1", id).Scan(&pkg, &manifest)) {
 			return
+		}
+		if manifest.NeedsListWorker() {
+			var version string
+			err := s.db.QueryRow(r.Context(), "SELECT version FROM storefront_theme_worker WHERE singleton AND heartbeat_at>now()-interval '45 seconds'").Scan(&version)
+			if err != nil || !supportsListContent(version) {
+				problem(w, 409, "worker_upgrade", "برای قالب دارای فهرست پویا، سرویس استقرار نسخه ۰.۴ یا جدیدتر باید فعال باشد تا تصاویر فهرست در ارتقا حفظ شوند.")
+				return
+			}
 		}
 		if len(pkg.Pages) > 0 {
 			var version string
@@ -223,9 +232,10 @@ func (s *Server) themeImportAction(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) themeImportStatus(w http.ResponseWriter, r *http.Request) {
 	var online bool
-	err := s.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM storefront_theme_worker WHERE singleton AND heartbeat_at > now()-interval '45 seconds')`).Scan(&online)
+	var version string
+	err := s.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM storefront_theme_worker WHERE singleton AND heartbeat_at > now()-interval '45 seconds'),coalesce((SELECT version FROM storefront_theme_worker WHERE singleton AND heartbeat_at > now()-interval '45 seconds'),'')`).Scan(&online, &version)
 	if !templateError(w, err) {
-		write(w, 200, map[string]any{"data": map[string]any{"online": online}})
+		write(w, 200, map[string]any{"data": map[string]any{"online": online, "version": version, "list_content": online && supportsListContent(version)}})
 	}
 }
 
@@ -243,4 +253,24 @@ func supportsPageDefinitions(version string) bool {
 		return false
 	}
 	return major > 0 || (major == 0 && minor >= 3)
+}
+
+func supportsListContent(version string) bool {
+	parts := strings.Split(version, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	major, e := strconv.Atoi(parts[0])
+	if e != nil || major < 0 {
+		return false
+	}
+	minor, e := strconv.Atoi(parts[1])
+	if e != nil || minor < 0 {
+		return false
+	}
+	patch, e := strconv.Atoi(parts[2])
+	if e != nil || patch < 0 {
+		return false
+	}
+	return major > 0 || minor >= 4
 }

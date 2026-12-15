@@ -73,7 +73,7 @@ func (s *Service) QueueAllProducts(ctx context.Context) (int64, error) {
 		return 0, ErrDisabled
 	}
 	command, err := s.DB.Exec(ctx, `INSERT INTO basalam_sync_jobs(product_id)
-		SELECT id FROM products WHERE state IN ('active','draft','archived')
+		SELECT id FROM products WHERE kind='physical' AND state IN ('active','draft','archived')
 		ON CONFLICT(product_id) DO UPDATE SET queued_at=clock_timestamp(),available_at=now(),last_error=NULL`)
 	return command.RowsAffected(), err
 }
@@ -112,6 +112,13 @@ func (s *Service) DispatchOne(ctx context.Context) (bool, error) {
 }
 
 func (s *Service) SyncProduct(ctx context.Context, productID string) error {
+	var kind string
+	if err := s.DB.QueryRow(ctx, `SELECT kind FROM products WHERE id=$1`, productID).Scan(&kind); err != nil {
+		return err
+	}
+	if kind != "physical" {
+		return nil
+	}
 	client, settings, err := s.Client(ctx)
 	if err != nil {
 		return err

@@ -1,0 +1,148 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Product bundle additions",
+    "version": "1.0.0",
+    "description": "Companion contract. Existing promotions admin endpoints accept is_bundle and selected product_ids. Migration 057 is required. Source implementation has not been tested or deployed."
+  },
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ],
+  "paths": {
+    "/product-bundles": {
+      "get": {
+        "summary": "List active suggested bundles",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "product_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public offer list without internal codes; final eligibility is rechecked at checkout.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ProductBundle"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/promotions/quote": {
+      "post": {
+        "summary": "Quote the best automatic bundle or supplied coupon for the current authenticated cart",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "shipping_method"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "description": "Empty selects automatic bundle discounts only."
+                  },
+                  "shipping_method": {
+                    "type": "string"
+                  },
+                  "address_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Normal promotion quote with is_bundle flag. No discount has amount_rial=0 and kind=none. Coupons and bundles do not stack."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ProductBundle": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "value",
+          "product_ids",
+          "product_slugs",
+          "min_subtotal_rial",
+          "max_discount_rial"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "percent",
+              "fixed"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "description": "Percent or fixed discount in IRR; fixed amount applies per complete set."
+          },
+          "product_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 2,
+            "maxItems": 20
+          },
+          "product_slugs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "min_subtotal_rial": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_discount_rial": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

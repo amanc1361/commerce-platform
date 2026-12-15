@@ -1,4 +1,5 @@
 "use client";
+import {AdminDraftRecovery} from "./admin-draft-recovery";
 import {useEffect,useState} from "react";
 import {useNavigationGuard} from "./admin-navigation-guard";
 import {api} from "@/lib/api";
@@ -8,6 +9,7 @@ type Preset={id:string;name:string;fields:{code:string;name:string;unit?:string;
 
 export function CategoryAttributeSettings({id}:{id:string}){
   const [rows,setRows]=useState<Row[]>();
+  const [savedRows,setSavedRows]=useState<Row[]>();
   const [presets,setPresets]=useState<Preset[]>([]);
   const [preset,setPreset]=useState<Preset>();
   const [codes,setCodes]=useState<string[]>([]);
@@ -20,7 +22,7 @@ export function CategoryAttributeSettings({id}:{id:string}){
   useEffect(()=>{
     const controller=new AbortController();
     const signal=controller.signal;
-    api<Row[]>(endpoint+"/attributes",{signal}).then(setRows).catch(()=>{if(!signal.aborted)setMessage("ویژگی‌ها دریافت نشدند.");});
+    api<Row[]>(endpoint+"/attributes",{signal}).then(value=>{setRows(value);setSavedRows(value)}).catch(()=>{if(!signal.aborted)setMessage("ویژگی‌ها دریافت نشدند.");});
     api<Preset[]>("/admin/category-presets",{signal}).then(setPresets).catch(()=>{if(!signal.aborted)setMessage("الگوهای آماده در دسترس نیستند.");});
     return ()=>controller.abort();
   },[endpoint,revision]);
@@ -40,7 +42,7 @@ export function CategoryAttributeSettings({id}:{id:string}){
     try{
       const attributes=rows.filter(row=>row.selected).map(({attribute_id,required,position})=>({attribute_id,required,position}));
       await api(endpoint+"/attributes",{method:"PUT",body:JSON.stringify({attributes})});
-      setDirty(false);setMessage("ویژگی‌های دسته ذخیره شدند.");
+      setSavedRows(rows);setDirty(false);setMessage("ویژگی‌های دسته ذخیره شدند.");
     }catch{setMessage("ذخیره انجام نشد.");}finally{setBusy(false);}
   }
   function patch(row:Row,changes:Partial<Row>){
@@ -48,6 +50,8 @@ export function CategoryAttributeSettings({id}:{id:string}){
     setDirty(true);setMessage("");
   }
   return <section className="integration-card category-fields">
+    {rows&&savedRows&&<AdminDraftRecovery id={`category-fields:${id}`} label="مشخصات دسته" value={rows} baseline={savedRows} dirty={dirty} busy={busy} restore={v=>{setRows(v);setDirty(true)}}/>}
+
     <h3>مشخصات فرم محصول</h3>
     <p>وقتی این دسته را برای کالای جدید انتخاب کنید، مشخصات زیر به فرم اضافه می‌شوند.</p>
     {presets.length>0&&<fieldset disabled={busy||!rows||dirty}>

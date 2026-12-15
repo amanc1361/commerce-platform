@@ -12,7 +12,7 @@ export type Store = Partial<StoreProfile> & {name:string;logo_url?:string;seo_ti
 export type Context = {store:Store;product?:Product;category?:{name:string;description?:string};products?:Product[];purchase?:ReactNode;productDescription?:ReactNode};
 export type SectionComponent = (props:{section:Section;context:Context})=>ReactNode;
 export type Theme = {id:string;contractVersion:1;label:string;sections:Record<string,SectionComponent>;Header:(props:{store:Store})=>ReactNode;Footer:(props:{store:Store})=>ReactNode};
-export type FieldDefinition={key:string;label:string;type:"text"|"textarea"|"number"|"select"|"checkbox"|"image"|"url";required?:boolean;options?:string[];min?:number;max?:number};
+export type FieldDefinition={key:string;label:string;type:"text"|"textarea"|"number"|"select"|"checkbox"|"image"|"url"|"list";fallback?:boolean;item_fields?:Omit<FieldDefinition,"item_fields">[];required?:boolean;options?:string[];min?:number;max?:number};
 export type SectionDefinition={type:string;label:string;fields:FieldDefinition[];blocks?:boolean;block_images?:boolean;kinds?:Array<Template["kind"]>;data?:"products"};
 export type ThemeManifest={id:string;version:string;label:string;contract_version:1;inherits?:"commerce:v1";sections:SectionDefinition[]};
 

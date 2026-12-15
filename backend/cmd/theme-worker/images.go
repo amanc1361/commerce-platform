@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -174,6 +175,43 @@ func (t *imageTransfer) transferSections(d *storefront.Document, m storefront.Ma
 			}
 			for _, f := range def.Fields {
 				value := section.Settings[f.Key]
+				if f.Type == "list" && value != "" {
+					var rows []map[string]string
+					if err := json.Unmarshal([]byte(value), &rows); err != nil {
+						return fmt.Errorf("فهرست %s.%s قابل خواندن نیست", section.ID, f.Key)
+					}
+					changed := false
+					for index, row := range rows {
+						for _, child := range f.ItemFields {
+							if child.Type != "image" {
+								continue
+							}
+							original := row[child.Key]
+							if !strings.HasPrefix(original, "/") {
+								continue
+							}
+							dest, err := t.preserve(original, selected)
+							if err != nil {
+								return fmt.Errorf("تصویر فهرست %s.%s ردیف %d منتقل نشد. %w", section.ID, f.Key, index+1, err)
+							}
+							if dest != original {
+								row[child.Key] = dest
+								changed = true
+							}
+						}
+					}
+					if changed {
+						raw, err := json.Marshal(rows)
+						if err != nil {
+							return err
+						}
+						if len([]rune(string(raw))) > 12000 {
+							return fmt.Errorf("فهرست %s.%s پس از انتقال تصاویر بیش از حد مجاز است", section.ID, f.Key)
+						}
+						section.Settings[f.Key] = string(raw)
+					}
+					continue
+				}
 				if f.Type != "image" || !strings.HasPrefix(value, "/") {
 					continue
 				}

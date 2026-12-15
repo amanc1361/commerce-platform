@@ -15,6 +15,20 @@ tags:
   - { name: Admin, description: عملیات محافظت‌شده مدیریت }
   - { name: Content, description: صفحات، مجموعه‌های فروشگاه و انتقال نشانی‌ها }
 paths:
+  /admin/products/{id}/specialization:
+    $ref: "./specialized-products.openapi.json#/paths/~1admin~1products~1{id}~1specialization"
+  /admin/products/{id}/downloads:
+    $ref: "./specialized-products.openapi.json#/paths/~1admin~1products~1{id}~1downloads"
+  /admin/products/{id}/downloads/{fileID}:
+    $ref: "./specialized-products.openapi.json#/paths/~1admin~1products~1{id}~1downloads~1{fileID}"
+  /admin/orders/{id}/fulfillments:
+    $ref: "./specialized-products.openapi.json#/paths/~1admin~1orders~1{id}~1fulfillments"
+  /orders/{id}/fulfillments:
+    $ref: "./specialized-products.openapi.json#/paths/~1orders~1{id}~1fulfillments"
+  /admin/order-items/{itemID}/fulfillment:
+    $ref: "./specialized-products.openapi.json#/paths/~1admin~1order-items~1{itemID}~1fulfillment"
+  /purchases/{itemID}/downloads/{fileID}:
+    $ref: "./specialized-products.openapi.json#/paths/~1purchases~1{itemID}~1downloads~1{fileID}"
   /storefront/revision:
     $ref: "./storefront.openapi.json#/paths/~1storefront~1revision"
   /storefront/themes/{theme}/{version}:
@@ -2017,6 +2031,7 @@ components:
       type: object
       required: [id, slug, name, available]
       properties:
+        kind: { type: string, enum: [physical, digital, service] }
         id: { type: string, format: uuid }
         slug: { type: string }
         name: { type: string }
@@ -2051,6 +2066,8 @@ components:
       type: object
       required: [variant_id, product_id, slug, name, quantity, available, unit_price_rial, total_rial]
       properties:
+        kind: { type: string, enum: [physical, digital, service] }
+        requires_address: { type: boolean }
         variant_id: { type: string, format: uuid }
         product_id: { type: string, format: uuid }
         slug: { type: string }

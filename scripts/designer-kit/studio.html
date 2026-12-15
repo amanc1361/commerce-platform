@@ -69,6 +69,7 @@ iframe{position:absolute;top:0;left:50%;border:0;transform-origin:top left;backg
 #sourceHint:empty{display:none}
 #sourceHint{display:block;color:#175246}
 .row .linked{font-weight:bold;color:#086456}
+#listEditor fieldset{margin:12px 0;padding:12px;border:1px solid #ccd7d2;border-radius:8px;min-width:0}#listEditor label{display:grid;gap:6px;margin:10px 0}#listEditor button{min-height:44px}
 #sampleNotice{color:#175246}
 #project{margin-top:20px;padding:18px 22px}
 #project .picker{margin:0;width:auto;padding:8px 18px}
@@ -126,6 +127,7 @@ iframe{position:absolute;top:0;left:50%;border:0;transform-origin:top left;backg
 <div>
 <fieldset id="library" hidden>
 <h2>صفحه‌های قالب</h2>
+<div><button type="button" id="attachmentReport" hidden>گزارش اتصال این بخش</button><section id="attachmentFindings" hidden aria-label="گزارش اتصال قالب"></section></div>
 <div id="sectionPicker">
 <label>صفحه<select id="pageSelect"></select></label>
 <button type="button" id="fullPreview" hidden>پیش‌نمایش کامل صفحه</button>
@@ -202,6 +204,12 @@ iframe{position:absolute;top:0;left:50%;border:0;transform-origin:top left;backg
 <label id="bindingLabel">منبع محتوا<select id="binding"></select></label>
 <button type="button" id="projectImage" hidden>استفاده از عکس همین طرح</button>
 <small id="sourceHint"></small>
+<button type="button" id="clearImage" hidden>حذف تصویر</button>
+<button type="button" id="inheritValue" hidden>استفاده از مقدار اصلی طراحی</button>
+<div id="listEditor" hidden></div>
+<label id="choiceEditor" hidden>گزینه<select id="choiceValue"></select></label>
+<label id="toggleEditor" hidden><input id="toggleValue" type="checkbox"> فعال</label>
+<label id="numberEditor" hidden>مقدار عددی<input id="numberValue" type="number" step="1" inputmode="numeric"></label>
 <textarea dir="auto" id="value" aria-label="مقدار اولیه" maxlength="12000" rows="2"></textarea>
 <label id="replacement"><span class="picker">انتخاب عکس جایگزین<input id="photo" type="file" accept="image/png,image/jpeg,image/webp"></span>
 <small>PNG، JPEG یا WebP تا مجموع ۸ مگابایت. عکس قبلی حفظ می‌شود.</small></label>

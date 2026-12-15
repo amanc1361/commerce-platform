@@ -377,3 +377,42 @@ test("موجودی رهگیری‌شده و فارسی در جدول مدل‌ه
   expect(writes[0]).toMatchObject([{id:"v1",price_rial:12345,on_hand:10},{id:"v2",price_rial:1000,on_hand:7}]);
   expect(writes[0]).not.toEqual(expect.arrayContaining([expect.objectContaining({priceText:expect.anything()})]));
 });
+
+test("inventory never presents stale results after failure and recovers in place",async({page,baseURL})=>{
+ await setup(page,baseURL!);
+ let fail=false;
+ await page.route(/\/api\/v1\/admin\/inventory\?/,r=>{
+   if(fail)return r.fulfill({status:503,json:{error:{message:"دریافت موجودی ممکن نیست"}}});
+   return r.fulfill({json:{data:{items:[{variant_id:"v1",product_name:"کالای قابل بررسی",variant_title:"آبی",sku:"V15",on_hand:8,reserved:1,available:7,tracking_mode:"none",weighted:false}],total:1}}});
+ });
+ await page.goto("/admin/inventory");
+ await expect(page.locator("tbody tr")).toHaveCount(1);
+ fail=true;
+ await page.getByRole("checkbox",{name:"فقط ناموجود",exact:true}).check();
+ await expect(page.locator(".inventory-feedback[role=alert]")).toBeVisible();
+ await expect(page.locator("tbody tr")).toHaveCount(0);
+ await expect(page.locator(".inventory-summary strong").first()).toHaveText("—");
+ fail=false;
+ await page.getByRole("button",{name:"تلاش دوباره",exact:true}).click();
+ await expect(page.locator("tbody tr")).toHaveCount(1);
+ await page.getByRole("button",{name:"پاک‌کردن فیلترها",exact:true}).click();
+ await expect(page.getByRole("checkbox",{name:"فقط ناموجود",exact:true})).not.toBeChecked();
+ await expect(page).not.toHaveURL(/out_of_stock=true/);
+});
+
+test("order filters can be reset and preparation shortcut can be deselected",async({page,baseURL})=>{
+ await setup(page,baseURL!);
+ await page.goto("/admin/orders?status=processing&payment_status=succeeded&q=test&page=2");
+ const clear=page.getByRole("button",{name:"پاک‌کردن فیلترها",exact:true});
+ await clear.click();
+ await expect(page.getByRole("textbox",{name:"جست‌وجوی سفارش"})).toHaveValue("");
+ await expect(page.getByLabel("وضعیت سفارش",{exact:true})).toHaveValue("");
+ await expect(page.getByLabel("وضعیت پرداخت",{exact:true})).toHaveValue("");
+ await expect(page).not.toHaveURL(/status=|q=test|page=2/);
+ const queue=page.getByRole("button",{name:"سفارش‌های در حال آماده‌سازی",exact:true});
+ await queue.click();
+ await expect(queue).toHaveAttribute("aria-pressed","true");
+ await queue.click();
+ await expect(queue).toHaveAttribute("aria-pressed","false");
+ await expect(page.getByLabel("وضعیت سفارش",{exact:true})).toHaveValue("");
+});

@@ -41,7 +41,7 @@ type CategoryBrand struct {
 
 func NewRepository(db *pgxpool.Pool) *Repository { return &Repository{db: db} }
 
-const productSelect = `SELECT p.id::text,p.slug,p.name,COALESCE(p.model,''),COALESCE(b.name,''),COALESCE(c.name,''),COALESCE(media.url,''),listing.min_price_rial,COALESCE(listing.is_available,false),COALESCE(listing.available_units,0),COALESCE(p.short_description,''),COALESCE(p.description,''),CASE WHEN EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id=p.id OFFSET 1) OR EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.sale_step_grams IS NOT NULL) OR EXISTS (SELECT 1 FROM product_variants v JOIN variant_attribute_values a ON a.variant_id=v.id WHERE v.product_id=p.id) THEN 'variable' ELSE 'simple' END FROM products p LEFT JOIN brands b ON b.id=p.brand_id LEFT JOIN categories c ON c.id=p.primary_category_id LEFT JOIN catalog_listing listing ON listing.product_id=p.id LEFT JOIN LATERAL(SELECT url FROM product_media WHERE product_id=p.id AND kind='image' ORDER BY is_primary DESC,position,id LIMIT 1) media ON true`
+const productSelect = `SELECT p.id::text,p.slug,p.name,COALESCE(p.model,''),COALESCE(b.name,''),COALESCE(c.name,''),COALESCE(media.url,''),listing.min_price_rial,COALESCE(listing.is_available,false),COALESCE(listing.available_units,0),COALESCE(p.short_description,''),COALESCE(p.description,''),CASE WHEN EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id=p.id OFFSET 1) OR EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.sale_step_grams IS NOT NULL) OR EXISTS (SELECT 1 FROM product_variants v JOIN variant_attribute_values a ON a.variant_id=v.id WHERE v.product_id=p.id) THEN 'variable' ELSE 'simple' END,p.kind FROM products p LEFT JOIN brands b ON b.id=p.brand_id LEFT JOIN categories c ON c.id=p.primary_category_id LEFT JOIN catalog_listing listing ON listing.product_id=p.id LEFT JOIN LATERAL(SELECT url FROM product_media WHERE product_id=p.id AND kind='image' ORDER BY is_primary DESC,position,id LIMIT 1) media ON true`
 
 // Keep the suggestion list, result count and full catalog on the same matching rules.
 const catalogMatches = `WITH phrases AS (
@@ -307,7 +307,7 @@ type rowScanner interface{ Scan(...any) error }
 func scanProduct(row rowScanner) (domain.Product, error) {
 	var p domain.Product
 	var amount *int64
-	err := row.Scan(&p.ID, &p.Slug, &p.Name, &p.Model, &p.Brand, &p.Category, &p.Image, &amount, &p.Available, &p.AvailableUnits, &p.ShortDescription, &p.Description, &p.Type)
+	err := row.Scan(&p.ID, &p.Slug, &p.Name, &p.Model, &p.Brand, &p.Category, &p.Image, &amount, &p.Available, &p.AvailableUnits, &p.ShortDescription, &p.Description, &p.Type, &p.Kind)
 	p.Model = domain.StorefrontModel(p.Name, p.Model)
 	if amount != nil {
 		p.Price = &domain.Money{Amount: *amount, Currency: "IRR"}

@@ -31,6 +31,7 @@ function hasDescription(value: string) {
 
 export function AdminCatalogCreate({ initial,reset,onBack, onProductCreated,onNewCategory }: {initial?:LocalForm;reset:()=>void;onNewCategory:(item:ProductReferenceItem)=>void; onBack: () => void; onProductCreated: (id: string, notice: string, focus?: string) => void }) {
   const saved=initial?.values;
+  const [kind,setKind]=useState<"physical"|"digital"|"service">(saved?.kind??"physical");
   const [fields,setFields]=useState<Record<string,string>>(saved?.fields??{});
   const [description,setDescription]=useState(saved?.description??"");
   const [matrix,setMatrix]=useState<MatrixDraft|undefined>(saved?.matrix);
@@ -75,9 +76,9 @@ export function AdminCatalogCreate({ initial,reset,onBack, onProductCreated,onNe
     return ()=>restored.forEach(item=>URL.revokeObjectURL(item.preview));
   },[saved]);
   const values=useMemo(()=>({
-    name,slug,slugEdited,sku,model,brandId,category,draftFields,seoTitle,seoDescription,description,
+    kind,name,slug,slugEdited,sku,model,brandId,category,draftFields,seoTitle,seoDescription,description,
     fields,gallery:images.map(item=>item.file),configureVariants,variantPrice,matrix,
-  }),[name,slug,slugEdited,sku,model,brandId,category,draftFields,seoTitle,seoDescription,description,fields,images,configureVariants,variantPrice,matrix]);
+  }),[kind,name,slug,slugEdited,sku,model,brandId,category,draftFields,seoTitle,seoDescription,description,fields,images,configureVariants,variantPrice,matrix]);
   const backup=useProductFormBackup(initial?.summary,suffix,values,dirty&&!busy&&!unfinished);
   const imagesRef = useRef(images);
   imagesRef.current = images;
@@ -136,6 +137,22 @@ export function AdminCatalogCreate({ initial,reset,onBack, onProductCreated,onNe
     return ()=>controller.abort();
   }, [load]);
 
+  function focusIssue(key:string){
+    const form=document.getElementById("product-create-form");
+    if(!form)return;
+    const selectors:Record<string,string>={
+      price:configureVariants?'.variant-draft input:not([type="hidden"])':'[data-money-name="price_rial"]',
+      compare:'[data-money-name="compare_at_rial"]',category:'[name="category_id"]',
+      summary:'[name="short_description"]',description:'[contenteditable="true"]',
+      images:'.admin-create-image-drop'
+    };
+    const control=form.querySelector<HTMLElement>(selectors[key]);
+    if(!control)return;
+    let parent=control.parentElement;
+    while(parent){if(parent instanceof HTMLDetailsElement)parent.open=true;parent=parent.parentElement}
+    control.scrollIntoView({block:"center",behavior:"instant"});
+    control.focus({preventScroll:true});
+  }
   async function createProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if(busy||creatingOption)return;
@@ -173,13 +190,8 @@ export function AdminCatalogCreate({ initial,reset,onBack, onProductCreated,onNe
     }
     setFieldErrors(errors);
     if (Object.keys(errors).length) {
-      setMessage(Object.values(errors).join(" "));
-      requestAnimationFrame(() => {
-        const firstError = form.querySelector('[role="alert"]');
-        const drawer = firstError?.closest("details");
-        if (drawer) drawer.open = true;
-        firstError?.scrollIntoView({block:"center"});
-      });
+      setMessage("");
+      requestAnimationFrame(()=>document.getElementById("product-create-errors")?.focus());
       return;
     }
     if(!configureVariants && matrixPending && !window.confirm("با ثبت محصول ساده، مدل‌ها و عکس‌های جدول تنوع ذخیره نمی‌شوند. محصول ساده ثبت شود؟"))return;
@@ -190,7 +202,7 @@ export function AdminCatalogCreate({ initial,reset,onBack, onProductCreated,onNe
       await backup.begin();
       sent=true;
       const created = await api<{ id: string; replayed?:boolean }>("/admin/products", { method: "POST", headers:{"Idempotency-Key":"product-"+suffix}, body: JSON.stringify({
-        name: data.get("name"), slug: data.get("slug") || `product-${suffix}`, model: data.get("model"),
+        kind,name: data.get("name"), slug: data.get("slug") || `product-${suffix}`, model: data.get("model"),
         brand_id: data.get("brand_id") || null, category_id: categoryId || null, state: "draft",
         ...(data.has("category_values") ? {attributes:JSON.parse(String(data.get("category_values")))} : {}),
         short_description: shortDescription, description, weight_grams: weight,
@@ -285,11 +297,15 @@ export function AdminCatalogCreate({ initial,reset,onBack, onProductCreated,onNe
   return <section id="catalog-create" className="product-workbench" aria-busy={busy}>
     <ProductPageHeader title="افزودن محصول" state={state} form="product-create-form" dirty={dirty} busy={busy||creatingOption}
       back={async()=>{if(await backup.leave())onBack()}} discard={discard}/>
+    {Object.keys(fieldErrors).length>0&&<section id="product-create-errors" tabIndex={-1} role="region" aria-label="موارد نیازمند تکمیل" className="product-notice product-issues">
+      <strong>برای ادامه، این موارد را تکمیل کنید</strong>
+      <ul>{Object.entries(fieldErrors).map(([key,message])=><li key={key}><button type="button" onClick={()=>focusIssue(key)}>{message}</button></li>)}</ul>
+    </section>}
     {message && <p className="product-notice" role="status">{message}</p>}
     {referenceState==="failed"&&<p role="alert" className="product-notice">دریافت برندها و دسته‌ها انجام نشد. <button type="button" onClick={()=>void load()}>تلاش دوباره</button></p>}
     {backup.notice&&<small className="product-notice">{backup.notice}</small>}
     {initial&&<small>فرم بازیابی شد. وضعیت انتشار برای بازبینی روی پیش‌نویس قرار گرفت.</small>}
-    <form id="product-create-form" className="product-columns" onSubmit={createProduct} onChange={event=>{
+    <form inert={busy} id="product-create-form" className="product-columns" onSubmit={createProduct} onChange={event=>{
       setDirty(true);
       const input=event.target;
       if(!(input instanceof HTMLInputElement||input instanceof HTMLTextAreaElement))return;
@@ -301,9 +317,9 @@ export function AdminCatalogCreate({ initial,reset,onBack, onProductCreated,onNe
     }}>
       <div className="product-main-column">
         <section className="product-panel">
-          <label className="wide"><span className="admin-field-label">نام محصول</span><input name="name" value={name} onChange={event => { const next = event.target.value; setName(next); if (!slugEdited) setSlug(slugify(next)); }} placeholder="مثلاً کفش ورزشی مدل آریا" required /></label>
+          <label className="wide">نوع محصول<select value={kind} onChange={event=>{setKind(event.target.value as typeof kind);setDirty(true)}}><option value="physical">کالای فیزیکی</option><option value="digital">فایل دانلودی</option><option value="service">خدمات</option></select><small>{kind==="digital"?"پس از ساخت پیش‌نویس، فایل خصوصی و مهلت دانلود را در بخش نوع محصول تنظیم کنید. موجودی، تعداد مجوز قابل فروش است.":kind==="service"?"پس از ساخت، مدت و نحوه انجام خدمت را تنظیم کنید. موجودی، ظرفیت قابل فروش خدمت است.":"کالای قابل ارسال با روش‌های ارسال فروشگاه."}</small></label><label className="wide"><span className="admin-field-label">نام محصول</span><input name="name" value={name} onChange={event => { const next = event.target.value; setName(next); if (!slugEdited) setSlug(slugify(next)); }} placeholder="مثلاً کفش ورزشی مدل آریا" required /></label>
           <div className="admin-create-images wide">
-            <div className="admin-create-images-label"><div><b>رسانه</b></div>{images.length > 0 && <span>{images.length.toLocaleString("fa-IR")} تصویر انتخاب شده</span>}</div>
+            <div className="admin-create-images-label"><div><b>تصاویر محصول</b></div>{images.length > 0 && <span>{images.length.toLocaleString("fa-IR")} تصویر انتخاب شده</span>}</div>
             <div {...imageDropzone.getRootProps()} className="admin-create-image-drop" data-dragging={imageDropzone.isDragActive} data-disabled={busy || images.length >= 10}>
               <input {...imageDropzone.getInputProps()} aria-label="انتخاب تصاویر محصول"/>
               <strong>{imageDropzone.isDragActive ? "تصاویر را رها کنید" : "بارگذاری تصویر"}</strong>
@@ -377,7 +393,7 @@ export function AdminCatalogCreate({ initial,reset,onBack, onProductCreated,onNe
         </section>
       </div>
       <aside className="product-side-column">
-        <section className="product-panel"><h2>وضعیت انتشار</h2><select aria-label="وضعیت انتشار" name="state" value={state} onChange={e => setState(e.target.value)}><option value="draft">پیش‌نویس</option><option value="active">انتشار در فروشگاه</option></select><small>{state === "draft" ? "برای ذخیره پیش‌نویس فقط نام محصول کافی است. مشتریان آن را نمی‌بینند." : "برای انتشار، دسته، قیمت، تصویر، معرفی کوتاه و توضیحات را تکمیل کنید."}</small></section>
+        <section className="product-panel"><h2>وضعیت انتشار</h2><select aria-label="وضعیت انتشار" name="state" value={state} onChange={e => setState(e.target.value)}><option value="draft">پیش‌نویس</option><option value="active">انتشار در فروشگاه</option></select><small>{state === "draft" ? "مشتریان پیش‌نویس را نمی‌بینند. محصول ساده با نام ذخیره می‌شود؛ برای محصول چندمدلی جدول قیمت و موجودی را هم تکمیل کنید." : "برای انتشار، دسته، قیمت، تصویر، معرفی کوتاه و توضیحات را تکمیل کنید."}</small></section>
 
         <section className="product-panel"><h2>سازمان‌دهی محصول</h2><div className="reference-field">
           <label>برند<select name="brand_id" value={brandId} onChange={event => setBrandId(event.target.value)}><option value="">انتخاب برند</option>{brands.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>

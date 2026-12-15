@@ -1,3 +1,6 @@
+import {landingSliderDefinition,isLandingSliderDefinition} from '@commerce/next-storefront/slider-definition';
+import {sameContentListSources} from "@commerce/next-storefront/content-rules";
+import {attachedRevision,attachedPreview} from "./attached-sections.mjs";
 import {writeSource} from "./write-source.mjs";
 import {slideEditor} from "./slider-import.mjs";
 import {transferPlan} from "./transfer.mjs";
@@ -10,7 +13,12 @@ import {checkProject,validateDocument,validateManifest} from "@commerce/next-sto
 const mappingsFile="theme/page-mappings.json";
 const contentFile="theme/content-pages.json";
 const manifestFile="theme/manifest.json", pagesFile="theme/pages.json";
-const read=file=>fs.readFileSync(file,"utf8");
+const read=file=>{
+  const segments=file.split('/');let current='.';
+  for(const segment of segments){current+='/'+segment;if(fs.lstatSync(current).isSymbolicLink())throw Error('فایل‌های ویرایش قالب نباید پیوند باشند.');}
+  if(!fs.statSync(file).isFile())throw Error('فایل قالب باید معمولی باشد.');
+  return fs.readFileSync(file,"utf8");
+};
 const supported=/^[a-z][a-z0-9-]{0,49}$/;
 const kinds=["home","category","product","page"];
 
@@ -19,9 +27,11 @@ export function savedSections(){
   const registry=read("theme/imported.ts");
   return Object.keys(pages).flatMap(kind=>(pages[kind]?.sections||[]).flatMap(({id,type})=>{
     const def=manifest.sections.find(s=>s.type===type);
-    if(!def||!supported.test(type)||!registry.includes('"./imported-'+type+'"')||
-       !fs.existsSync("theme/imported-"+type+".tsx"))return [];
-    return [{kind,id,type,label:def.label}];
+    if(!def||!supported.test(type))return [];
+    const runtime=registry.includes('"./attached-'+type+'"')&&fs.existsSync("theme/attached-"+type+".tsx");
+    const converted=registry.includes('"./imported-'+type+'"')&&fs.existsSync("theme/imported-"+type+".tsx");
+    if(!runtime&&!converted)return [];
+    return [{kind,id,type,label:def.label,runtime}];
   }));
 }
 
@@ -130,7 +140,7 @@ function readPages(){
   for(const [key,doc] of Object.entries(JSON.parse(content)))pages["page:"+key]=doc;
   const mappings=read(mappingsFile);
   return {raw,content,pages,mappings,manifest:JSON.parse(manifestRaw),
-    revision:createHash("sha256").update(JSON.stringify([raw,content,manifestRaw,mappings])).digest("hex")};
+    revision:createHash("sha256").update(JSON.stringify([raw,content,manifestRaw,mappings,read("theme/imported.ts"),read("theme/index.tsx")])).digest("hex")};
 }
 
 export function pageLibrary(){
@@ -141,8 +151,8 @@ export function pageLibrary(){
     kind,seo:pages[kind].seo,sections:pages[kind].sections.map(({id,type,hidden})=>{
       const def=manifest.sections.find(s=>s.type===type);
       const builtin=!def&&manifest.inherits==="commerce:v1"&&Object.hasOwn(names,type);
-      const editable=builtin?Object.hasOwn(builtinFields,type):imported.some(s=>s.kind===kind&&s.id===id);
-      return {id,type,kind,label:def?.label??(builtin?names[type]:type),hidden:!!hidden,editable,builtin};
+      const editable=builtin?Object.hasOwn(builtinFields,type):type===landingSliderDefinition.type||imported.some(s=>s.kind===kind&&s.id===id);
+      return {id,type,kind,label:def?.label??(builtin?names[type]:type),hidden:!!hidden,editable,builtin,runtime:imported.some(s=>s.kind===kind&&s.id===id&&s.runtime)};
     })
   }))};
 }
@@ -153,16 +163,30 @@ const undo=[],redo=[];
 function historyAvailable(stack,revision){
   return stack.at(-1)?.revision===revision;
 }
-function replaceChecked(file,original,updated){
-  if(read(file)!==original)throw Error("فایل تغییر کرده است. صفحه را تازه کنید.");
+function replaceBatchChecked(changes){
+  for(const [file,original]of changes)if(read(file)!==original)throw Error('فایل تغییر کرده است. بخش را دوباره باز کنید.');
+  const written=[];
   try{
-    writeSource(file,updated);
+    for(const [file,original,updated]of changes){
+      if(read(file)!==original)throw Error('ویرایش هم‌زمان شناسایی شد. بخش را دوباره باز کنید.');
+      writeSource(file,updated);written.push([file,original,updated]);
+    }
     checkProject(process.cwd());
+    for(const [file,,updated]of written)if(read(file)!==updated)throw Error('فایل هنگام ذخیره تغییر کرده است.');
   }catch(error){
-    writeSource(file,original);
+    const conflicts=[];
+    for(const [file,original,updated]of written.reverse()){
+      try{
+        if(read(file)!==updated){conflicts.push(file);continue;}
+        writeSource(file,original);
+      }catch{conflicts.push(file)}
+    }
+    if(conflicts.length)throw Error('ویرایش جدید بازنویسی نشد؛ وضعیت این فایل‌ها را بررسی کنید: '+conflicts.join('، '));
     throw error;
   }
 }
+function replaceChecked(file,original,updated){replaceBatchChecked([[file,original,updated]])}
+
 function commit(state,file,documents,scope,label){
   const original=file===mappingsFile?state.mappings:file===contentFile?state.content:state.raw;
   const updated=JSON.stringify(documents,null,2)+"\n";
@@ -310,6 +334,24 @@ function openBuiltin(entry){
 export function openSection({kind,id}){
   const item=pageLibrary().pages.find(p=>p.kind===kind)?.sections.find(s=>s.id===id);
   if(item?.builtin&&item.editable)return openBuiltin(item);
+  if(item?.type===landingSliderDefinition.type){
+    const state=readPages(),section=state.pages[kind].sections.find(section=>section.id===id);
+    const definition=state.manifest.sections.find(definition=>definition.type===item.type);
+    if(!isLandingSliderDefinition(definition))throw Error('قرارداد اسلایدر با SDK هماهنگ نیست.');
+    const fields=definition.fields.map(field=>({...field,value:section.settings[field.key]??''}));
+    return {revision:[state.revision],result:{...item,builtin:true,managedList:true,theme:state.manifest.id,version:state.manifest.version,fields,files:[pageTarget(kind).file],preview:attachedPreview(fields)},
+      save(values){
+        for(const [key,value]of Object.entries(values)){
+          const field=definition.fields.find(field=>field.key===key);
+          if(!field||typeof value!=='string')throw Error('مقدار فیلد اسلایدر معتبر نیست.');
+          if(field.type==='list'&&!sameContentListSources(section.settings[key]??'',value))throw Error('اتصال داده زنده اسلاید قابل حذف نیست.');
+          section.settings[key]=value;
+        }
+        validateDocument(state.pages[kind],pageTarget(kind).kind,state.manifest);
+        return {managedList:true,fields,files:writePage(state,kind,'ویرایش اسلایدهای لندینگ')};
+      }};
+  }
+
   const entry=savedSections().find(item=>item.kind===kind&&item.id===id);
   if(!entry)throw Error("بخش ذخیره‌شده پیدا نشد. صفحه را تازه کنید.");
   const {type}=entry;
@@ -320,6 +362,26 @@ export function openSection({kind,id}){
   const section=pages[key].sections.find(s=>s.id===id);
   const definition=manifest.sections.find(s=>s.type===type);
   const fields=definition.fields.map(f=>({...f,value:section.settings[f.key]??""}));
+  if(entry.runtime){
+    const sourceRevision=attachedRevision(type);
+    const runtimeFields=fields.map(field=>({...field,fallback:!!field.fallback&&!field.required,inherited:!Object.hasOwn(section.settings,field.key)}));
+    return {
+      revision:[sourceRevision,initial.revision],
+      result:{...entry,builtin:true,runtime:true,theme:manifest.id,version:manifest.version,fields:runtimeFields,files:[pagesFile],preview:attachedPreview(runtimeFields)},
+      save(values){
+        if(attachedRevision(type)!==sourceRevision||readPages().revision!==initial.revision)throw Error("سورس یا محتوای قالب تغییر کرده است. بخش را دوباره باز کنید.");
+        for(const [key,value]of Object.entries(values)){
+          const field=definition.fields.find(field=>field.key===key);if(!field)throw Error("فیلد ناشناخته است.");
+          if(value&&typeof value==='object'&&value.inherit===true){if(!field.fallback||field.required||(section.settings[key]??'').includes('{{'))throw Error("اتصال داده یا فیلد الزامی قابل حذف نیست.");delete section.settings[key]}
+          else if(typeof value==='string'){if(field.type==='list'&&!sameContentListSources(section.settings[key]??'',value))throw Error('اتصال داده زنده در ردیف‌های فهرست قابل تغییر نیست.');section.settings[key]=value;}
+          else throw Error("مقدار فیلد معتبر نیست.");
+        }
+        validateDocument(pages[key],documentKind,manifest);
+        initial.pages[kind]=pages[key];
+        return {runtime:true,fields:runtimeFields,files:writePage(initial,kind,"ویرایش محتوای بخش پویا")};
+      }
+    };
+  }
   const prefix="theme/imported-"+type;
   const component=read(prefix+".tsx");
   const css=component.includes('"./imported-'+type+'.css"')?read(prefix+".css"):"";
@@ -354,19 +416,12 @@ export function openSection({kind,id}){
         initial.pages[kind]=pages[key];
         return {fields,files:writePage(initial,kind)};
       }
-      const written=[];
-      try{
-        for(const [file,original,object] of [[manifestFile,manifestSource,manifest],[pagesFile,pagesSource,pages]]){
-          if(JSON.stringify(JSON.parse(original))===JSON.stringify(object))continue;
-          written.push([file,original]);
-          writeSource(file,JSON.stringify(object,null,2)+"\n");
-        }
-        checkProject(process.cwd());
-      }catch(error){
-        for(const [file,original] of written)writeSource(file,original);
-        throw error;
-      }
-      return {fields,files:written.map(([file])=>file)};
+      if(readPages().revision!==initial.revision||read(prefix+'.tsx')!==component||(css&&read(prefix+'.css')!==css))throw Error('سورس یا محتوای قالب تغییر کرده است. بخش را دوباره باز کنید.');
+      const changes=[[manifestFile,manifestSource,manifest],[pagesFile,pagesSource,pages]]
+        .filter(([,original,object])=>JSON.stringify(JSON.parse(original))!==JSON.stringify(object))
+        .map(([file,original,object])=>[file,original,JSON.stringify(object,null,2)+'\n']);
+      replaceBatchChecked(changes);
+      return {fields,files:changes.map(([file])=>file)};
     }
   };
 }

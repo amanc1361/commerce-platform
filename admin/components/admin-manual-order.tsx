@@ -1,4 +1,7 @@
 "use client";
+import {completeAdminDraft} from "@/lib/admin-draft-events";
+import {AdminDraftRecovery} from "./admin-draft-recovery";
+import {useNavigationGuard} from "./admin-navigation-guard";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, ChevronLeft, ChevronRight, Link2, Package, Plus, Search, Trash2, Truck, UserRound, X } from "lucide-react";
@@ -8,7 +11,7 @@ import type { ManualOrderResult, ShippingMethod } from "@/lib/types";
 import { AdminMoneyInput } from "./admin-money-input";
 import { AdminOrderPaymentLink } from "./admin-order-payment-link";
 
-type Product = { id: string; name: string; title: string; sku: string; is_active: boolean; price_rial: number | null; on_hand: number; reserved: number };
+type Product = { kind?:"physical"|"digital"|"service"; requires_address?:boolean; id: string; name: string; title: string; sku: string; is_active: boolean; price_rial: number | null; on_hand: number; reserved: number };
 type Line = Product & { quantity: number };
 
 export function AdminManualOrder({ close, created, openOrder }: { close: () => void; created: () => void; openOrder: (id: string) => void }) {
@@ -16,7 +19,7 @@ export function AdminManualOrder({ close, created, openOrder }: { close: () => v
   const form = useRef<HTMLFormElement>(null);
   const [step, setStep] = useState(0);
   const [productPage, setProductPage] = useState(0);
-  const [requestKey] = useState(() => crypto.randomUUID());
+  const [requestKey,setRequestKey] = useState(() => crypto.randomUUID());
   const [query, setQuery] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
   const [searching, setSearching] = useState(true);
@@ -34,8 +37,14 @@ export function AdminManualOrder({ close, created, openOrder }: { close: () => v
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [result, setResult] = useState<ManualOrderResult>();
+  const [customer,setCustomer]=useState({recipient_name:"",phone:"",city:"",address:"",postal_code:"",note:""});
+  const dirty=!result&&(lines.length>0||Object.values(customer).some(Boolean)||!!province||!!shippingOverride||!!discount);
+  useNavigationGuard(dirty,busy);
+  function requestClose(){if(!busy&&(!dirty||window.confirm("فرم سفارش بسته شود؟ پیش‌نویس ذخیره‌شده با بازکردن دوبارهٔ ثبت سفارش قابل بازیابی است.")))close()}
   const subtotal = lines.reduce((sum, line) => sum + (line.price_rial ?? 0) * line.quantity, 0);
-  const shippingPrice = shippingOverride === "" ? methods.find(item => item.code === shipping)?.price_rial ?? 0 : Number(shippingOverride);
+  const needsShipping=lines.some(item=>!item.kind||item.kind==="physical");
+  const requiresAddress=needsShipping||lines.some(item=>item.requires_address);
+  const shippingPrice = !needsShipping?0:shippingOverride === "" ? methods.find(item => item.code === shipping)?.price_rial ?? 0 : Number(shippingOverride);
   const total = subtotal + shippingPrice - discount;
   const steps = ["مشتری و نشانی", "انتخاب کالا", "ارسال و پرداخت"];
   const stepIcons = [UserRound, Package, Truck];
@@ -70,6 +79,7 @@ export function AdminManualOrder({ close, created, openOrder }: { close: () => v
     const controller = new AbortController();
     setShippingLoading(true);
     setShippingError("");
+    if(!needsShipping){setMethods([{code:"nonphysical",title:"بدون ارسال پستی",description:"تحویل فایل یا هماهنگی خدمت",price_rial:0}]);setShipping("nonphysical");setShippingLoading(false);return ()=>controller.abort()}
     const timer = setTimeout(() => {
       api<ShippingMethod[]>(`/shipping-methods?subtotal=${subtotal}&province=${encodeURIComponent(province)}`, { signal: controller.signal })
         .then(items => {
@@ -81,7 +91,7 @@ export function AdminManualOrder({ close, created, openOrder }: { close: () => v
         .finally(() => { if (!controller.signal.aborted) setShippingLoading(false); });
     }, 150);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [subtotal, province, shippingRevision]);
+  }, [subtotal, province, shippingRevision,needsShipping]);
 
   function add(product: Product) {
     setLines(items => {
@@ -107,9 +117,9 @@ export function AdminManualOrder({ close, created, openOrder }: { close: () => v
     const phone = toLatinDigits(String(fields.get("phone") || "")).trim();
     const body = {
       phone,
-      address: { recipient_name: fields.get("recipient_name"), phone, province, city: fields.get("city"), address: fields.get("address"), postal_code: toLatinDigits(String(fields.get("postal_code") || "")) },
+      address: { recipient_name: fields.get("recipient_name"), phone, province, city: fields.get("city")||"", address: fields.get("address")||"", postal_code: toLatinDigits(String(fields.get("postal_code") || "")) },
       items: lines.map(item => ({ variant_id: item.id, quantity: item.quantity })),
-      shipping_method: shipping,
+      shipping_method: needsShipping?shipping:"nonphysical",
       shipping_rial: shippingOverride === "" ? null : shippingPrice,
       discount_rial: discount,
       note: fields.get("note"),
@@ -118,14 +128,15 @@ export function AdminManualOrder({ close, created, openOrder }: { close: () => v
     setMessage("");
     try {
       const saved = await api<ManualOrderResult>("/admin/orders", { method: "POST", headers: { "Idempotency-Key": requestKey }, body: JSON.stringify(body) });
-      setResult(saved);
+      await completeAdminDraft("manual-order:editor");setResult(saved);
       created();
     } catch (error) { setMessage(error instanceof Error ? error.message : "ثبت سفارش انجام نشد."); }
     finally { setBusy(false); }
   }
 
-  return <dialog ref={dialog} className="admin-manual-order" aria-labelledby="manual-order-title" onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
-    <header className="manual-order-header"><div><h2 id="manual-order-title">ثبت سفارش توسط مدیر</h2><p>{result ? "سفارش ثبت شد؛ لینک پرداخت را برای مشتری بفرستید." : "مشخصات و کالاها را وارد کنید و لینک پرداخت بسازید."}</p></div><button type="button" className="secondary" disabled={busy} aria-label="بستن ثبت سفارش" onClick={close}><X size={18}/></button></header>
+  return <dialog ref={dialog} className="admin-manual-order" aria-labelledby="manual-order-title" onCancel={event => { event.preventDefault(); if (!busy) requestClose(); }}>
+    <header className="manual-order-header"><div><h2 id="manual-order-title">ثبت سفارش توسط مدیر</h2><p>{result ? "سفارش ثبت شد؛ لینک پرداخت را برای مشتری بفرستید." : "مشخصات و کالاها را وارد کنید و لینک پرداخت بسازید."}</p></div><button type="button" className="secondary" disabled={busy} aria-label="بستن ثبت سفارش" onClick={requestClose}><X size={18}/></button></header>
+    <AdminDraftRecovery id="manual-order:editor" label="سفارش دستی" value={{customer,lines,province,shipping,shippingOverride,discount,step,requestKey}} baseline={null} dirty={dirty} busy={busy} restore={v=>{setCustomer(v.customer);setLines(v.lines);setProvince(v.province);setShipping(v.shipping);setShippingOverride(v.shippingOverride);setDiscount(v.discount);setStep(v.step);setRequestKey(v.requestKey)}}/>
     {result ? <div className="manual-order-success"><AdminOrderPaymentLink orderId={result.order.id} initial={result}/><button type="button" className="inventory-primary" onClick={() => openOrder(result.order.id)}>مشاهده سفارش</button></div> :
       <form ref={form} onSubmit={submit} noValidate>
         <nav className="manual-order-steps" aria-label="مراحل ثبت سفارش">{steps.map((title, index) => {
@@ -134,13 +145,13 @@ export function AdminManualOrder({ close, created, openOrder }: { close: () => v
         })}</nav>
         <div className="manual-order-body">
         <fieldset disabled={busy} className="manual-order-fields">
-          <section className="manual-order-section" data-step="0" hidden={step !== 0}><div className="manual-order-section-heading"><h3>مشتری و نشانی تحویل</h3><p>سفارش با این شماره موبایل برای مشتری ثبت می‌شود.</p></div><div className="manual-order-grid">
-            <label>نام گیرنده<input name="recipient_name" autoComplete="name" required maxLength={160}/></label>
-            <label>موبایل مشتری<input name="phone" type="tel" dir="ltr" inputMode="tel" placeholder="09123456789" required/></label>
-            <label>استان<input value={province} onChange={event => setProvince(event.target.value)} required maxLength={100}/></label>
-            <label>شهر<input name="city" required maxLength={100}/></label>
-            <label className="manual-order-wide">نشانی<textarea name="address" required minLength={5} maxLength={2000} rows={2}/></label>
-            <label>کد پستی<input name="postal_code" inputMode="numeric" dir="ltr" placeholder="۱۰ رقم" required maxLength={10}/></label>
+          <section className="manual-order-section" data-step="0" hidden={step !== 0}><div className="manual-order-section-heading"><h3>مشتری و نشانی تحویل</h3><p>سفارش با این شماره موبایل ثبت می‌شود. نشانی فقط برای کالای فیزیکی و خدمت در محل لازم است؛ پس از انتخاب اقلام مشخص می‌شود.</p></div><div className="manual-order-grid">
+            <label>نام گیرنده<input name="recipient_name" value={customer.recipient_name} onChange={e=>setCustomer(v=>({...v,recipient_name:e.target.value}))} autoComplete="name" required maxLength={160}/></label>
+            <label>موبایل مشتری<input name="phone" value={customer.phone} onChange={e=>setCustomer(v=>({...v,phone:e.target.value}))} type="tel" dir="ltr" inputMode="tel" placeholder="09123456789" required/></label>
+            <label>استان<input value={province} onChange={event => setProvince(event.target.value)} required={requiresAddress} maxLength={100}/></label>
+            <label>شهر<input name="city" value={customer.city} onChange={e=>setCustomer(v=>({...v,city:e.target.value}))} required={requiresAddress} maxLength={100}/></label>
+            <label className="manual-order-wide">نشانی<textarea name="address" value={customer.address} onChange={e=>setCustomer(v=>({...v,address:e.target.value}))} required={requiresAddress} minLength={5} maxLength={2000} rows={2}/></label>
+            <label>کد پستی<input name="postal_code" value={customer.postal_code} onChange={e=>setCustomer(v=>({...v,postal_code:e.target.value}))} inputMode="numeric" dir="ltr" placeholder="۱۰ رقم" required={needsShipping} maxLength={10}/></label>
           </div></section>
           <section className="manual-order-section" data-step="1" hidden={step !== 1}><div className="manual-order-section-heading"><h3>اقلام سفارش</h3><p>کالا را پیدا کنید و تعداد مورد نیاز را مشخص کنید.</p></div>
             <label className="manual-order-search"><Search size={17} aria-hidden="true"/><input aria-label="جست‌وجوی کالا برای سفارش" placeholder="جست‌وجو با نام کالا، مدل یا کد" value={query} onChange={event => { setQuery(event.target.value); setProductPage(0); }}/></label>
@@ -154,9 +165,9 @@ export function AdminManualOrder({ close, created, openOrder }: { close: () => v
           </section>
           <section className="manual-order-section" data-step="2" hidden={step !== 2}><div className="manual-order-section-heading"><h3>ارسال و مبلغ سفارش</h3><p>هزینه ارسال و تخفیف را پیش از ساخت لینک بررسی کنید.</p></div><div className="manual-order-grid">
             <label>روش ارسال<select value={shipping} onChange={event => setShipping(event.target.value)} required disabled={shippingLoading}><option value="">انتخاب روش ارسال</option>{methods.map(method => <option key={method.code} value={method.code}>{method.title}</option>)}</select></label>
-            <label>هزینه ارسال<AdminMoneyInput name="shipping_rial" label="هزینه ارسال" placeholder={displayToman(methods.find(item => item.code === shipping)?.price_rial??0)} onValueChange={setShippingOverride}/></label>
+            {needsShipping&&<label>هزینه ارسال<AdminMoneyInput name="shipping_rial" label="هزینه ارسال" placeholder={displayToman(methods.find(item => item.code === shipping)?.price_rial??0)} onValueChange={setShippingOverride}/></label>}
             <label>تخفیف سفارش<AdminMoneyInput name="discount_rial" label="تخفیف سفارش" defaultValue={0} onValueChange={value => setDiscount(Number(value || 0))}/></label>
-            <label className="manual-order-wide">یادداشت سفارش<textarea name="note" maxLength={2000} rows={2}/></label>
+            <label className="manual-order-wide">یادداشت سفارش<textarea name="note" value={customer.note} onChange={e=>setCustomer(v=>({...v,note:e.target.value}))} maxLength={2000} rows={2}/></label>
           </div>{shippingError && <p role="alert">{shippingError} <button type="button" className="secondary" onClick={() => setShippingRevision(value => value + 1)}>تلاش دوباره</button></p>}{!shippingLoading && !shippingError && !methods.length && <p role="status">روش ارسال فعالی برای این استان ثبت نشده است.</p>}
           </section>
         </fieldset>
@@ -166,7 +177,7 @@ export function AdminManualOrder({ close, created, openOrder }: { close: () => v
         </div>
         </div>
         {message && <p role="alert" className="manual-order-message">{message}</p>}
-        <footer className="manual-order-footer"><button type="button" className="secondary" disabled={busy} onClick={() => step === 0 ? close() : goToStep(step - 1)}>{step === 0 ? "انصراف" : "مرحله قبل"}</button><span>{step === 2 ? <>قابل پرداخت <strong>{formatToman(total)}</strong></> : `مرحله ${(step + 1).toLocaleString("fa-IR")} از ۳`}</span><button type="submit" className="inventory-primary" disabled={busy || step === 2 && (shippingLoading || !shipping || !lines.length || total <= 0)}>{busy ? "در حال ثبت…" : step === 0 ? "ادامه و انتخاب کالا" : step === 1 ? "ادامه و تنظیم ارسال" : "ثبت سفارش و ساخت لینک پرداخت"}{step < 2 && <ChevronLeft size={16}/>}</button></footer>
+        <footer className="manual-order-footer"><button type="button" className="secondary" disabled={busy} onClick={() => step === 0 ? requestClose() : goToStep(step - 1)}>{step === 0 ? "انصراف" : "مرحله قبل"}</button><span>{step === 2 ? <>قابل پرداخت <strong>{formatToman(total)}</strong></> : `مرحله ${(step + 1).toLocaleString("fa-IR")} از ۳`}</span><button type="submit" className="inventory-primary" disabled={busy || step === 2 && (shippingLoading || !shipping || !lines.length || total <= 0)}>{busy ? "در حال ثبت…" : step === 0 ? "ادامه و انتخاب کالا" : step === 1 ? "ادامه و تنظیم ارسال" : "ثبت سفارش و ساخت لینک پرداخت"}{step < 2 && <ChevronLeft size={16}/>}</button></footer>
       </form>}
   </dialog>;
 }

@@ -9,13 +9,15 @@ import (
 )
 
 type Field struct {
-	Key      string   `json:"key"`
-	Label    string   `json:"label"`
-	Type     string   `json:"type"`
-	Required bool     `json:"required,omitempty"`
-	Options  []string `json:"options,omitempty"`
-	Min      *int     `json:"min,omitempty"`
-	Max      *int     `json:"max,omitempty"`
+	Fallback   bool     `json:"fallback,omitempty"`
+	ItemFields []Field  `json:"item_fields,omitempty"`
+	Key        string   `json:"key"`
+	Label      string   `json:"label"`
+	Type       string   `json:"type"`
+	Required   bool     `json:"required,omitempty"`
+	Options    []string `json:"options,omitempty"`
+	Min        *int     `json:"min,omitempty"`
+	Max        *int     `json:"max,omitempty"`
 }
 type Definition struct {
 	Type        string   `json:"type"`
@@ -148,6 +150,12 @@ func (d Document) ValidateWith(kind string, definitions []Definition) error {
 			if !ok || len([]rune(v)) > 12000 {
 				return fmt.Errorf("invalid setting")
 			}
+			if f.Type == "list" {
+				if err := validateContentList(v, kind, f); err != nil {
+					return err
+				}
+				continue
+			}
 			if strings.Contains(v, "{{") {
 				binding := strings.TrimSuffix(strings.TrimPrefix(v, "{{"), "}}")
 				if v != "{{"+binding+"}}" || !validBinding(kind, f.Type, binding) {
@@ -213,6 +221,20 @@ func contains(items []string, value string) bool {
 // SameContentStructure keeps layout and dynamic data bindings owned by the theme.
 // Repeated blocks are content entries (FAQ, features), so their count can change.
 func SameContentStructure(current, next Document) bool {
+	return SameContentStructureWith(current, next, nil)
+}
+
+func SameContentStructureWith(current, next Document, definitions []Definition) bool {
+	lists := map[string]map[string]bool{}
+	for _, definition := range definitions {
+		fields := map[string]bool{}
+		for _, field := range definition.Fields {
+			if field.Type == "list" {
+				fields[field.Key] = true
+			}
+		}
+		lists[definition.Type] = fields
+	}
 	if current.Version != next.Version || current.Theme != next.Theme ||
 		current.ThemeVersion != next.ThemeVersion || len(current.Sections) != len(next.Sections) {
 		return false
@@ -222,12 +244,25 @@ func SameContentStructure(current, next Document) bool {
 		if section.ID != other.ID || section.Type != other.Type || section.Hidden != other.Hidden {
 			return false
 		}
+		checked := map[string]bool{}
+		for key := range lists[section.Type] {
+			if !sameListSources(section.Settings[key], other.Settings[key]) {
+				return false
+			}
+			checked[key] = true
+		}
 		for key, value := range section.Settings {
+			if checked[key] {
+				continue
+			}
 			if strings.Contains(value, "{{") && other.Settings[key] != value {
 				return false
 			}
 		}
 		for key, value := range other.Settings {
+			if checked[key] {
+				continue
+			}
 			if strings.Contains(value, "{{") && section.Settings[key] != value {
 				return false
 			}

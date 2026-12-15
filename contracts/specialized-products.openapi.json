@@ -1,0 +1,661 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Specialized products",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/admin/products/{id}/specialization": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "getProductSpecialization",
+        "summary": "Read product delivery settings and active private files",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ProductSpecialization"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or paid purchase required"
+          },
+          "409": {
+            "description": "Changed, locked or invalid order state"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "setProductSpecialization",
+        "summary": "catalog.write; changes require the last revision; kind is locked after publication or any order",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ProductSpecialization"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or paid purchase required"
+          },
+          "409": {
+            "description": "Changed, locked or invalid order state"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "config",
+                  "revision"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "physical",
+                      "digital",
+                      "service"
+                    ]
+                  },
+                  "config": {
+                    "$ref": "#/components/schemas/FulfillmentConfig"
+                  },
+                  "revision": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/products/{id}/downloads": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "uploadPrivateProductFile",
+        "summary": "catalog.write; maximum 10 active files; purchased file versions remain available",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Private file attached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PurchasedFile"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "File exceeds 64 MiB"
+          },
+          "409": {
+            "description": "Product is not digital"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/products/{id}/downloads/{fileID}": {
+      "delete": {
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "disablePrivateProductFile",
+        "summary": "Disable for future purchases without deleting purchased versions",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fileID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or paid purchase required"
+          },
+          "409": {
+            "description": "Changed, locked or invalid order state"
+          }
+        }
+      }
+    },
+    "/admin/orders/{id}/fulfillments": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "adminOrderFulfillments",
+        "summary": "Read private purchase delivery; customer is restricted to their own order",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OrderFulfillment"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or paid purchase required"
+          },
+          "409": {
+            "description": "Changed, locked or invalid order state"
+          }
+        }
+      }
+    },
+    "/orders/{id}/fulfillments": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "customerOrderFulfillments",
+        "summary": "Read private purchase delivery; customer is restricted to their own order",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OrderFulfillment"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or paid purchase required"
+          },
+          "409": {
+            "description": "Changed, locked or invalid order state"
+          }
+        }
+      }
+    },
+    "/admin/order-items/{itemID}/fulfillment": {
+      "put": {
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "updateServiceFulfillment",
+        "summary": "orders.write; paid order required; optimistic revision; completed services cannot be reopened",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "itemID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or paid purchase required"
+          },
+          "409": {
+            "description": "Changed, locked or invalid order state"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status",
+                  "revision"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "scheduled",
+                      "completed"
+                    ]
+                  },
+                  "scheduled_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/purchases/{itemID}/downloads/{fileID}": {
+      "get": {
+        "tags": [
+          "Commerce"
+        ],
+        "operationId": "downloadPurchasedFile",
+        "summary": "Own paid and unrefunded order only; each GET consumes one allowed download attempt",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "itemID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fileID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private attachment; no-store; no public storage URL",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Unpaid, refunded, wrong owner, expired access or download limit reached"
+          },
+          "503": {
+            "description": "Stored file unavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "FulfillmentConfig": {
+        "type": "object",
+        "properties": {
+          "instructions": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "remote",
+              "onsite"
+            ]
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 99999
+          },
+          "download_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "access_days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3650
+          }
+        },
+        "required": [
+          "mode",
+          "duration_minutes",
+          "download_limit",
+          "access_days"
+        ]
+      },
+      "PurchasedFile": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "downloaded": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "OrderFulfillment": {
+        "type": "object",
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "digital",
+              "service"
+            ]
+          },
+          "quantity": {
+            "type": "integer"
+          },
+          "config": {
+            "$ref": "#/components/schemas/FulfillmentConfig"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "scheduled",
+              "completed"
+            ]
+          },
+          "scheduled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "note": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "access_active": {
+            "type": "boolean"
+          },
+          "paid_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchasedFile"
+            }
+          }
+        }
+      },
+      "ProductSpecialization": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "physical",
+              "digital",
+              "service"
+            ]
+          },
+          "config": {
+            "$ref": "#/components/schemas/FulfillmentConfig"
+          },
+          "revision": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchasedFile"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -84,7 +84,8 @@
                     "url",
                     "number",
                     "select",
-                    "checkbox"
+                    "checkbox",
+                    "list"
                   ]
                 },
                 "required": {
@@ -102,8 +103,54 @@
                 },
                 "max": {
                   "type": "integer"
+                },
+                "fallback": {
+                  "type": "boolean"
+                },
+                "item_fields": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 12,
+                  "items": {
+                    "$ref": "#/$defs/listItemField"
+                  }
                 }
-              }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "list"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "item_fields"
+                    ],
+                    "properties": {
+                      "min": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 50
+                      },
+                      "max": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 50
+                      }
+                    }
+                  },
+                  "else": {
+                    "not": {
+                      "required": [
+                        "item_fields"
+                      ]
+                    }
+                  }
+                }
+              ]
             }
           },
           "blocks": {
@@ -124,7 +171,93 @@
             "enum": [
               "products"
             ]
+          },
+          "block_images": {
+            "type": "boolean"
           }
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "block_images"
+              ],
+              "properties": {
+                "block_images": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "blocks"
+              ],
+              "properties": {
+                "blocks": {
+                  "const": true
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "listItemField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "label",
+        "type"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "not": {
+            "enum": [
+              "id",
+              "__proto__",
+              "constructor",
+              "prototype"
+            ]
+          }
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "enum": [
+            "text",
+            "textarea",
+            "image",
+            "url",
+            "number",
+            "select",
+            "checkbox"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "options": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "string"
+          }
+        },
+        "min": {
+          "type": "integer"
+        },
+        "max": {
+          "type": "integer"
+        },
+        "fallback": {
+          "type": "boolean"
         }
       }
     }

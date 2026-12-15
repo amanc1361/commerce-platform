@@ -56,3 +56,13 @@ func handlePromotionAdminError(w http.ResponseWriter, err error) bool {
 	}
 	return true
 }
+
+func (s *Server) productBundles(w http.ResponseWriter, r *http.Request) {
+	items, err := s.promotions.BundleOffers(r.Context(), r.URL.Query().Get("product_id"))
+	if err != nil {
+		problem(w, 500, "internal_error", "دریافت بسته‌های پیشنهادی انجام نشد.")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	write(w, 200, map[string]any{"data": items})
+}

@@ -1,9 +1,12 @@
-type Field = {key:string; label:string; type:string; required?:boolean};
+import {validateComponentSetting} from "@commerce/next-storefront/component-settings";
+import {validateContentList,sameContentListSources} from "@commerce/next-storefront/content-rules";
+import type {FieldDefinition} from "@commerce/storefront-contract";
+type Field = {key:string; label:string; type:string; options?:string[]; required?:boolean;fallback?:boolean;item_fields?:Omit<FieldDefinition,"item_fields">[];min?:number;max?:number};
 export type Destination = {
   theme:string; version:string; kind:string; pageKey:string; id:string; type:string;
   settings:Record<string,string>; fields:Field[];
 };
-export type Proposal = Field & {current:string; value:string; conflict:boolean; file?:File};
+export type Proposal = Field & {current:string; value:string; conflict:boolean; inherit?:boolean;currentPresent?:boolean; file?:File;images?:{row:number;key:string;file:File}[]};
 
 function picture(value:string,key:string){
   const match=/^data:image\/(png|jpeg|webp);base64,/.exec(value);
@@ -21,9 +24,10 @@ export function readProposals(text:string,target:Destination):Proposal[]{
   const invalid="فایل تغییرات استودیو معتبر نیست.";
   let data;
   try {data=JSON.parse(text)} catch {throw Error(invalid)}
-  if(data?.format!=="commerce-section-v1"||!Array.isArray(data.changes)||!data.changes.length||
+  if(!["commerce-section-v1","commerce-section-v2"].includes(data?.format)||!Array.isArray(data.changes)||!data.changes.length||
      data.changes.length>target.fields.length) throw Error(invalid);
   // Older exports omitted the key for the default templates only.
+  if(data.format==="commerce-section-v2"&&!Object.hasOwn(data,"pageKey"))throw Error(invalid);
   const key=Object.hasOwn(data,"pageKey")?data.pageKey:"default";
   if(typeof key!=="string"||!/^[A-Za-z0-9_-]{1,80}$/.test(key)||key!==target.pageKey)
     throw Error("نشانی صفحه یا شناسهٔ قالب مقصد با فایل یکسان نیست. صفحهٔ درست را از فهرست انتخاب کنید.");
@@ -36,21 +40,47 @@ export function readProposals(text:string,target:Destination):Proposal[]{
   for(const change of data.changes){
     const field=target.fields.find(f=>f.key===change?.key);
     const gridLimit=target.type==="product-grid"&&field?.key==="limit"&&field.type==="number";
+    const inherit=data.format==="commerce-section-v2"&&change.operation==="inherit";
+    if(data.format==="commerce-section-v2"&&!["inherit","set"].includes(change.operation))throw Error(invalid);
     if(!field||seen.has(field.key)||field.type!==change.type||
-       (!gridLimit&&!["text","textarea","image","url"].includes(field.type))) throw Error(invalid);
+       (!inherit&&!gridLimit&&!["text","textarea","image","url","list","number","select","checkbox"].includes(field.type))) throw Error(invalid);
     seen.add(field.key);
     const {value,before}=change;
     const current=target.settings[field.key]??"";
+    const present=Object.hasOwn(target.settings,field.key);
+    if(data.format==='commerce-section-v2'&&typeof change.before_present!=='boolean')throw Error(invalid);
+    const conflict=current!==before||(data.format==='commerce-section-v2'&&present!==change.before_present);
+    if(inherit){
+      if(!field.fallback||field.required||typeof before!=='string'||before.length>12000||current.includes('{{')||before.includes('{{')||Object.hasOwn(change,'value'))throw Error('بازگشت به طرح برای این فیلد مجاز نیست.');
+      if(present)proposals.push({...field,current,value:'',inherit:true,currentPresent:present,conflict});continue;
+    }
+
     if(typeof value!=="string"||typeof before!=="string"||before.length>12000||
-       (field.required&&!value.trim())||[current,before,value].some(v=>v.includes("{{"))) throw Error(invalid);
+       (field.required&&!value.trim())||field.type!=="list"&&[current,before,value].some(v=>v.includes("{{"))) throw Error(invalid);
+    if(['number','select','checkbox'].includes(field.type))validateComponentSetting(field as FieldDefinition,value,target.kind as 'home'|'product'|'category'|'page');
     if(gridLimit&&!/^(?:[1-9]|1\d|2[0-4])$/.test(value))throw Error("تعداد محصولات باید بین ۱ تا ۲۴ باشد.");
-    if(field.type!=="image"&&value.length>12000)throw Error(invalid);
+    if(field.type!=="image"&&field.type!=="list"&&value.length>12000)throw Error(invalid);
     if(field.type==="url"&&value&&(!/^(?:\/(?!\/)|https?:\/\/[^/]|#)/i.test(value)||/[\s\\\x00-\x1f]/.test(value)))
       throw Error("پیوند باید مسیر داخلی، لنگر یا نشانی کامل وب باشد.");
-    const file=field.type==="image"?picture(value,field.key):undefined;
+    if(field.type==='list'){
+      let rows:Record<string,string>[];try{rows=JSON.parse(value)}catch{throw Error(invalid)}
+      if(!Array.isArray(rows)||rows.length>50)throw Error(invalid);
+      if(!sameContentListSources(current,value))throw Error("اتصال زندهٔ خانه‌های فهرست قابل تغییر یا حذف از فایل محتوا نیست.");
+      const images:{row:number;key:string;file:File}[]=[];
+      const cleaned=rows.map((row,index)=>{
+        if(!row||typeof row!=='object'||Array.isArray(row))throw Error(invalid);
+        const next={...row};for(const child of field.item_fields??[])if(child.type==='image'&&typeof row[child.key]==='string'&&row[child.key].startsWith('data:')){
+          const file=picture(row[child.key],field.key+'-'+index+'-'+child.key);bytes+=file.size;if(bytes>8*1024*1024)throw Error('حجم مجموع تصاویر بیش از ۸ مگابایت است.');images.push({row:index,key:child.key,file});next[child.key]='/pending-image.png';
+        }return next;
+      });
+      const normalized=JSON.stringify(cleaned);if([...normalized].length>12000)throw Error(invalid);
+      validateContentList(normalized,target.kind,field as FieldDefinition);
+      if(value!==current||data.format==="commerce-section-v2"&&!present)proposals.push({...field,current,value,images,currentPresent:present,conflict});continue;
+    }
+    const file=field.type==="image"&&value!==""?picture(value,field.key):undefined;
     bytes+=file?.size??0;
     if(bytes>8*1024*1024)throw Error("حجم عکس‌ها بیش از ۸ مگابایت است.");
-    if(value!==current) proposals.push({...field,current,value,file,conflict:current!==before});
+    if(value!==current||data.format==="commerce-section-v2"&&!present) proposals.push({...field,current,value,file,currentPresent:present,conflict});
   }
   return proposals;
 }

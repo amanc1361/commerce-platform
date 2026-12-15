@@ -197,3 +197,49 @@ func TestStudioTransferContract(t *testing.T) {
 		})
 	}
 }
+
+func TestRedesignedFieldsPreserveContentForEachPageKind(t *testing.T) {
+	m := Manifest{ID: "redesign", Version: "2.0.0", ContractVersion: 1, Inherits: "commerce:v1", Label: "Redesign", Sections: []Definition{
+		{Type: "new-copy", Label: "Copy", Kinds: []string{"home", "product", "category", "page"}, Fields: []Field{
+			{Key: "heading", Type: "text", Label: "Heading"},
+			{Key: "body", Type: "textarea", Label: "Body"},
+			{Key: "caption", Type: "text", Label: "New field"},
+		}},
+	}}
+	for _, kind := range []string{"home", "product", "category", "page"} {
+		t.Run(kind, func(t *testing.T) {
+			old := Document{Version: 1, Theme: "old", ThemeVersion: "1.0.0", SEO: SEO{Title: "Merchant SEO"}, Sections: []Section{
+				{ID: "old-copy", Type: "text", Settings: map[string]string{"title": "عنوان فروشنده", "text": "", "obsolete": ""}},
+			}}
+			p := PageDefinition{Kind: kind, Key: "default", Name: "Redesign", SectionMap: map[string]string{"old-copy": "new-copy"},
+				FieldMap: []FieldMapping{
+					{FromSection: "old-copy", FromField: "title", ToSection: "new-copy", ToField: "heading"},
+					{FromSection: "old-copy", FromField: "text", ToSection: "new-copy", ToField: "body"},
+				},
+				Document: Document{Version: 1, Theme: m.ID, ThemeVersion: m.Version, Sections: []Section{
+					{ID: "new-copy", Type: "new-copy", Settings: map[string]string{"heading": "Design title", "body": "Design body", "caption": "New caption"}},
+				}},
+			}
+			if kind == "product" {
+				purchase := Section{ID: "main", Type: "product-main", Settings: map[string]string{}}
+				old.Sections = append(old.Sections, purchase)
+				p.Document.Sections = append(p.Document.Sections, purchase)
+			}
+			if err := ValidatePages([]PageDefinition{p}, m); err != nil {
+				t.Fatal(err)
+			}
+			next, err := MigratePage(old, p, m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := next.Sections[0].Settings
+			if s["heading"] != "عنوان فروشنده" || s["body"] != "" || s["caption"] != "New caption" || next.SEO.Title != old.SEO.Title {
+				t.Fatal("merchant values lost", next)
+			}
+			old.Sections[0].Settings["obsolete"] = "متن حذف‌نشده فروشنده"
+			if _, err = MigratePage(old, p, m); err == nil {
+				t.Fatal("nonempty removed field silently discarded")
+			}
+		})
+	}
+}

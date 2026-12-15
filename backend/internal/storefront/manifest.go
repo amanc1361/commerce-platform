@@ -60,8 +60,11 @@ func (m Manifest) Validate() error {
 			}
 		}
 		for _, f := range d.Fields {
-			if !ValidKey(f.Key) || fields[f.Key] || strings.TrimSpace(f.Label) == "" || !contains([]string{"text", "textarea", "url", "image", "number", "select", "checkbox"}, f.Type) || len(f.Options) > 40 || f.Min != nil && f.Max != nil && *f.Min > *f.Max {
+			if !ValidKey(f.Key) || fields[f.Key] || strings.TrimSpace(f.Label) == "" || !contains([]string{"text", "textarea", "url", "image", "number", "select", "checkbox", "list"}, f.Type) || len(f.Options) > 40 || f.Min != nil && f.Max != nil && *f.Min > *f.Max {
 				return fmt.Errorf("invalid field")
+			}
+			if err := validateListDefinition(f); err != nil {
+				return err
 			}
 			fields[f.Key] = true
 			if f.Type == "select" && len(f.Options) == 0 {
@@ -94,4 +97,16 @@ func ValidateDocument(ctx context.Context, q Queryer, d Document, kind string) e
 		return e
 	}
 	return d.ValidateWith(kind, m.Definitions())
+}
+
+// Content features that need the worker's updated media migration behavior.
+func (m Manifest) NeedsListWorker() bool {
+	for _, definition := range m.Definitions() {
+		for _, field := range definition.Fields {
+			if field.Type == "list" {
+				return true
+			}
+		}
+	}
+	return false
 }

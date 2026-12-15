@@ -1,5 +1,6 @@
 "use client";
 import {useEffect} from "react";
+import {parseImageCandidates} from "./responsive-images.mjs";
 
 export function CommercePreviewInspector({adminOrigin,resourceId}:{adminOrigin:string;resourceId?:string}) {
   useEffect(() => {
@@ -19,20 +20,28 @@ export function CommercePreviewInspector({adminOrigin,resourceId}:{adminOrigin:s
       }
       event.preventDefault();
       event.stopPropagation();
-      let field = event.target.closest<HTMLElement>("[data-commerce-field],[data-commerce-background]");
+      let field = event.target.closest<HTMLElement>("[data-commerce-field],[data-commerce-background],[data-commerce-item-field]");
       if(event.target instanceof HTMLImageElement && event.target.parentElement?.tagName==="PICTURE"){
         const image=event.target;
-        for(const candidate of event.target.parentElement.querySelectorAll("source[data-commerce-field]")){
-          if(!(candidate instanceof HTMLSourceElement)||!candidate.srcset||/[\s,]/.test(candidate.srcset))continue;
+        for(const candidate of event.target.parentElement.querySelectorAll("source[data-commerce-field],source[data-commerce-item-field]")){
+          if(!(candidate instanceof HTMLSourceElement)||!candidate.srcset)continue;
           if(candidate.media&&!window.matchMedia(candidate.media).matches)continue;
-          if(URL.canParse(candidate.srcset,document.baseURI)&&new URL(candidate.srcset,document.baseURI).href===image.currentSrc){
-            field=candidate;
-            break;
-          }
+          try{
+            const matches=parseImageCandidates(candidate.srcset).some(item=>new URL(item.url,document.baseURI).href===image.currentSrc);
+            if(matches){field=candidate;break;}
+          }catch{ /* Unsupported syntax keeps the image's own field selectable. */ }
         }
       }
       document.querySelectorAll("[data-section-id][data-selected]").forEach(node => node.removeAttribute("data-selected"));
       section.dataset.selected = "true";
+      const list=event.target.closest<HTMLElement>("[data-commerce-list]");
+      const row=event.target.closest<HTMLElement>("[data-commerce-row]");
+      const cell=field?.closest<HTMLElement>("[data-commerce-item-field]");
+      if(list&&row&&cell&&section.contains(list)&&list.contains(row)&&row.contains(cell)){
+        window.parent.postMessage({type:"commerce:select-section",id:section.dataset.sectionId,resourceId,
+          field:list.dataset.commerceList,rowId:row.dataset.commerceRow,itemField:cell.dataset.commerceItemField},adminOrigin);
+        return;
+      }
       const block = event.target.closest<HTMLElement>("[data-commerce-block]");
       const part = event.target.closest<HTMLElement>("[data-commerce-block-field]");
       if (block && section.contains(block) && part && block.contains(part)) {

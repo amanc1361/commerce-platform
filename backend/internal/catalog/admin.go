@@ -23,6 +23,7 @@ var ErrPrimaryImageRequired = errors.New("active product requires a primary imag
 func NewAdminService(db *pgxpool.Pool) *AdminService { return &AdminService{db: db} }
 
 type AdminProduct struct {
+	Kind              string                    `json:"kind"`
 	ServiceInfo       domain.ProductServiceInfo `json:"service_info"`
 	ID                string                    `json:"id"`
 	Slug              string                    `json:"slug"`
@@ -112,8 +113,8 @@ type VariantInput struct {
 
 func (s *AdminService) Product(ctx context.Context, id string) (AdminProduct, error) {
 	var p AdminProduct
-	err := s.db.QueryRow(ctx, `SELECT id::text,slug,name,COALESCE(model,''),COALESCE(brand_id::text,''),COALESCE(primary_category_id::text,''),COALESCE(short_description,''),COALESCE(description,''),state::text,service_info FROM products WHERE id=$1`, id).
-		Scan(&p.ID, &p.Slug, &p.Name, &p.Model, &p.BrandID, &p.PrimaryCategoryID, &p.ShortDescription, &p.Description, &p.State, &p.ServiceInfo)
+	err := s.db.QueryRow(ctx, `SELECT id::text,slug,name,COALESCE(model,''),COALESCE(brand_id::text,''),COALESCE(primary_category_id::text,''),COALESCE(short_description,''),COALESCE(description,''),state::text,service_info,kind FROM products WHERE id=$1`, id).
+		Scan(&p.ID, &p.Slug, &p.Name, &p.Model, &p.BrandID, &p.PrimaryCategoryID, &p.ShortDescription, &p.Description, &p.State, &p.ServiceInfo, &p.Kind)
 	if err != nil {
 		return p, err
 	}

@@ -101,8 +101,10 @@ type Refund struct {
 	CreatedAt         time.Time `json:"created_at"`
 }
 type OrderDetail struct {
-	IsManual   bool  `json:"is_manual"`
-	WalletRial int64 `json:"wallet_rial"`
+	RequiresShipping bool  `json:"requires_shipping"`
+	HasFulfillments  bool  `json:"has_fulfillments"`
+	IsManual         bool  `json:"is_manual"`
+	WalletRial       int64 `json:"wallet_rial"`
 	OrderSummary
 	AllowedShipmentStatuses []string        `json:"allowed_shipment_statuses"`
 	SubtotalRial            int64           `json:"subtotal_rial"`
@@ -165,7 +167,7 @@ func (s *Service) Orders(ctx context.Context, filter OrderFilter) (Page[OrderSum
 func (s *Service) Order(ctx context.Context, id string) (OrderDetail, error) {
 	var out OrderDetail
 	var snapshot []byte
-	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status::text,COALESCE(pay.status::text,''),o.total_rial,COALESCE(sm.name,''),COALESCE(sh.tracking_code,''),COALESCE(u.phone,''),trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,'')),o.created_at,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.wallet_rial,COALESCE(o.customer_note,''),o.address_snapshot,EXISTS(SELECT 1 FROM manual_orders m WHERE m.order_id=o.id) FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status FROM payments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)pay ON true LEFT JOIN LATERAL(SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)sh ON true WHERE o.id=$1`, id).Scan(&out.ID, &out.Number, &out.Status, &out.PaymentStatus, &out.TotalRial, &out.ShippingMethod, &out.TrackingCode, &out.CustomerPhone, &out.CustomerName, &out.CreatedAt, &out.SubtotalRial, &out.ShippingRial, &out.DiscountRial, &out.WalletRial, &out.CustomerNote, &snapshot, &out.IsManual)
+	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status::text,COALESCE(pay.status::text,''),o.total_rial,COALESCE(sm.name,''),COALESCE(sh.tracking_code,''),COALESCE(u.phone,''),trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,'')),o.created_at,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.wallet_rial,COALESCE(o.customer_note,''),o.address_snapshot,EXISTS(SELECT 1 FROM manual_orders m WHERE m.order_id=o.id),o.shipping_method_id IS NOT NULL,EXISTS(SELECT 1 FROM order_items oi JOIN order_item_fulfillments f ON f.order_item_id=oi.id WHERE oi.order_id=o.id) FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status FROM payments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)pay ON true LEFT JOIN LATERAL(SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)sh ON true WHERE o.id=$1`, id).Scan(&out.ID, &out.Number, &out.Status, &out.PaymentStatus, &out.TotalRial, &out.ShippingMethod, &out.TrackingCode, &out.CustomerPhone, &out.CustomerName, &out.CreatedAt, &out.SubtotalRial, &out.ShippingRial, &out.DiscountRial, &out.WalletRial, &out.CustomerNote, &snapshot, &out.IsManual, &out.RequiresShipping, &out.HasFulfillments)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrNotFound
 	}
@@ -261,6 +263,9 @@ func (s *Service) Order(ctx context.Context, id string) (OrderDetail, error) {
 	}
 	rows.Close()
 	out.AllowedShipmentStatuses = append([]string{}, shipmentOptions[out.Status]...)
+	if !out.RequiresShipping {
+		out.AllowedShipmentStatuses = []string{}
+	}
 	return out, nil
 }
 
@@ -363,13 +368,14 @@ func (s *Service) UpdateShipment(ctx context.Context, orderID, actor, carrier, t
 		return err
 	}
 	var orderStatus string
-	if err = tx.QueryRow(ctx, `SELECT status::text FROM orders WHERE id=$1 FOR UPDATE`, orderID).Scan(&orderStatus); errors.Is(err, pgx.ErrNoRows) {
+	var requiresShipping bool
+	if err = tx.QueryRow(ctx, `SELECT status::text,shipping_method_id IS NOT NULL FROM orders WHERE id=$1 FOR UPDATE`, orderID).Scan(&orderStatus, &requiresShipping); errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(shipmentOptions[orderStatus], status) {
+	if !requiresShipping || !slices.Contains(shipmentOptions[orderStatus], status) {
 		return ErrInvalidTransition
 	}
 	if status == "shipped" && orderStatus != "shipped" {
@@ -406,7 +412,13 @@ func (s *Service) UpdateShipment(ctx context.Context, orderID, actor, carrier, t
 		target = "shipped"
 	}
 	if status == "delivered" && orderStatus == "shipped" {
-		target = "delivered"
+		var pendingService bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM order_items oi JOIN order_item_fulfillments f ON f.order_item_id=oi.id WHERE oi.order_id=$1 AND f.kind='service' AND f.status<>'completed')`, orderID).Scan(&pendingService); err != nil {
+			return err
+		}
+		if !pendingService {
+			target = "delivered"
+		}
 	}
 	if target != "" {
 		if _, err = tx.Exec(ctx, `UPDATE orders SET status=$2,updated_at=now() WHERE id=$1`, orderID, target); err != nil {

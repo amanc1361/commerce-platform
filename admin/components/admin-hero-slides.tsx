@@ -1,4 +1,5 @@
 "use client";
+import {AdminDraftRecovery} from "./admin-draft-recovery";
 
 import {useNavigationGuard} from "./admin-navigation-guard";
 import {EditorialImagePicker} from "./editorial-image-picker";
@@ -64,6 +65,8 @@ export function AdminHeroSlides({initialID}:{initialID?:string}={}){
  async function save(event:FormEvent){event.preventDefault();if(!canWrite||busy)return;if(!slide.desktop_image_url){setMessage("ابتدا تصویر اصلی را انتخاب کنید.");return}if(Boolean(slide.cta_label.trim())!==Boolean(slide.cta_href.trim())){setMessage("متن و نشانی دکمه باید با هم تکمیل شوند.");return}if(slide.cta_href&&!slide.cta_href.startsWith("/")){setMessage("نشانی دکمه باید یک مسیر داخلی باشد و با / شروع شود.");return}setBusy(true);try{const payload={...slide,desktop_image_url:publicMediaUrl(slide.desktop_image_url),mobile_image_url:publicMediaUrl(slide.mobile_image_url),starts_at:slide.starts_at?isoDate(slide.starts_at):null,ends_at:slide.ends_at?isoDate(slide.ends_at):null};await api(`/admin/content/hero-slides${slide.id?`/${slide.id}`:""}`,{method:slide.id?"PUT":"POST",body:JSON.stringify(payload)});setSlide({...empty});setMessage("اسلاید ذخیره شد. نمایش آن به زمان‌بندی و پشتیبانی قالب بستگی دارد.");await load()}catch(error){setMessage(error instanceof Error?error.message:"ذخیره اسلاید انجام نشد.")}finally{setBusy(false)}}
  async function remove(id:string){if(!canWrite||busy||!confirm("این اسلاید حذف شود؟"))return;try{await api(`/admin/content/hero-slides/${id}`,{method:"DELETE"});if(slide.id===id)setSlide({...empty});await load();setMessage("اسلاید حذف شد.")}catch(error){setMessage(error instanceof Error?error.message:"حذف اسلاید انجام نشد.")}}
  return <section className="hero-admin">
+  <AdminDraftRecovery id="hero-slide-editor" label="اسلاید" value={slide} baseline={original?normalize(original):empty} dirty={dirty} enabled={canWrite} busy={busy} restore={setSlide}/>
+
   <header><h2>اسلایدهای مستقل</h2><button type="button" className="hero-new-button" disabled={!canWrite||busy} onClick={reset}><Plus aria-hidden="true"/> اسلاید جدید</button></header>
   <p className="hero-admin-message" role="status" aria-live="polite">{message}</p>
   <div className="hero-admin-layout"><form onSubmit={save} className="content-admin-card hero-admin-form">

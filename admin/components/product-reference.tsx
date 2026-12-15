@@ -1,4 +1,6 @@
 "use client";
+import {completeAdminDraft} from "@/lib/admin-draft-events";
+import {AdminDraftRecovery} from "./admin-draft-recovery";
 
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {createPortal} from "react-dom";
@@ -63,7 +65,7 @@ function ReferenceDialog({items,title,kind,onSelect,close}:Props&{title:string;c
       const created=await api<{id:string;name:string;slug:string}>(category?"/admin/categories":"/admin/brands",{
         method:"POST",body:JSON.stringify(category?{...data,parent_id:parent||null}:data),
       });
-      select(created.id,{...data,...created,parent_id:parent});
+      await completeAdminDraft(`product-reference:${kind}`);select(created.id,{...data,...created,parent_id:parent});
     }catch(cause){
       if(cause instanceof APIError&&cause.status===409)setExpanded(true);
       setError(cause instanceof APIError&&cause.status===409
@@ -78,7 +80,7 @@ function ReferenceDialog({items,title,kind,onSelect,close}:Props&{title:string;c
   return <dialog ref={dialog} className="reference-dialog" dir="rtl" aria-label={"انتخاب یا افزودن "+title}
     onCancel={event=>{event.preventDefault();cancel()}}>
     <form onSubmit={submit} onChange={event=>{event.stopPropagation();setError("")}}>
-      <h2>انتخاب یا افزودن {title}</h2>
+<AdminDraftRecovery id={`product-reference:${kind}`} label={`ساخت ${title}`} value={{name,slug,parent,expanded}} baseline={null} dirty={dirty} busy={saving} restore={v=>{setName(v.name);setSlug(v.slug);setParent(v.parent);setExpanded(v.expanded)}}/><h2>انتخاب یا افزودن {title}</h2>
       <fieldset disabled={saving}>
         <label>نام {title}<input value={name} onChange={e=>setName(e.target.value)} required autoComplete="off" placeholder="برای جست‌وجو نام را بنویسید"/></label>
         {category&&<label>دستهٔ بالاتر<select value={parent} onChange={e=>setParent(e.target.value)}>

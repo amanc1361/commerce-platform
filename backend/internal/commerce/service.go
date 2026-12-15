@@ -31,18 +31,20 @@ type Service struct {
 	Promotions                *promotions.Service
 }
 type CartItem struct {
-	SaleStepGrams int    `json:"sale_step_grams,omitempty"`
-	VariantID     string `json:"variant_id"`
-	ProductID     string `json:"product_id"`
-	Slug          string `json:"slug"`
-	Name          string `json:"name"`
-	Model         string `json:"model,omitempty"`
-	VariantTitle  string `json:"variant_title,omitempty"`
-	Image         string `json:"image"`
-	Quantity      int    `json:"quantity"`
-	Available     int    `json:"available"`
-	UnitPriceRial int64  `json:"unit_price_rial"`
-	TotalRial     int64  `json:"total_rial"`
+	Kind            string `json:"kind"`
+	RequiresAddress bool   `json:"requires_address"`
+	SaleStepGrams   int    `json:"sale_step_grams,omitempty"`
+	VariantID       string `json:"variant_id"`
+	ProductID       string `json:"product_id"`
+	Slug            string `json:"slug"`
+	Name            string `json:"name"`
+	Model           string `json:"model,omitempty"`
+	VariantTitle    string `json:"variant_title,omitempty"`
+	Image           string `json:"image"`
+	Quantity        int    `json:"quantity"`
+	Available       int    `json:"available"`
+	UnitPriceRial   int64  `json:"unit_price_rial"`
+	TotalRial       int64  `json:"total_rial"`
 }
 type Cart struct {
 	ID           string     `json:"id"`
@@ -67,22 +69,23 @@ type ShippingMethod struct {
 	PriceRial   int64  `json:"price_rial"`
 }
 type Order struct {
-	StockTrace     []stocktrace.Line `json:"stock_trace,omitempty"`
-	WalletRial     int64             `json:"wallet_rial"`
-	ID             string            `json:"id"`
-	Number         int64             `json:"number"`
-	Status         string            `json:"status"`
-	SubtotalRial   int64             `json:"subtotal_rial"`
-	ShippingRial   int64             `json:"shipping_rial"`
-	DiscountRial   int64             `json:"discount_rial"`
-	TotalRial      int64             `json:"total_rial"`
-	ShippingMethod string            `json:"shipping_method"`
-	TrackingCode   string            `json:"tracking_code,omitempty"`
-	PaymentStatus  string            `json:"payment_status,omitempty"`
-	CreatedAt      time.Time         `json:"created_at"`
-	PaymentURL     string            `json:"payment_url,omitempty"`
-	Address        *Address          `json:"address,omitempty"`
-	Items          []OrderItem       `json:"items,omitempty"`
+	HasFulfillments bool              `json:"has_fulfillments"`
+	StockTrace      []stocktrace.Line `json:"stock_trace,omitempty"`
+	WalletRial      int64             `json:"wallet_rial"`
+	ID              string            `json:"id"`
+	Number          int64             `json:"number"`
+	Status          string            `json:"status"`
+	SubtotalRial    int64             `json:"subtotal_rial"`
+	ShippingRial    int64             `json:"shipping_rial"`
+	DiscountRial    int64             `json:"discount_rial"`
+	TotalRial       int64             `json:"total_rial"`
+	ShippingMethod  string            `json:"shipping_method"`
+	TrackingCode    string            `json:"tracking_code,omitempty"`
+	PaymentStatus   string            `json:"payment_status,omitempty"`
+	CreatedAt       time.Time         `json:"created_at"`
+	PaymentURL      string            `json:"payment_url,omitempty"`
+	Address         *Address          `json:"address,omitempty"`
+	Items           []OrderItem       `json:"items,omitempty"`
 }
 type OrderItem struct {
 	ID            string `json:"id"`
@@ -158,7 +161,7 @@ func (s *Service) Cart(ctx context.Context, userID string) (Cart, error) {
 	return s.cartByID(ctx, id)
 }
 func (s *Service) cartByID(ctx context.Context, id string) (Cart, error) {
-	rows, err := s.DB.Query(ctx, `SELECT v.id::text,p.id::text,p.slug,p.name,COALESCE(p.model,''),v.title,COALESCE(v.sale_step_grams,0),COALESCE(media.url,''),ci.quantity,cart_bulk_capacity(ci.cart_id,v.id,GREATEST(COALESCE(i.on_hand-i.reserved,0),0)),vp.price_rial FROM cart_items ci JOIN product_variants v ON v.id=ci.variant_id JOIN products p ON p.id=v.product_id JOIN variant_prices vp ON vp.variant_id=v.id LEFT JOIN inventory i ON i.variant_id=v.id LEFT JOIN LATERAL(SELECT url FROM product_media WHERE product_id=p.id AND kind='image' AND (variant_id=v.id OR variant_id IS NULL)ORDER BY (variant_id=v.id)DESC,is_primary DESC,position LIMIT 1)media ON true WHERE ci.cart_id=$1 AND p.state='active' AND v.is_active ORDER BY p.name`, id)
+	rows, err := s.DB.Query(ctx, `SELECT v.id::text,p.id::text,p.slug,p.name,COALESCE(p.model,''),v.title,COALESCE(v.sale_step_grams,0),COALESCE(media.url,''),ci.quantity,cart_bulk_capacity(ci.cart_id,v.id,GREATEST(COALESCE(i.on_hand-i.reserved,0),0)),vp.price_rial,p.kind,(p.kind='physical' OR (p.kind='service' AND p.fulfillment_config->>'mode'='onsite')) FROM cart_items ci JOIN product_variants v ON v.id=ci.variant_id JOIN products p ON p.id=v.product_id JOIN variant_prices vp ON vp.variant_id=v.id LEFT JOIN inventory i ON i.variant_id=v.id LEFT JOIN LATERAL(SELECT url FROM product_media WHERE product_id=p.id AND kind='image' AND (variant_id=v.id OR variant_id IS NULL)ORDER BY (variant_id=v.id)DESC,is_primary DESC,position LIMIT 1)media ON true WHERE ci.cart_id=$1 AND p.state='active' AND v.is_active ORDER BY p.name`, id)
 	if err != nil {
 		return Cart{}, err
 	}
@@ -166,7 +169,7 @@ func (s *Service) cartByID(ctx context.Context, id string) (Cart, error) {
 	cart := Cart{ID: id, Items: []CartItem{}}
 	for rows.Next() {
 		var i CartItem
-		if err = rows.Scan(&i.VariantID, &i.ProductID, &i.Slug, &i.Name, &i.Model, &i.VariantTitle, &i.SaleStepGrams, &i.Image, &i.Quantity, &i.Available, &i.UnitPriceRial); err != nil {
+		if err = rows.Scan(&i.VariantID, &i.ProductID, &i.Slug, &i.Name, &i.Model, &i.VariantTitle, &i.SaleStepGrams, &i.Image, &i.Quantity, &i.Available, &i.UnitPriceRial, &i.Kind, &i.RequiresAddress); err != nil {
 			return Cart{}, err
 		}
 		i.TotalRial = i.UnitPriceRial * int64(i.Quantity)
@@ -322,16 +325,29 @@ func (s *Service) PromotionQuote(ctx context.Context, userID, code, shippingCode
 			return promotions.Quote{}, err
 		}
 	}
-	if err = s.DB.QueryRow(ctx, `SELECT base_price_rial,free_from_subtotal_rial FROM shipping_methods
-		WHERE code=$1 AND is_active AND (cardinality(provinces)=0 OR $2=ANY(provinces))`, shippingCode, NormalizeShippingProvince(province)).Scan(&shipping, &freeFrom); errors.Is(err, pgx.ErrNoRows) {
-		return promotions.Quote{}, ErrNotFound
+	physical := false
+	for _, item := range cart.Items {
+		if item.Kind == "physical" {
+			physical = true
+		}
 	}
-	if err != nil {
-		return promotions.Quote{}, err
+	if physical {
+		if err = s.DB.QueryRow(ctx, `SELECT base_price_rial,free_from_subtotal_rial FROM shipping_methods
+		WHERE code=$1 AND is_active AND (cardinality(provinces)=0 OR $2=ANY(provinces))`, shippingCode, NormalizeShippingProvince(province)).Scan(&shipping, &freeFrom); errors.Is(err, pgx.ErrNoRows) {
+			return promotions.Quote{}, ErrNotFound
+		}
+		if err != nil {
+			return promotions.Quote{}, err
+		}
 	}
 	lines := make([]promotions.Line, 0, len(cart.Items))
 	for _, item := range cart.Items {
-		lines = append(lines, promotions.Line{ProductID: item.ProductID, Subtotal: item.TotalRial})
+		lines = append(lines, promotions.Line{ProductID: item.ProductID, Subtotal: item.TotalRial, Quantity: func() int {
+			if item.SaleStepGrams > 0 {
+				return 0
+			}
+			return item.Quantity
+		}()})
 	}
 	return s.Promotions.Quote(ctx, userID, code, cart.SubtotalRial, shippingPrice(shipping, freeFrom, cart.SubtotalRial), lines)
 }
@@ -372,7 +388,7 @@ func (s *Service) createOrder(ctx context.Context, userID, addressID, shippingCo
 			return Order{}, err
 		}
 		a = manual.input.Address
-	} else {
+	} else if addressID != "" {
 		if err = tx.QueryRow(ctx, `SELECT id::text,COALESCE(title,''),recipient_name,phone,province,city,street_address,COALESCE(postal_code,'') FROM addresses WHERE id=$1 AND user_id=$2`, addressID, userID).Scan(&a.ID, &a.Title, &a.RecipientName, &a.Phone, &a.Province, &a.City, &a.Address, &a.PostalCode); errors.Is(err, pgx.ErrNoRows) {
 			return Order{}, ErrNotFound
 		}
@@ -393,9 +409,10 @@ func (s *Service) createOrder(ctx context.Context, userID, addressID, shippingCo
 	}
 
 	type line struct {
-		variant, product, name, title, sku string
-		qty                                int
-		price                              int64
+		variant, product, name, title, sku, kind, serviceMode string
+		qty                                                   int
+		bundleUnits                                           bool
+		price                                                 int64
 	}
 	lines := []line{}
 	source := "cart_items ci"
@@ -407,7 +424,7 @@ func (s *Service) createOrder(ctx context.Context, userID, addressID, shippingCo
 		items, _ := json.Marshal(manual.input.Items)
 		sourceValue = items
 	}
-	rows, err := tx.Query(ctx, `SELECT v.id::text,p.id::text,p.name,CASE WHEN v.sale_step_grams IS NULL THEN v.title ELSE concat(v.title,' · ',v.sale_step_grams,' گرم') END,v.sku,ci.quantity,vp.price_rial,i.on_hand-i.reserved FROM `+source+` JOIN product_variants v ON v.id=ci.variant_id JOIN products p ON p.id=v.product_id JOIN variant_prices vp ON vp.variant_id=v.id JOIN inventory i ON i.variant_id=v.id WHERE `+condition+` AND p.state='active' AND v.is_active ORDER BY v.id FOR UPDATE OF i`, sourceValue)
+	rows, err := tx.Query(ctx, `SELECT v.id::text,p.id::text,p.name,CASE WHEN v.sale_step_grams IS NULL THEN v.title ELSE concat(v.title,' · ',v.sale_step_grams,' گرم') END,v.sku,ci.quantity,vp.price_rial,i.on_hand-i.reserved,p.kind,coalesce(p.fulfillment_config->>'mode','remote'),v.sale_step_grams IS NULL FROM `+source+` JOIN product_variants v ON v.id=ci.variant_id JOIN products p ON p.id=v.product_id JOIN variant_prices vp ON vp.variant_id=v.id JOIN inventory i ON i.variant_id=v.id WHERE `+condition+` AND p.state='active' AND v.is_active ORDER BY v.id FOR UPDATE OF i FOR SHARE OF p`, sourceValue)
 	if err != nil {
 		return Order{}, err
 	}
@@ -415,7 +432,7 @@ func (s *Service) createOrder(ctx context.Context, userID, addressID, shippingCo
 	for rows.Next() {
 		var l line
 		var available int
-		if err = rows.Scan(&l.variant, &l.product, &l.name, &l.title, &l.sku, &l.qty, &l.price, &available); err != nil {
+		if err = rows.Scan(&l.variant, &l.product, &l.name, &l.title, &l.sku, &l.qty, &l.price, &available, &l.kind, &l.serviceMode, &l.bundleUnits); err != nil {
 			rows.Close()
 			return Order{}, err
 		}
@@ -440,31 +457,68 @@ func (s *Service) createOrder(ctx context.Context, userID, addressID, shippingCo
 	if len(lines) == 0 {
 		return Order{}, ErrEmptyCart
 	}
+	physical, requiresAddress := false, false
+	for _, l := range lines {
+		if l.kind == "physical" {
+			physical = true
+			requiresAddress = true
+		}
+		if l.kind == "service" && l.serviceMode == "onsite" {
+			requiresAddress = true
+		}
+	}
+	if requiresAddress && (a.RecipientName == "" || a.Address == "" || a.Province == "" || a.City == "") {
+		return Order{}, ErrConflict
+	}
+	if !requiresAddress && a.RecipientName == "" {
+		if err = tx.QueryRow(ctx, `SELECT coalesce(first_name,''),coalesce(phone,'') FROM users WHERE id=$1`, userID).Scan(&a.RecipientName, &a.Phone); err != nil {
+			return Order{}, err
+		}
+	}
+	snapshot, _ = json.Marshal(a)
+	if manual == nil {
+		var count int
+		if err = tx.QueryRow(ctx, `SELECT count(*) FROM cart_items WHERE cart_id=$1`, cartID).Scan(&count); err != nil {
+			return Order{}, err
+		}
+		if count != len(lines) {
+			return Order{}, ErrOutOfStock
+		}
+	}
 	var shippingID string
 	var shipping int64
 	var freeFrom *int64
-	if err = tx.QueryRow(ctx, `SELECT id::text,base_price_rial,free_from_subtotal_rial FROM shipping_methods
+	if physical {
+		if err = tx.QueryRow(ctx, `SELECT id::text,base_price_rial,free_from_subtotal_rial FROM shipping_methods
 		WHERE code=$1 AND is_active AND (cardinality(provinces)=0 OR $2=ANY(provinces))`, shippingCode, NormalizeShippingProvince(a.Province)).Scan(&shippingID, &shipping, &freeFrom); errors.Is(err, pgx.ErrNoRows) {
-		return Order{}, ErrNotFound
+			return Order{}, ErrNotFound
+		}
+		if err != nil {
+			return Order{}, err
+		}
+		shipping = shippingPrice(shipping, freeFrom, subtotal)
+	} else {
+		shippingCode = "nonphysical"
 	}
-	if err != nil {
-		return Order{}, err
-	}
-	shipping = shippingPrice(shipping, freeFrom, subtotal)
-	if manual != nil && manual.input.ShippingRial != nil {
+	if physical && manual != nil && manual.input.ShippingRial != nil {
 		shipping = *manual.input.ShippingRial
 	}
 	if subtotal > math.MaxInt64-shipping {
 		return Order{}, ErrConflict
 	}
 	var promotionQuote promotions.Quote
-	if strings.TrimSpace(promotionCode) != "" {
+	if manual == nil && (s.Promotions != nil || strings.TrimSpace(promotionCode) != "") {
 		if s.Promotions == nil {
 			return Order{}, promotions.ErrInvalid
 		}
 		promotionLines := make([]promotions.Line, 0, len(lines))
 		for _, item := range lines {
-			promotionLines = append(promotionLines, promotions.Line{ProductID: item.product, Subtotal: item.price * int64(item.qty)})
+			promotionLines = append(promotionLines, promotions.Line{ProductID: item.product, Subtotal: item.price * int64(item.qty), Quantity: func() int {
+				if !item.bundleUnits {
+					return 0
+				}
+				return item.qty
+			}()})
 		}
 		promotionQuote, err = promotions.EvaluateForOrder(ctx, tx, userID, promotionCode, subtotal, shipping, promotionLines)
 		if err != nil {
@@ -478,7 +532,7 @@ func (s *Service) createOrder(ctx context.Context, userID, addressID, shippingCo
 		promotionQuote.AmountRial = manual.input.DiscountRial
 	}
 	var o Order
-	if err = tx.QueryRow(ctx, `INSERT INTO orders(user_id,address_snapshot,shipping_method_id,subtotal_rial,shipping_rial,discount_rial,idempotency_key,customer_note,torob_clid,torob_attributed_at)VALUES($1,$2,$3,$4,$5,$6,$7,NULLIF($8,''),NULLIF($9,''),CASE WHEN NULLIF($9,'') IS NULL THEN NULL ELSE now() END)RETURNING id::text,number,status,total_rial,created_at`, userID, snapshot, shippingID, subtotal, shipping, promotionQuote.AmountRial, idempotency, note, torobClickID).Scan(&o.ID, &o.Number, &o.Status, &o.TotalRial, &o.CreatedAt); err != nil {
+	if err = tx.QueryRow(ctx, `INSERT INTO orders(user_id,address_snapshot,shipping_method_id,subtotal_rial,shipping_rial,discount_rial,idempotency_key,customer_note,torob_clid,torob_attributed_at)VALUES($1,$2,NULLIF($3,'')::uuid,$4,$5,$6,$7,NULLIF($8,''),NULLIF($9,''),CASE WHEN NULLIF($9,'') IS NULL THEN NULL ELSE now() END)RETURNING id::text,number,status,total_rial,created_at`, userID, snapshot, shippingID, subtotal, shipping, promotionQuote.AmountRial, idempotency, note, torobClickID).Scan(&o.ID, &o.Number, &o.Status, &o.TotalRial, &o.CreatedAt); err != nil {
 		return Order{}, err
 	}
 	var walletAmount int64
@@ -516,7 +570,7 @@ func (s *Service) createOrder(ctx context.Context, userID, addressID, shippingCo
 	o.DiscountRial = promotionQuote.AmountRial
 	o.ShippingMethod = shippingCode
 	if promotionQuote.PromotionID != "" {
-		if _, err = tx.Exec(ctx, `INSERT INTO order_discounts(order_id,promotion_id,amount_rial)VALUES($1,$2,$3)`, o.ID, promotionQuote.PromotionID, promotionQuote.AmountRial); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO order_discounts(order_id,promotion_id,amount_rial,name_snapshot,kind_snapshot,is_bundle_snapshot)VALUES($1,$2,$3,$4,$5,$6)`, o.ID, promotionQuote.PromotionID, promotionQuote.AmountRial, promotionQuote.Name, promotionQuote.Kind, promotionQuote.IsBundle); err != nil {
 			return Order{}, err
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO promotion_redemptions(promotion_id,order_id,user_id)VALUES($1,$2,$3)`, promotionQuote.PromotionID, o.ID, userID); err != nil {
@@ -813,7 +867,7 @@ func (s *Service) Orders(ctx context.Context, userID string) ([]Order, error) {
 	return s.OrderPage(ctx, userID, "", nil, 0)
 }
 func (s *Service) OrderPage(ctx context.Context, userID, query string, limit *int, offset int) ([]Order, error) {
-	rows, err := s.DB.Query(ctx, `SELECT o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),COALESCE((SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),''),o.created_at,COALESCE(pay.status::text,''),CASE WHEN o.status='pending_payment' AND pay.status='initiated' THEN COALESCE(pay.provider_response->>'payment_url','') ELSE '' END FROM orders o LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status,provider_response FROM payments WHERE order_id=o.id ORDER BY (status='succeeded') DESC,(status='pending') DESC,created_at DESC LIMIT 1)pay ON true WHERE o.user_id=$1 AND o.number::text LIKE $2 ORDER BY o.created_at DESC,o.id LIMIT $3 OFFSET $4`, userID, "%"+query+"%", limit, offset)
+	rows, err := s.DB.Query(ctx, `SELECT o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),COALESCE((SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),''),o.created_at,COALESCE(pay.status::text,''),CASE WHEN o.status='pending_payment' AND pay.status='initiated' THEN COALESCE(pay.provider_response->>'payment_url','') ELSE '' END,EXISTS(SELECT 1 FROM order_items oi JOIN order_item_fulfillments f ON f.order_item_id=oi.id WHERE oi.order_id=o.id) FROM orders o LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status,provider_response FROM payments WHERE order_id=o.id ORDER BY (status='succeeded') DESC,(status='pending') DESC,created_at DESC LIMIT 1)pay ON true WHERE o.user_id=$1 AND o.number::text LIKE $2 ORDER BY o.created_at DESC,o.id LIMIT $3 OFFSET $4`, userID, "%"+query+"%", limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -821,7 +875,7 @@ func (s *Service) OrderPage(ctx context.Context, userID, query string, limit *in
 	items := []Order{}
 	for rows.Next() {
 		var o Order
-		if err = rows.Scan(&o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.WalletRial, &o.ShippingMethod, &o.TrackingCode, &o.CreatedAt, &o.PaymentStatus, &o.PaymentURL); err != nil {
+		if err = rows.Scan(&o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.WalletRial, &o.ShippingMethod, &o.TrackingCode, &o.CreatedAt, &o.PaymentStatus, &o.PaymentURL, &o.HasFulfillments); err != nil {
 			return nil, err
 		}
 		items = append(items, o)
@@ -831,7 +885,7 @@ func (s *Service) OrderPage(ctx context.Context, userID, query string, limit *in
 func (s *Service) Order(ctx context.Context, userID, id string) (Order, error) {
 	var o Order
 	var snapshot []byte
-	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),COALESCE((SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),''),o.created_at,o.address_snapshot,COALESCE(pay.status::text,''),CASE WHEN o.status='pending_payment' AND pay.status='initiated' THEN COALESCE(pay.provider_response->>'payment_url','') ELSE '' END FROM orders o LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status,provider_response FROM payments WHERE order_id=o.id ORDER BY (status='succeeded') DESC,(status='pending') DESC,created_at DESC LIMIT 1)pay ON true WHERE o.id=$1 AND o.user_id=$2`, id, userID).Scan(&o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.WalletRial, &o.ShippingMethod, &o.TrackingCode, &o.CreatedAt, &snapshot, &o.PaymentStatus, &o.PaymentURL)
+	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),COALESCE((SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),''),o.created_at,o.address_snapshot,COALESCE(pay.status::text,''),CASE WHEN o.status='pending_payment' AND pay.status='initiated' THEN COALESCE(pay.provider_response->>'payment_url','') ELSE '' END,EXISTS(SELECT 1 FROM order_items oi JOIN order_item_fulfillments f ON f.order_item_id=oi.id WHERE oi.order_id=o.id) FROM orders o LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status,provider_response FROM payments WHERE order_id=o.id ORDER BY (status='succeeded') DESC,(status='pending') DESC,created_at DESC LIMIT 1)pay ON true WHERE o.id=$1 AND o.user_id=$2`, id, userID).Scan(&o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.WalletRial, &o.ShippingMethod, &o.TrackingCode, &o.CreatedAt, &snapshot, &o.PaymentStatus, &o.PaymentURL, &o.HasFulfillments)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return o, ErrNotFound
 	}
@@ -916,5 +970,6 @@ func settleOrder(ctx context.Context, tx pgx.Tx, orderID, paymentID string) erro
 	if _, err = tx.Exec(ctx, `INSERT INTO order_status_history(order_id,from_status,to_status,reason)VALUES($1,'pending_payment','paid',$2)`, orderID, reason); err != nil {
 		return err
 	}
-	return nil
+	_, err = tx.Exec(ctx, `SELECT complete_fulfilled_order($1)`, orderID)
+	return err
 }

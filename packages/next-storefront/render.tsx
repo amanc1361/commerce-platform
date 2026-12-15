@@ -9,6 +9,6 @@ export async function CommerceSections({commerce,template,themes,context,categor
   const Component=theme.sections[section.type],definition=manifest.sections.find(s=>s.type===section.type);
   if(!Component||!definition)throw new Error(`Theme section ${section.type} is missing from the component registry or manifest`);
   const products=definition.data==="products"?await commerce.getProducts(section.settings.category||categorySlug,Number(section.settings.limit||8)):undefined;
-  return <section key={section.id} id={`section-${section.id}`} className="sf-section" data-section-id={preview?section.id:undefined}><Component section={section} context={{...context,products}}/></section>;
+  return <section key={section.id} id={`section-${section.id}`} className="sf-section" data-section-id={preview?section.id:undefined}><Component section={section} context={{...context,...(products===undefined?{}:{products})}}/></section>;
  }))}</div>;
 }

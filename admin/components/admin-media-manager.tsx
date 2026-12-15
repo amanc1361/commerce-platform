@@ -1,4 +1,5 @@
 "use client";
+import {AdminDraftRecovery} from "./admin-draft-recovery";
 
 import { EditorialImagePicker } from "./editorial-image-picker";
 import { FormEvent, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
@@ -112,6 +113,8 @@ export function AdminMediaManager({ productId, items, variants, attributes, edit
   function addLibraryImage(url: string) { stage([...ordered, { id: `pending-${crypto.randomUUID()}`, kind: "image", url, alt: "", mime_type: "", ...parseBinding(uploadBinding), position: ordered.length, is_primary: false }]); }
 
   return <section id="admin-product-media" className="admin-subsection admin-gallery-editor" aria-busy={busy}>
+    <AdminDraftRecovery id={`product-media:${productId}`} label="تصاویر محصول" value={draft} baseline={items} dirty={draft!==null} busy={busy} restore={v=>{if(!v)return;discard();setBaseline(items.map(item=>({...item})));setDraft(v.map(item=>{const preview=item.file?URL.createObjectURL(item.file):undefined;if(preview)previews.current.add(preview);return {...item,preview}}))}}/>
+
     <div className="admin-section-title"><div><p>تصاویر محصول</p><h3>گالری محصول</h3></div><span>{images.length.toLocaleString("fa-IR")} تصویر</span></div>
     <p>چند عکس را یک‌جا انتخاب کنید؛ تا زدن ذخیره بالای صفحه، هیچ تغییری ثبت نمی‌شود. اگر محصول هنوز تصویر اصلی ندارد، اولین عکس به‌عنوان تصویر اصلی انتخاب می‌شود.</p>
     <label className="admin-media-upload-binding"><Link2/> تصاویر جدید برای <BindingSelect value={uploadBinding} onChange={event=>setUploadBinding(event.target.value)} groups={bindingGroups} variants={variants}/></label>

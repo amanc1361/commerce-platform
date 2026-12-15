@@ -49,7 +49,7 @@ func (s *Server) adminThemeManifest(w http.ResponseWriter, r *http.Request) {
 			seen[theme.ID] = true
 		}
 	}
-	write(w, 200, map[string]any{"data": map[string]any{"version": 1, "themes": names, "manifests": manifests, "sections": m.Definitions()}})
+	write(w, 200, map[string]any{"data": map[string]any{"version": 1, "content_features": []string{"list-v1", "fallback-v1", "studio-handoff-v2"}, "themes": names, "manifests": manifests, "sections": m.Definitions()}})
 }
 func (s *Server) publicThemeManifest(w http.ResponseWriter, r *http.Request) {
 	m, e := storefront.LoadManifest(r.Context(), s.db, chi.URLParam(r, "theme"), chi.URLParam(r, "version"))

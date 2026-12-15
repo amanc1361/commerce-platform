@@ -1,3 +1,4 @@
+import {renderListEditor} from "./studio-list-editor.mjs";
 import {assetPath,statusNames,projectReport} from "./project-report.mjs";
 const byId=id=>document.getElementById(id);
 const source=byId("source"), files=byId("files"), slug=byId("slug"), title=byId("title");
@@ -98,6 +99,8 @@ const sections=byId("sections"),pageSelect=byId("pageSelect");
 let entries=[],library;
 function sectionInfo(){
   const item=entries[sections.selectedIndex];
+  byId("attachmentFindings").hidden=true;
+  byId("attachmentReport").hidden=!item?.runtime;
   if(!item)return;
   const purchase=item.type==="product-main";
   byId("openSection").hidden=!item.editable;
@@ -113,6 +116,20 @@ function sectionInfo(){
     !item.editable?"ویرایش محتوای این بخش در پنل مدیریت انجام می‌شود.":
     item.hidden?"این بخش در فروشگاه نمایش داده نمی‌شود. محتوای آن محفوظ است.":"";
 }
+byId("attachmentReport").onclick=()=>run(async()=>{
+ const entry=entries[sections.selectedIndex];if(!entry?.runtime)return;
+ const result=await request("/attachment-report",{type:entry.type});
+ if(entries[sections.selectedIndex]?.id!==entry.id)return;
+ const panel=byId("attachmentFindings");panel.replaceChildren();panel.hidden=false;
+ const heading=document.createElement('h3');heading.textContent='گزارش اتصال '+result.label;
+ const summary=document.createElement('p');summary.textContent=result.referenced.toLocaleString('fa-IR')+' فیلد دارای ارجاع از '+result.fields.toLocaleString('fa-IR')+' فیلد تعریف‌شده. این گزارش بررسی سورس است و عملکرد واقعی را تأیید نمی‌کند.';
+ panel.append(heading,summary);
+ const kinds={'static-content':'متن ثابت','static-media':'رسانه یا پیوند ثابت','dynamic-content':'عبارت پویا','business-data':'داده و عملیات فروش','missing-definition':'تعریف فیلد ناقص','unreferenced-field':'ارجاع یافت نشد','source-error':'سورس قابل خواندن نیست'};
+ const list=document.createElement('ul');for(const item of result.findings){const row=document.createElement('li'),location=document.createElement('bdi');location.dir='ltr';location.textContent=item.file+':'+item.line;row.append(document.createTextNode((kinds[item.kind]??item.kind)+' · '),location,document.createTextNode(' · '+item.reason));list.append(row)}panel.append(list);
+ if(result.truncated){const note=document.createElement("p");note.textContent="گزارش طولانی است؛ فقط ۵۰۰ مورد نخست نمایش داده می‌شود.";panel.append(note)}
+ if(!result.findings.length){const note=document.createElement('p');note.textContent='در محدودهٔ این اسکن موردی پیدا نشد؛ این نتیجه تضمین پوشش همهٔ طراحی نیست.';panel.append(note)}
+ const download=document.createElement('button');download.type='button';download.textContent='دریافت گزارش';download.onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'})),link=document.createElement('a');link.href=url;link.download=entry.type+'-attachment-report.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};panel.append(download);
+});
 function listSections(selected){
   resetTransfer();
   byId("fullPreview").disabled=pageSelect.value==="page";
@@ -344,14 +361,20 @@ function prepareDownload({data,result,edits}){
   if(!data.existing||result.slider)return;
   const {theme,version,id,type}=result;
   const [kind,pageKey]=result.kind.split(":");
-  const changes=result.fields.flatMap(({key,type,value:before,source})=>{
-    const value=edits[key];
-    const gridLimit=result.builtin&&result.type==="product-grid"&&key==="limit"&&type==="number";
-    return !source&&typeof value==="string"&&value!==before&&(gridLimit||["text","textarea","url","image"].includes(type))
-      ?[{key,type,before,value}]:[];
+  const changes=result.fields.flatMap(({key,type,value:before,source,localImages,inherited,fallback,required})=>{
+    let value=edits[key];
+    if(value?.inherit===true)return fallback&&!required&&!source?[{key,type,operation:'inherit',before,before_present:!inherited}]:[];
+
+    if(type==='list'&&typeof value==='string'){
+      const field=result.fields.find(field=>field.key===key),rows=JSON.parse(value);
+      for(const row of rows)for(const child of field.item_fields??[])if(child.type==='image'&&localImages?.[row[child.key]])row[child.key]=localImages[row[child.key]];
+      value=JSON.stringify(rows);
+    }
+    return !source&&typeof value==="string"&&(value!==before||inherited)&&(["text","textarea","url","image","list","number","select","checkbox"].includes(type))
+      ?[{key,type,operation:"set",before,before_present:!inherited,value}]:[];
   });
   if(!changes.length)return;
-  const content={format:"commerce-section-v1",theme,version,kind,pageKey:pageKey??"default",id,type,changes};
+  const content={format:"commerce-section-v2",theme,version,kind,pageKey:pageKey??"default",id,type,changes};
   link.href=URL.createObjectURL(new Blob([JSON.stringify(content)],{type:"application/json"}));
   link.download=kind+(pageKey?"-"+pageKey:"")+"-"+id+".json";
   byId("handoff").hidden=false;
@@ -511,8 +534,9 @@ function activeSource(field){
 }
 function selectField(key){
   const field=pending.result.fields.find(f=>f.key===key);
+  if(!field)return;
   const linked=activeSource(field);
-  const image=field.type==="image";
+  const image=field.type==="image",list=field.type==="list",inherit=pending.edits[key]?.inherit===true;
   edit.hidden=false;
   edit.dataset.key=key;
   byId("editing").textContent=labels()[key]||field.label;
@@ -523,10 +547,21 @@ function selectField(key){
     linked.key==="product.priceToman"?"قیمت ثبت‌شدهٔ محصول به تومان نمایش داده می‌شود. انتخاب تنوع در سبد خرید این متن را تغییر نمی‌دهد.":
     "فروشنده این مقدار را از "+({"product":"صفحهٔ ویرایش محصول","category":"بخش دسته‌بندی‌ها","store":"شناسنامهٔ فروشگاه"})[linked.key.split(".")[0]]+" تغییر می‌دهد."
   ):image&&field.source&&!pending.edits[key]?"برای قطع اتصال، عکس جایگزین را انتخاب کنید.":"";
-  valueInput.hidden=image||!!linked;
+  const typed=['select','checkbox','number'].includes(field.type),raw=pending.edits[key]??field.value;
+  valueInput.hidden=image||list||typed||!!linked||inherit;
+  for(const [type,container]of [['select','choiceEditor'],['checkbox','toggleEditor'],['number','numberEditor']])byId(container).hidden=field.type!==type||!!linked||inherit;
+  const choices=byId('choiceValue');choices.replaceChildren(new Option('انتخاب کنید',''),...(field.choices??[]).map(option=>new Option(option,option)));choices.value=typeof raw==='string'?raw:'';
+  byId('toggleValue').checked=raw==='true';
+  const number=byId('numberValue');number.min=String(field.min??(pending.result.type==='product-grid'&&key==='limit'?1:0));number.max=String(field.max??(pending.result.type==='product-grid'&&key==='limit'?24:1000000));number.value=typeof raw==='string'?raw:'';
+  for(const control of [choices,byId('toggleValue'),number]){control.required=!!field.required&&control.type!=='checkbox';control.setAttribute('aria-label',field.label)}
+  byId("listEditor").hidden=!list||inherit;
+  byId("clearImage").hidden=!image||!!linked||!!field.source||!!field.required||inherit;
+  byId("inheritValue").hidden=!field.fallback||!!field.source||inherit;
+  if(list&&!inherit)renderListEditor(byId("listEditor"),{field,raw:pending.edits[key]??field.value,change:raw=>{pending.edits[key]=raw;refreshDesign();selectField(key)},upload:readListPhoto,fail:message=>{error.textContent=message;error.hidden=false}});
   valueInput.inputMode=field.type==="number"?"numeric":"text";
   byId("replacement").hidden=!image||!!linked;
   valueInput.value=valueInput.hidden?"":pending.edits[key]??field.value;
+  if(inherit)byId("sourceHint").textContent="مقدار ثبت‌شده حذف می‌شود و منطق اصلی طراحی دوباره استفاده می‌شود.";
   photo.value="";
   const original=image&&!linked&&originalImage(field);
   const use=byId("projectImage");
@@ -534,6 +569,16 @@ function selectField(key){
   if(original)use.textContent="استفاده از عکس طرح · "+original.name;
   byId("resetEdit").hidden=!Object.hasOwn(pending.edits,key);
 }
+async function readListPhoto(file){
+ if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>8*1024*1024)throw Error('تصویر باید PNG، JPEG یا WebP و حداکثر ۸ مگابایت باشد.');
+ return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('خواندن تصویر انجام نشد.'));reader.readAsDataURL(file)});
+}
+byId("clearImage").onclick=()=>{
+ const key=edit.dataset.key,field=pending.result.fields.find(f=>f.key===key);
+ if(!field||field.type!=="image"||field.required||field.source||activeSource(field))return;
+ pending.edits[key]="";refreshDesign();selectField(key);
+};
+byId("inheritValue").onclick=()=>{const key=edit.dataset.key,field=pending.result.fields.find(f=>f.key===key);if(!field?.fallback||field.source)return;pending.edits[key]={inherit:true};refreshDesign();selectField(key)};
 binding.onchange=()=>{
   const key=edit.dataset.key;
   const {edits,fixed}=pending;
@@ -558,13 +603,15 @@ function refreshDesign(){
   const fields=result.fields.map(field=>{
     const {key,type}=field;
     const linked=activeSource(field);
-    const value=linked?examples[linked.key]||linked.label:edits[key]??field.value;
+    const inherited=edits[key]?.inherit===true;
+    const value=inherited?"":linked?examples[linked.key]||linked.label:edits[key]??field.value;
     if(type==="image"){
       if(linked)delete images[key];
-      else if(edits[key])images[key]=value;
+      else if(!inherited&&typeof edits[key]==="string")images[key]=value;else if(inherited)delete images[key];
     }
     const cell=cells.get(key);
-    cell.textContent=value;
+    cell.textContent=inherited||field.inherited&&!Object.hasOwn(edits,key)?"از طرح اصلی":value;
+    if(type==='list'&&!inherited){try{const rows=JSON.parse(value||'[]');cell.textContent=rows.length.toLocaleString('fa-IR')+' مورد قابل مدیریت'}catch{cell.textContent='فهرست نیازمند اصلاح'}}
     if(type==="image"){
       cell.dir="rtl";
       cell.title=linked?.label||field.value;
@@ -586,10 +633,11 @@ function refreshDesign(){
       badge.textContent="متصل به "+linked.label;
       cell.append(badge);
     }
-    return {...field,value,connected:!!linked};
+    return {...field,value:type==='list'?cell.textContent:value,connected:!!linked};
 
   });
-  byId("sampleNotice").hidden=!fields.some(f=>f.connected);
+  byId("sampleNotice").hidden=!result.runtime&&!fields.some(f=>f.connected);
+  byId("sampleNotice").textContent=result.runtime?"این نمای فیلدهاست؛ رفتار و چیدمان پویا در پیش‌نمایش کامل پروژه دیده می‌شود. پس از ذخیره، پیش‌نمایش کامل را دوباره باز کنید.":"مقادیر متصل در این نما نمونه‌اند؛ فروشگاه اطلاعات واقعی خودش را می‌خواند.";
   const selected=byId("asSlider").value==="yes"&&result.preview.slides?.[Number(byId("slideIndex").value)];
   byId("slidePreview").hidden=!selected;
   if(selected){
@@ -609,6 +657,15 @@ valueInput.oninput=()=>{
     valueInput.value.replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)&15)).trim():valueInput.value;
   refreshDesign();
 };
+for(const [id,type]of [['choiceValue','select'],['toggleValue','checkbox'],['numberValue','number']]){
+ const control=byId(id);
+ control.addEventListener(type==='number'?'input':'change',()=>{
+  const key=edit.dataset.key,field=pending?.result.fields.find(field=>field.key===key);
+  if(!field||field.type!==type)return;
+  pending.edits[key]=type==='checkbox'?String(control.checked):control.value;
+  refreshDesign();
+ });
+}
 byId("resetEdit").onclick=()=>{
   delete pending.fixed[edit.dataset.key];
   delete pending.edits[edit.dataset.key];
@@ -887,6 +944,13 @@ window.addEventListener("message",e=>{
     const key=result.slider?result.fields.find(field=>
       field.blockId===e.data.blockId&&field.blockField===e.data.blockField)?.key:e.data.field;
     input=inputs().find(i=>i.name===key);
+    if(result.fields.some(field=>field.key===key&&field.type==='list')){
+      selectField(key);
+      if(typeof e.data.rowId==='string'&&typeof e.data.itemField==='string'){
+        const cell=[...byId('listEditor').querySelectorAll('[data-row-id][data-item-field]')].find(node=>node.dataset.rowId===e.data.rowId&&node.dataset.itemField===e.data.itemField);
+        if(cell)input=cell;
+      }
+    }
   }).then(()=>{
     if(input?.isConnected){
       input.focus({preventScroll:true});
@@ -923,7 +987,7 @@ byId("oldTheme").onchange=()=>{
     const note=byId("transferNote"),save=byId("saveTransfer"),rows=byId("transferRows");
     const summary=manifest.label+" · "+manifest.version+" | "+plan.retained.toLocaleString("fa-IR")+" اتصال حفظ شده";
     note.textContent=summary;
-    if(!plan.rows.length){note.textContent+=" · اتصال تازه‌ای لازم نیست.";return}
+    if(!plan.rows.length){note.textContent+=plan.issues?.length?" · انتقال سازگار نیست: "+plan.issues.join(" · "):" · اتصال تازه‌ای لازم نیست؛ پذیرش عملی نسخه همچنان لازم است.";return}
     const controls=plan.rows.map(row=>{
       const label=document.createElement("label"),select=document.createElement("select");
       label.textContent=row.name;
@@ -934,6 +998,22 @@ byId("oldTheme").onchange=()=>{
       if(select.length===1)select.options[0].text="مقصد سازگار ندارد";
       select.value=row.suggest;
       label.append(select);
+      if(row.type==='list'){
+        const columns=document.createElement('div');label.append(columns);select.columnControls=[];
+        select.drawColumns=()=>{
+          columns.replaceChildren();select.columnControls=[];
+          const target=plan.targets.find(target=>target.id===select.value);if(!target)return;
+          for(const field of row.item_fields??[]){
+            const group=document.createElement('label'),choice=document.createElement('select');group.textContent='ستون '+field.label;
+            choice.add(new Option('ستون مقصد را انتخاب کنید',''));
+            const family=type=>type==='textarea'?'text':type;
+            for(const next of target.item_fields??[])if(family(next.type)===family(field.type))choice.add(new Option(next.label,next.key));
+            if([...choice.options].some(option=>option.value===field.key))choice.value=field.key;
+            choice.columnKey=field.key;choice.onchange=update;select.columnControls.push(choice);group.append(choice);columns.append(group);
+          }
+        };
+        select.drawColumns();
+      }
       rows.append(label);
       return select;
     });
@@ -941,17 +1021,19 @@ byId("oldTheme").onchange=()=>{
       const values=controls.map(c=>c.value).filter(Boolean);
       const missing=controls.length-values.length;
       const duplicate=new Set(values).size!==values.length;
-      save.disabled=duplicate||!!missing;
-      note.textContent=summary+" · "+(duplicate?"برای هر مقدار یک مقصد متفاوت انتخاب کنید.":missing?
+      const incompleteColumns=controls.some(control=>control.columnControls?.some(column=>!column.value));
+      const duplicateColumns=controls.some(control=>{const values=(control.columnControls??[]).map(column=>column.value).filter(Boolean);return new Set(values).size!==values.length});
+      save.disabled=duplicate||!!missing||incompleteColumns||duplicateColumns;
+      note.textContent=summary+" · "+(incompleteColumns||duplicateColumns?"برای هر ستون فهرست، یک مقصد سازگار و متفاوت انتخاب کنید.":duplicate?"برای هر مقدار یک مقصد متفاوت انتخاب کنید.":missing?
         missing.toLocaleString("fa-IR")+" مقصد مشخص نشده است. در صورت نبود مقصد، ابتدا فیلد سازگار به قالب اضافه کنید.":
         "پیشنهادها را بررسی کنید و در صورت نیاز مقصد را تغییر دهید.");
     }
-    controls.forEach(c=>c.onchange=update);
+    controls.forEach(c=>c.onchange=()=>{c.drawColumns?.();update()});
     update();
     save.hidden=false;
     save.onclick=()=>run(async()=>{
       if(!canLeave())return;
-      const choices=controls.map((c,i)=>({from:plan.rows[i].id,to:c.value}));
+      const choices=controls.map((c,i)=>({from:plan.rows[i].id,to:c.value,...(c.columnControls?{item_map:Object.fromEntries(c.columnControls.map(column=>[column.columnKey,column.value]))}:{})}));
       const updated=await request("/transfer",{...input,choices});
       finishOperation(updated,{kind:scope,id:sections.value},"اتصال‌ها در قالب محلی ذخیره شد. پیش از فعال‌سازی، گزارش انتقال محتوا را در پنل بررسی کنید.");
       byId("transfer").open=false;

@@ -444,3 +444,29 @@ test('repeatable FAQ can be reordered, copied, edited and saved independently',a
  if(origin)expect(saved.map(b=>b.text)).toEqual(['پاسخ ویرایش‌شده','پاسخ ویرایش‌شده','پاسخ اول']);
  expect(saved[2].id).toBe('one');
 });
+
+test("theme preparation continues polling after the first status refresh fails",async({page,baseURL})=>{
+ let prepared=false,failed=false,reads=0;
+ await page.context().addCookies([{name:"commerce_access",value:"fixture",url:baseURL!}]);
+ await page.route("**/api/v1/admin/**",async route=>{
+   const path=new URL(route.request().url()).pathname.replace("/api/v1/admin","");
+   let data:unknown=[];
+   if(path==="/permissions")data=["content.read","content.write","settings.write"];
+   if(path==="/storefront/manifest")data={sections:[]};
+   if(path==="/storefront/imports/status")data={online:true};
+   if(path==="/storefront/imports"){
+     if(prepared&&!failed){failed=true;return route.fulfill({status:503,json:{error:{message:"temporary"}}});}
+     if(prepared)reads++;
+     data=[{id:"recover",package:{label:"قالب آزمایشی",version:"2.0.0"},state:prepared?"ready":"uploaded",operation:"",updated_at:prepared?"2":"1",scope:[],preview_url:"http://localhost:3096"}];
+   }
+   if(path==="/storefront/imports/recover/prepare"){prepared=true;data=true;}
+   await route.fulfill({json:{data}});
+ });
+ await page.goto("/admin/theme-content");
+ await page.getByText("قالب‌های فروشگاه و نصب بسته جدید",{exact:true}).click();
+ await page.getByRole("button",{name:"آماده‌سازی",exact:true}).click();
+ await expect(page.getByText("قالب آماده بررسی شماست",{exact:true})).toBeVisible({timeout:15000});
+ expect(failed).toBe(true);
+ expect(reads).toBeGreaterThan(0);
+ await expect(page.getByRole("link",{name:"مشاهده پیش‌نمایش",exact:true})).toBeVisible();
+});

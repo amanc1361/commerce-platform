@@ -16,12 +16,36 @@
     "./theme-tools": {
       "types": "./theme-tools.d.ts",
       "default": "./theme-validation.mjs"
-    }
+    },
+    "./attached": "./attached.ts",
+    "./content-rules": {
+      "types": "./content-rules.d.ts",
+      "default": "./content-rules.mjs"
+    },
+    "./binding-policy": {
+      "types": "./binding-policy.d.ts",
+      "default": "./binding-policy.mjs"
+    },
+    "./responsive-images": {
+      "types": "./responsive-images.d.ts",
+      "default": "./responsive-images.mjs"
+    },
+    "./slider-definition": {
+      "types": "./slider-definition.d.ts",
+      "default": "./slider-definition.mjs"
+    },
+    "./slider-content": "./slider-content.ts",
+    "./component-settings": {
+      "types": "./component-settings.d.ts",
+      "default": "./component-settings.mjs"
+    },
+    "./component-content": "./component-content.ts"
   },
   "files": [
     "*.ts",
     "*.tsx",
-    "*.mjs"
+    "*.mjs",
+    "landing-slider.json"
   ],
   "dependencies": {
     "@commerce/storefront-contract": "0.2.0",

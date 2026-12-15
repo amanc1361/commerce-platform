@@ -65,6 +65,7 @@ type ProductServiceInfo struct {
 	BoxContents      string `json:"box_contents,omitempty"`
 }
 type Product struct {
+	Kind             string              `json:"kind"`
 	ServiceInfo      *ProductServiceInfo `json:"service_info,omitempty"`
 	ID               string              `json:"id"`
 	Slug             string              `json:"slug"`

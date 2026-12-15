@@ -115,6 +115,7 @@ func (s *Server) adminCreateCategory(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Kind             string                          `json:"kind"`
 		Variants         []catalog.MatrixRow             `json:"variants"`
 		Attributes       []catalog.ProductAttributeValue `json:"attributes"`
 		Slug             string                          `json:"slug"`
@@ -135,6 +136,13 @@ func (s *Server) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
 		ImageAlt         string                          `json:"image_alt"`
 	}
 	if decodeJSON(w, r, &body) != nil {
+		return
+	}
+	if body.Kind == "" {
+		body.Kind = "physical"
+	}
+	if !contains([]string{"physical", "digital", "service"}, body.Kind) {
+		problem(w, 422, "invalid_kind", "نوع محصول معتبر نیست.")
 		return
 	}
 	body.Slug = strings.ToLower(strings.TrimSpace(body.Slug))
@@ -186,7 +194,7 @@ func (s *Server) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
 		category = strings.TrimSpace(*body.CategoryID)
 	}
 	var productID string
-	err = tx.QueryRow(r.Context(), `INSERT INTO products(slug,name,model,brand_id,primary_category_id,short_description,description,state,published_at)VALUES($1,$2,NULLIF($3,''),$4,$5,NULLIF($6,''),NULLIF($7,''),$8::product_state,CASE WHEN $8::text='active' THEN now() END)RETURNING id::text`, body.Slug, body.Name, strings.TrimSpace(body.Model), brand, category, strings.TrimSpace(body.ShortDescription), strings.TrimSpace(body.Description), body.State).Scan(&productID)
+	err = tx.QueryRow(r.Context(), `INSERT INTO products(slug,name,model,brand_id,primary_category_id,short_description,description,state,published_at,kind)VALUES($1,$2,NULLIF($3,''),$4,$5,NULLIF($6,''),NULLIF($7,''),$8::product_state,CASE WHEN $8::text='active' THEN now() END,$9)RETURNING id::text`, body.Slug, body.Name, strings.TrimSpace(body.Model), brand, category, strings.TrimSpace(body.ShortDescription), strings.TrimSpace(body.Description), body.State, body.Kind).Scan(&productID)
 	if err == nil && category != nil {
 		_, err = tx.Exec(r.Context(), `INSERT INTO product_categories(product_id,category_id)VALUES($1,$2)ON CONFLICT DO NOTHING`, productID, category)
 	}
@@ -282,7 +290,7 @@ func (s *Server) adminProducts(w http.ResponseWriter, r *http.Request) {
 		ORDER BY rank,updated_at DESC,created_at,variant_id,product_id LIMIT $1 OFFSET $2
 	)
 	SELECT COALESCE(v.id::text,''),p.id::text,p.name,COALESCE(v.sku,''),p.state,COALESCE(v.is_active,false),
-		vp.price_rial,COALESCE(i.on_hand,0),COALESCE(i.reserved,0),COALESCE(media.url,''),p.updated_at,COALESCE(v.title,''),v.sale_step_grams IS NOT NULL,COALESCE(v.tracking_mode,'none')
+		vp.price_rial,COALESCE(i.on_hand,0),COALESCE(i.reserved,0),COALESCE(media.url,''),p.updated_at,COALESCE(v.title,''),v.sale_step_grams IS NOT NULL,COALESCE(v.tracking_mode,'none'),p.kind,coalesce(p.kind='physical' OR (p.kind='service' AND p.fulfillment_config->>'mode'='onsite'),false)
 	FROM page
 	JOIN products p ON p.id=page.product_id
 	LEFT JOIN product_variants v ON v.id=page.variant_id
@@ -301,17 +309,17 @@ func (s *Server) adminProducts(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	items := []map[string]any{}
 	for rows.Next() {
-		var weighted bool
-		var id, productID, name, sku, state, image, title, tracking string
+		var weighted, requiresAddress bool
+		var id, productID, name, sku, state, image, title, tracking, kind string
 		var price *int64
 		var active bool
 		var onHand, reserved int
 		var updated any
-		if err = rows.Scan(&id, &productID, &name, &sku, &state, &active, &price, &onHand, &reserved, &image, &updated, &title, &weighted, &tracking); err != nil {
+		if err = rows.Scan(&id, &productID, &name, &sku, &state, &active, &price, &onHand, &reserved, &image, &updated, &title, &weighted, &tracking, &kind, &requiresAddress); err != nil {
 			problem(w, 500, "internal_error", "دریافت محصولات انجام نشد.")
 			return
 		}
-		items = append(items, map[string]any{"id": id, "product_id": productID, "name": name, "sku": sku, "title": title, "state": state, "is_active": active, "price_rial": price, "on_hand": onHand, "reserved": reserved, "weighted": weighted, "tracking_mode": tracking, "image_url": image, "updated_at": updated})
+		items = append(items, map[string]any{"id": id, "product_id": productID, "name": name, "sku": sku, "title": title, "state": state, "is_active": active, "price_rial": price, "on_hand": onHand, "reserved": reserved, "weighted": weighted, "kind": kind, "requires_address": requiresAddress, "tracking_mode": tracking, "image_url": image, "updated_at": updated})
 	}
 	write(w, 200, map[string]any{"data": items})
 }

@@ -48,7 +48,7 @@ my-store/
 
 API پایه http://localhost:18880/api/v1 است. /api/v1 و /media را از سرور توسعه فرانت به http://localhost:18880 پراکسی کنید و Cookie و Set-Cookie را عبور دهید. درخواست‌های مشتری باید credentials: include و X-Commerce-Client: storefront داشته باشند. نام backend فقط در شبکه Docker معنی دارد و نباید در URL مرورگر استفاده شود.
 
-FRONTEND_ORIGIN در .env پیش‌فرض http://localhost:3000 است. اگر origin فرانت متفاوت است، آن را اصلاح کنید و docker compose up -d را اجرا کنید. localhost و 127.0.0.1 دو origin متفاوت‌اند. برای نمایش تصویر، قواعد remote image فریم‌ورک خودتان را برای localhost:18880 تنظیم کنید.
+FRONTEND_ORIGIN در .env پیش‌فرض http://localhost:3000 است. اگر origin فرانت متفاوت است، آن را اصلاح کنید و docker compose up -d را اجرا کنید. localhost و 127.0.0.1 دو origin متفاوت‌اند. در نسخهٔ جدید نشانی رسانه به شکل /media/... برمی‌گردد و از پراکسی خود فرانت خوانده می‌شود. در صورت استفاده از سرویس رسانهٔ خارجی، تنظیمات تصویر فریم‌ورک را با مبدا همان سرویس هماهنگ کنید.
 
 ## خواندن و اجرای APIها
 

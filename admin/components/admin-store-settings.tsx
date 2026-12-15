@@ -1,4 +1,5 @@
 "use client";
+import {AdminDraftRecovery} from "./admin-draft-recovery";
 
 import Link from "next/link";
 import {useNavigationGuard,useGuardedNavigation} from "./admin-navigation-guard";
@@ -82,6 +83,8 @@ export function AdminStoreSettings({initialArea, editor}:{initialArea?:string;ed
   }
 
   const content=<div className="content-workspace-single">
+    {profile&&saved&&<AdminDraftRecovery id={`store-profile:${focus||"all"}`} label="اطلاعات فروشگاه" value={profile} baseline={saved} dirty={dirty} enabled={canWrite} busy={busy||uploading} restore={setProfile}/>}
+
     {editor?null:area?<StorefrontNavigation active={area} features={features} dirty={dirty} busy={busy}/>:<div className="store-settings-bar">
       <div role="group" aria-label="بخش تنظیمات فروشگاه">
         <button type="button" aria-pressed={section === "profile"} onClick={() => setSection("profile")}>مشخصات فروشگاه</button>

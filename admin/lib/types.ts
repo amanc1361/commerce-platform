@@ -3,6 +3,7 @@ export type StockSelection=Record<string,Record<string,number>>;
 export type Money = { amount: number; currency: "IRR" };
 export type ProductServiceInfo = {warranty_provider?:string;warranty_months?:number;installation?:string;box_contents?:string};
 export type Product = {
+ kind?:"physical"|"digital"|"service";
   service_info?:ProductServiceInfo;
   id: string;
   slug: string;

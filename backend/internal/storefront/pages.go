@@ -16,10 +16,11 @@ type PageDefinition struct {
 	FieldMap   []FieldMapping    `json:"field_map,omitempty"`
 }
 type FieldMapping struct {
-	FromSection string `json:"from_section"`
-	FromField   string `json:"from_field"`
-	ToSection   string `json:"to_section"`
-	ToField     string `json:"to_field"`
+	ItemMap     map[string]string `json:"item_map,omitempty"`
+	FromSection string            `json:"from_section"`
+	FromField   string            `json:"from_field"`
+	ToSection   string            `json:"to_section"`
+	ToField     string            `json:"to_field"`
 }
 
 func ValidatePages(pages []PageDefinition, m Manifest) error {
@@ -69,6 +70,28 @@ func ValidatePages(pages []PageDefinition, m Manifest) error {
 			if !ValidKey(f.FromSection) || !ValidKey(f.FromField) || !allowed || fields[target] || sources[source] {
 				return fmt.Errorf("نگاشت فیلد معتبر نیست")
 			}
+			if len(f.ItemMap) > 0 {
+				var targetField Field
+				for _, field := range defs[targets[f.ToSection].Type].Fields {
+					if field.Key == f.ToField {
+						targetField = field
+					}
+				}
+				if targetField.Type != "list" || len(f.ItemMap) > 12 {
+					return fmt.Errorf("نگاشت ستون فقط برای فهرست مجاز است")
+				}
+				usedItems := map[string]bool{}
+				allowedItems := map[string]bool{}
+				for _, field := range targetField.ItemFields {
+					allowedItems[field.Key] = true
+				}
+				for from, to := range f.ItemMap {
+					if !ValidKey(from) || from == "id" || !allowedItems[to] || usedItems[to] {
+						return fmt.Errorf("نگاشت ستون فهرست معتبر نیست")
+					}
+					usedItems[to] = true
+				}
+			}
 			fields[target] = true
 			sources[source] = true
 		}
@@ -103,6 +126,7 @@ func MigratePage(old Document, p PageDefinition, m Manifest) (Document, error) {
 		targets[next.Sections[i].ID] = &next.Sections[i]
 	}
 	assigned := map[string]string{}
+	visibilityAssigned := map[string]string{}
 	for _, s := range old.Sections {
 		targetID := s.ID
 		if mapped, ok := p.SectionMap[s.ID]; ok {
@@ -114,6 +138,15 @@ func MigratePage(old Document, p PageDefinition, m Manifest) (Document, error) {
 		if target != nil && target.Type != s.Type && p.SectionMap[s.ID] == "" {
 			target = nil
 		}
+		if target != nil {
+			if previous := visibilityAssigned[target.ID]; previous != "" && previous != s.ID {
+				return next, fmt.Errorf("وضعیت نمایش دو بخش به یک مقصد اشاره دارد: %s", target.ID)
+			}
+			visibilityAssigned[target.ID] = s.ID
+			target.Hidden = s.Hidden
+		} else if s.Hidden {
+			return next, fmt.Errorf("بخش پنهان %s مقصد ندارد؛ برای حفظ وضعیت نمایش، نگاشت بخش را تکمیل کنید", s.ID)
+		}
 		for key, value := range s.Settings {
 			// Bindings are part of the design, not merchant-authored text.
 			// A new release may change, remove or replace one with a static field.
@@ -121,10 +154,12 @@ func MigratePage(old Document, p PageDefinition, m Manifest) (Document, error) {
 				continue
 			}
 			dest, destKey := target, key
+			var itemMap map[string]string
 			for _, mapping := range p.FieldMap {
 				if mapping.FromSection == s.ID && mapping.FromField == key {
 					dest = targets[mapping.ToSection]
 					destKey = mapping.ToField
+					itemMap = mapping.ItemMap
 				}
 			}
 			if dest == nil {
@@ -157,6 +192,15 @@ func MigratePage(old Document, p PageDefinition, m Manifest) (Document, error) {
 				return next, fmt.Errorf("دو فیلد به یک مقصد نگاشت شده‌اند: %s", destination)
 			}
 			assigned[destination] = source
+			for _, field := range defs[dest.Type].Fields {
+				if field.Key == destKey && field.Type == "list" {
+					migrated, err := migrateContentList(value, p.Kind, field, itemMap)
+					if err != nil {
+						return next, fmt.Errorf("فهرست %s.%s منتقل نشد: %w", s.ID, key, err)
+					}
+					value = migrated
+				}
+			}
 			dest.Settings[destKey] = value
 		}
 		if len(s.Blocks) > 0 || (target != nil && (target.Type == s.Type || p.SectionMap[s.ID] != "") && defs[target.Type].Blocks) {

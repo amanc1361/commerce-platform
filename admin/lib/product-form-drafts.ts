@@ -2,6 +2,7 @@ import type {MatrixDraft} from "@/components/admin-variant-matrix";
 import {productAccount} from "./product-recovery";
 
 export type FormValues={
+ kind?:"physical"|"digital"|"service";
   name:string;slug:string;slugEdited:boolean;sku:string;model:string;brandId:string;
   category:string;draftFields:Record<string,Record<string,string>>;
   seoTitle:string;seoDescription:string;description:string;

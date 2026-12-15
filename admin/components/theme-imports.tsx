@@ -13,14 +13,17 @@ function previewURL(value:string){try{const url=new URL(value);return ["http:","
 export function ThemeImports({canActivate,onChanged,disabledReason}:{canActivate:boolean;onChanged:()=>void;disabledReason?:string}){
  const [items,setItems]=useState<Entry[]>([]),[notice,setNotice]=useState<Notice|null>(null);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(""),[workerOnline,setWorkerOnline]=useState<boolean|null>(null);
+ const [workerVersion,setWorkerVersion]=useState("");
+ const [listContent,setListContent]=useState(false);
  const [file,setFile]=useState<File|null>(null),[dragging,setDragging]=useState(false);
  const [plans,setPlans]=useState<Record<string,{pages:Plan[];revision:string}>>({}),[scopes,setScopes]=useState<Record<string,string[]>>({});
  const [confirm,setConfirm]=useState<{id:string;action:"activate"|"rollback"}|null>(null);
  const pending=useRef(false),previous=useRef<Record<string,string>>({}),changed=useRef(onChanged),input=useRef<HTMLInputElement>(null);
  changed.current=onChanged;
  const load=useCallback(async(signal?:AbortSignal)=>{
-  const [entries,status]=await Promise.all([api<Entry[]>("/admin/storefront/imports",{signal}),api<{online:boolean}>("/admin/storefront/imports/status",{signal})]);
-  setWorkerOnline(status.online);pending.current=entries.some(i=>!!i.operation||i.state==="preparing");
+  const [entries,status]=await Promise.all([api<Entry[]>("/admin/storefront/imports",{signal}),api<{online:boolean;version?:string;list_content?:boolean}>("/admin/storefront/imports/status",{signal})]);
+  if(signal?.aborted)return;
+  setWorkerVersion(status.version??"");setListContent(status.list_content===true);setWorkerOnline(status.online);pending.current=entries.some(i=>!!i.operation||i.state==="preparing");
   if(entries.some(i=>previous.current[i.id]&&previous.current[i.id]!==i.state&&["active","reverted"].includes(i.state)))changed.current();
   previous.current=Object.fromEntries(entries.map(i=>[i.id,i.state]));setItems(entries);
  },[]);
@@ -46,6 +49,7 @@ export function ThemeImports({canActivate,onChanged,disabledReason}:{canActivate
   try{
    const route=action==="upload"?"":"/"+id+"/"+action;
    await api("/admin/storefront/imports"+route,{method:"POST",body:action==="upload"?file!:JSON.stringify({scope:action==="activate"?scopes[id]||[]:[]}),headers:{"Content-Type":action==="upload"?"application/zip":"application/json"}});
+   if(action!=="upload")pending.current=true;
    setConfirm(null);
    if(action==="upload"){setFile(null);if(input.current)input.current.value=""}
    if(action!=="upload"){setPlans(old=>{const next={...old};delete next[id];return next})}
@@ -104,7 +108,7 @@ export function ThemeImports({canActivate,onChanged,disabledReason}:{canActivate
      {ready&&canActivate&&!plan&&<p className="sf-import-help">برای انتخاب صفحه‌ها، ابتدا «بررسی سازگاری و انتقال محتوا» را بزنید.</p>}
      {ready&&canActivate&&!processing&&<div className="sf-import-publish-bar"><div><b>{selected.length?selected.length.toLocaleString("fa-IR")+" صفحه برای انتشار انتخاب شده":"صفحه‌ای انتخاب نشده است"}</b><small>فقط صفحه‌های انتخاب‌شده با این نسخه فعال می‌شوند.</small></div><button type="button" className="sf-primary" disabled={!!busy||!canPublish} onClick={()=>setConfirm({id:i.id,action:"activate"})}><Check size={17}/>فعال‌سازی صفحه‌های انتخاب‌شده</button></div>}
      {confirm?.id===i.id&&(confirm.action==="activate"?canPublish:i.state==="active"&&canActivate&&!processing&&workerOnline===true)&&<div className="sf-import-confirm" role="group" aria-label={confirm.action==="activate"?"تأیید فعال‌سازی قالب":"تأیید بازگشت قالب"}><div><AlertCircle size={20}/><div><b>{confirm.action==="activate"?"قالب جدید منتشر شود؟":"به نسخه قبلی برگردیم؟"}</b><p>{confirm.action==="activate"?"صفحات انتخاب‌شده برای مشتریان نمایش داده می‌شوند. پیش از تأیید، پیش‌نمایش را بررسی کنید.":"نسخه قبلی قالب و محتوای سازگار آن بازیابی می‌شود. اگر صفحات بعداً تغییر کرده باشند، سیستم از بازنویسی آن‌ها جلوگیری می‌کند."}</p>{confirm.action==="activate"&&<p>صفحات: {plan?.filter(p=>selected.includes(p.scope)).map(p=>p.name).join("، ")}</p>}</div></div><div><button type="button" className="sf-primary" disabled={!!busy} onClick={()=>void send(i.id,confirm.action)}>{working?<LoaderCircle size={16} className="sf-spin"/>:<Check size={16}/>}تأیید</button><button type="button" className="sf-secondary" disabled={!!busy} onClick={()=>setConfirm(null)}>انصراف</button></div></div>}
-     <footer className="sf-import-card-footer"><details><summary>اطلاعات فنی نسخه</summary><code dir="ltr">{i.package.image}@{i.package.digest}</code><p dir="ltr">{i.package.platform}</p></details>{ready&&canActivate&&!processing&&<button type="button" className="sf-text-button" disabled={!!busy||workerOnline!==true} onClick={()=>void send(i.id,"prepare")}><RefreshCw size={14}/>آماده‌سازی دوباره پیش‌نمایش</button>}{i.state==="active"&&canActivate&&!processing&&<button type="button" className="sf-text-button" disabled={!!busy||workerOnline!==true} onClick={()=>setConfirm({id:i.id,action:"rollback"})}><RotateCcw size={14}/>بازگشت به نسخه قبلی</button>}</footer>
+     <footer className="sf-import-card-footer"><details><summary>اطلاعات فنی نسخه</summary><p>سرویس استقرار: {workerOnline===true?workerVersion||"نسخه اعلام نشده":"در دسترس نیست"} · انتقال تصاویر فهرست پویا: {listContent?"پشتیبانی می‌شود":"نیازمند نسخه ۰.۴ یا جدیدتر"}</p><code dir="ltr">{i.package.image}@{i.package.digest}</code><p dir="ltr">{i.package.platform}</p></details>{ready&&canActivate&&!processing&&<button type="button" className="sf-text-button" disabled={!!busy||workerOnline!==true} onClick={()=>void send(i.id,"prepare")}><RefreshCw size={14}/>آماده‌سازی دوباره پیش‌نمایش</button>}{i.state==="active"&&canActivate&&!processing&&<button type="button" className="sf-text-button" disabled={!!busy||workerOnline!==true} onClick={()=>setConfirm({id:i.id,action:"rollback"})}><RotateCcw size={14}/>بازگشت به نسخه قبلی</button>}</footer>
     </article>
    })}
   </div>

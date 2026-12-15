@@ -123,3 +123,65 @@ dialog.work-finder {margin:10dvh auto auto;width:min(560px,94vw);padding:0;borde
 @media screen {
 .work-panel .integration-card>.service-fields {display:contents}
 }
+@media screen {
+.work-panel .product-issues {border:1px solid #e8c19c;background:#fff9f0;padding:16px;border-radius:12px}
+.work-panel .product-issues ul {margin:8px 0 0;padding-inline-start:20px}
+.work-panel .product-issues button {border:0;background:transparent;color:#814312;font:inherit;text-align:start;padding:8px 0;cursor:pointer;text-decoration:underline;text-underline-offset:4px;min-height:44px}
+}
+@media screen {
+.work-panel .product-save-hint {display:block;max-width:60ch;font-size:12px;line-height:1.9;font-weight:400;margin-top:4px}
+.work-panel .product-save-bar>div {flex:1;min-width:0}
+}
+@media screen {
+.work-panel .category-image-column {min-width:0;display:grid;align-content:start;gap:12px}
+.work-panel .category-image-column .category-editor-image {height:300px;min-height:0}
+.work-panel .editorial-image-picker>label {display:grid;gap:6px;margin-block:10px;font-size:13px}
+.work-panel .editorial-image-picker {min-width:0}
+}
+@media screen {
+.work-panel .editorial-image-grid .editorial-image-entry {min-width:0;display:grid;align-content:start;gap:4px}
+.work-panel .editorial-image-entry>button:first-child {width:100%}
+.work-panel .editorial-image-entry .editorial-usage-button {width:100%;height:auto;min-height:44px;font:inherit;font-size:12px;background:#edf4f2;color:#19564e;border:1px solid var(--admin-border);border-radius:8px;cursor:pointer}
+.work-panel .editorial-usage {padding:12px;border:1px solid var(--admin-border);border-radius:10px;font-size:13px;margin-block:12px}
+.work-panel .editorial-usage ul {padding-inline-start:20px;max-height:240px;overflow:auto;overflow-wrap:anywhere}
+.work-panel .editorial-usage small {color:var(--admin-secondary)}
+}
+
+.admin-draft-recovery{border:1px solid #d5dce5;border-radius:12px;padding:14px;margin:12px 0;background:#f6f8fc;color:#243348;grid-column:1/-1}.admin-draft-recovery p{margin:6px 0;line-height:1.9}.admin-draft-recovery>div{display:flex;flex-wrap:wrap;gap:8px}.admin-draft-recovery button{min-height:44px;padding:8px 14px;border:1px solid #bbc9db;border-radius:8px;background:white;color:inherit}.admin-draft-recovery button:disabled{opacity:.5}
+
+.sf-content-list-row{border:1px solid #d5dce5;border-radius:10px;padding:12px;margin:12px 0;min-width:0}.sf-content-list-row legend{padding:0 6px;font-weight:600}.sf-content-list .admin-row-actions{display:flex;flex-wrap:wrap;gap:8px}.sf-content-list button{min-height:44px}
+
+@media screen {
+.work-panel .sf-list-help{margin:0 0 16px;color:var(--admin-secondary,#586970);font-size:13px;line-height:2}
+.work-panel .sf-content-list-row{margin:16px 0;padding:16px;border:1px solid var(--admin-border,#dce5e6);border-radius:14px;background:#fff}
+.work-panel .sf-content-list-row legend{padding:0 8px;font-size:14px;color:#183d39}
+.work-panel .sf-content-list .sf-builder-field{min-width:0;margin-block:8px;display:grid;align-content:start;gap:7px}
+.work-panel .sf-content-list .sf-builder-field>label{font-size:13px;font-weight:600}
+.work-panel .sf-list-upload{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:170px;padding:18px;border:1px dashed #93b4ac;border-radius:12px;background:#f5faf8;cursor:pointer;overflow:hidden;text-align:center}
+.work-panel .sf-list-upload[data-filled=true]{padding:0;background:#f3f5f5;border-style:solid;border-color:var(--admin-border,#dce5e6)}
+.work-panel .sf-list-upload>img{display:block;width:100%;height:190px;object-fit:contain}
+.work-panel .sf-list-upload>svg{width:30px;height:30px;color:#407a6b}
+.work-panel .sf-list-upload>span{font-size:13px;font-weight:600;color:#205d4e}
+.work-panel .sf-list-upload[data-filled=true]>span{padding:9px 14px;width:100%;background:#eef6f2}
+.work-panel .sf-list-upload>small{font-size:12px;color:#64776e}
+.work-panel .sf-list-upload>input[type=file]{position:absolute;width:1px;height:1px;opacity:0;padding:0;border:0;inset-inline-start:50%;bottom:12px}
+.work-panel .sf-list-upload:focus-within{outline:2px solid #28775f;outline-offset:3px}
+.work-panel .sf-list-image-actions{display:flex;align-items:start;gap:8px;flex-wrap:wrap;margin-top:8px}
+.work-panel .sf-list-image-actions>.editorial-image-picker{flex:1;min-width:160px}
+.work-panel .sf-list-image>small{display:block;margin-top:8px;font-size:12px;color:var(--admin-secondary,#586970);line-height:1.9}
+.work-panel .sf-slide-status{margin:0 0 12px;font-size:12px;line-height:1.8;color:#8a5722}
+.work-panel .sf-slide-status[data-ready=true]{color:#2c7059}
+.work-panel .sf-slide-main{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);column-gap:18px;align-items:start}
+.work-panel .sf-slide-main>.sf-builder-field:first-child{grid-row:span 2}
+.work-panel .sf-slide-options{margin:14px 0;border-top:1px solid var(--admin-border,#dce5e6);padding-top:12px}
+.work-panel .sf-slide-options>summary{cursor:pointer;min-height:44px;font-size:13px;color:#315d52;align-content:center}
+.work-panel .sf-slide-options>small{font-size:12px;color:var(--admin-secondary,#586970);line-height:1.9}
+.work-panel .sf-content-list .admin-row-actions{padding-top:12px;border-top:1px solid var(--admin-border,#dce5e6)}
+.work-panel .sf-content-list .admin-row-actions button,.work-panel .sf-list-add{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:9px 13px;border:1px solid var(--admin-border,#dce5e6);border-radius:9px;background:#fff;font:inherit;font-size:13px}
+.work-panel .sf-content-list .admin-row-actions svg,.work-panel .sf-list-add svg{width:16px;height:16px}
+.work-panel .sf-content-list .sf-list-delete{color:#a03939;background:#fff;border:1px solid #ead3d3;border-radius:9px;padding:9px 12px}
+.work-panel .sf-content-list .admin-row-actions>.sf-list-delete{margin-inline-start:auto}
+.work-panel .sf-content-list .sf-list-add{width:100%;border-style:dashed;border-color:#85ac9f;color:#205d4e;background:#f6faf8}
+.work-panel .sf-content-list button:disabled,.work-panel .sf-content-list fieldset:disabled .sf-list-upload{opacity:.55;cursor:default}
+@media(max-width:700px){.work-panel .sf-slide-main{grid-template-columns:minmax(0,1fr)}.work-panel .sf-slide-main>.sf-builder-field:first-child{grid-row:auto}.work-panel .sf-content-list-row{padding:12px}.work-panel .sf-content-list .admin-row-actions>.sf-list-delete{margin-inline-start:0}}
+}

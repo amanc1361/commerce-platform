@@ -3,10 +3,10 @@ import type { ReactNode } from "react";
 
 type Props = {
   title: string; state: string; form: string; dirty: boolean; busy: boolean;
-  back: () => void; discard: () => void; actions?: ReactNode;
+  back: () => void; discard: () => void; actions?: ReactNode; saveHint?:string;
 };
 
-export function ProductPageHeader({ title, state, form, dirty, busy, back, discard, actions }: Props) {
+export function ProductPageHeader({ title, state, form, dirty, busy, back, discard, actions, saveHint }: Props) {
   return <>
     <header className="product-page-heading">
       <button type="button" onClick={back} disabled={busy} aria-label="بازگشت به محصولات"><ArrowRight size={18}/></button>
@@ -15,7 +15,7 @@ export function ProductPageHeader({ title, state, form, dirty, busy, back, disca
       {actions}
     </header>
     {dirty && <div className="product-save-bar">
-      <strong>تغییرات ذخیره‌نشده</strong>
+      <div><strong>تغییرات ذخیره‌نشده</strong>{saveHint&&<small className="product-save-hint">{saveHint}</small>}</div>
       <button type="button" onClick={discard} disabled={busy}>لغو تغییرات</button>
       <button className="product-save" form={form} disabled={busy}>ذخیره</button>
     </div>}

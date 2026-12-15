@@ -64,10 +64,10 @@ func (in *ManualOrderInput) normalize() error {
 	if len(in.Items) < 1 || len(in.Items) > 50 || in.ShippingMethod == "" || len(in.ShippingMethod) > 100 ||
 		in.DiscountRial < 0 || (in.ShippingRial != nil && *in.ShippingRial < 0) ||
 		in.Address.RecipientName == "" || utf8.RuneCountInString(in.Address.RecipientName) > 160 ||
-		in.Address.Province == "" || utf8.RuneCountInString(in.Address.Province) > 100 ||
-		in.Address.City == "" || utf8.RuneCountInString(in.Address.City) > 100 ||
-		utf8.RuneCountInString(in.Address.Address) < 5 || utf8.RuneCountInString(in.Address.Address) > 2000 ||
-		!manualPostalCode.MatchString(in.Address.PostalCode) || utf8.RuneCountInString(in.Note) > 2000 {
+		(in.ShippingMethod != "nonphysical" && in.Address.Province == "") || utf8.RuneCountInString(in.Address.Province) > 100 ||
+		(in.ShippingMethod != "nonphysical" && in.Address.City == "") || utf8.RuneCountInString(in.Address.City) > 100 ||
+		(in.ShippingMethod != "nonphysical" && utf8.RuneCountInString(in.Address.Address) < 5) || utf8.RuneCountInString(in.Address.Address) > 2000 ||
+		(in.ShippingMethod != "nonphysical" && !manualPostalCode.MatchString(in.Address.PostalCode)) || utf8.RuneCountInString(in.Note) > 2000 {
 		return ErrInvalidManualOrder
 	}
 	seen := map[string]bool{}

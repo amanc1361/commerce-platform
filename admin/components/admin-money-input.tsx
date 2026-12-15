@@ -4,11 +4,14 @@ import {useState} from "react";
 import {displayToman,editToman,parseToman} from "@/lib/catalog-money";
 
 // Fields display tomans. FormData and change callbacks always carry integer rials.
-export function AdminMoneyInput({name,label,initialText,defaultValue,required=false,placeholder="۰",onValueChange,min=0,max=Number.MAX_SAFE_INTEGER}:{
+export function AdminMoneyInput({name,label,initialText,defaultValue,required=false,placeholder="۰",onValueChange,textValue,onTextChange,min=0,max=Number.MAX_SAFE_INTEGER}:{
   name:string;label:string;initialText?:string;defaultValue?:number|null;required?:boolean;placeholder?:string;
+  textValue?:string;onTextChange?:(value:string)=>void;
   onValueChange?:(value:string)=>void;min?:number;max?:number;
 }){
-  const [text,setText]=useState(initialText??(defaultValue==null?"":displayToman(defaultValue)));
+  const [localText,setLocalText]=useState(initialText??(defaultValue==null?"":displayToman(defaultValue)));
+  const text=textValue??localText;
+  function setText(next:string){setLocalText(next);onTextChange?.(next)}
   const rial=parseToman(text);
   function errorFor(raw:string,amount:number|null){
     if(!raw)return "";

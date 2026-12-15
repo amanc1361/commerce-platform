@@ -1,4 +1,5 @@
 "use client";
+import {AdminDraftRecovery} from "./admin-draft-recovery";
 
 import { AdminSavedViews, useAdminListUrl, type AdminFilters } from "./admin-saved-views";
 
@@ -68,6 +69,7 @@ export function AdminInventory() {
     const params = new URLSearchParams({ limit: String(pageSize), offset: String(offset), low_stock: String(low), out_of_stock: String(outOfStock) });
     if (submittedQuery) params.set("q", submittedQuery);
     setLoading(true);
+    setPage(undefined);
     setMessage("");
     api<Page>(`/admin/inventory?${params}`, { signal: controller.signal })
       .then(result => {
@@ -144,9 +146,10 @@ export function AdminInventory() {
           <label className="inventory-toggle"><input type="checkbox" checked={low} onChange={event => { setLow(event.target.checked); setOffset(0); }}/> فقط کم‌موجود</label>
           <label className="inventory-toggle"><input type="checkbox" checked={outOfStock} onChange={event=>{setOutOfStock(event.target.checked);setOffset(0)}}/> فقط ناموجود</label>
           <button className="inventory-primary">جست‌وجو</button>
+          {(submittedQuery||query||low||outOfStock)&&<button type="button" className="secondary" onClick={()=>applyFilters({})}>پاک‌کردن فیلترها</button>}
         </form>
         {success&&<p className="inventory-feedback" role="status">{success}</p>}
-        {message && <p className="inventory-feedback" role="alert">{message}</p>}
+        {message && <p className="inventory-feedback" role="alert">{message} <button type="button" onClick={()=>setVersion(v=>v+1)}>تلاش دوباره</button></p>}
         {loading && !page ? <p className="inventory-empty" role="status">در حال دریافت موجودی…</p> :
           page && items.length === 0 ? <p className="inventory-empty">کالایی مطابق فیلترها پیدا نشد.</p> :
           items.length > 0 && <div className="inventory-table-scroll"><table>
@@ -244,6 +247,8 @@ function QuantityAdjustment({item,busy,save}:{
     }
   }
   return <form className="inventory-adjust" onSubmit={submit}>
+    <AdminDraftRecovery id={`product-stock:${item.variant_id}`} label="اصلاح موجودی" value={{direction,raw,reason}} baseline={{stock:item.on_hand,reserved:item.reserved}} dirty={!!raw||!!reason} busy={busy} restore={v=>{setDirection(v.direction);setRaw(v.raw);setReason(v.reason)}}/>
+
     <label>نوع تغییر<select disabled={busy} value={direction} onChange={e=>setDirection(e.target.value)}>
       <option value="add">افزایش موجودی</option><option value="remove">کاهش موجودی</option>
     </select></label>

@@ -7,7 +7,7 @@ export const adminNavigation = {
   orders: { label: "سفارش‌ها", description: "پیگیری و ارسال" },
   products: { label: "محصولات", description: "کاتالوگ و قیمت" },
   inventory: { label: "موجودی", description: "انبار و گردش کالا" },
-  promotions: { label: "تخفیف‌ها", description: "کمپین و کد تخفیف" },
+  promotions: { label: "تخفیف‌ها و بسته‌ها", description: "بستهٔ پیشنهادی محصولات و کد تخفیف" },
   returns: { label: "مرجوعی‌ها", description: "درخواست و بازپرداخت" },
   reviews: { label: "نقد و امتیاز", description: "بررسی نظرها" },
   content: { label: "ویرایش فروشگاه", description: "صفحات ثابت، مجموعه‌ها و اسلایدها" },

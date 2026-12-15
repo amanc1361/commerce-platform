@@ -827,7 +827,7 @@ func main() {
 	go func() {
 		for {
 			c, cancel := context.WithTimeout(ctx, 5*time.Second)
-			_, _ = db.Exec(c, `INSERT INTO storefront_theme_worker(singleton,version,heartbeat_at) VALUES(true,'0.3.0',now()) ON CONFLICT(singleton) DO UPDATE SET version=EXCLUDED.version,heartbeat_at=now()`)
+			_, _ = db.Exec(c, `INSERT INTO storefront_theme_worker(singleton,version,heartbeat_at) VALUES(true,'0.4.0',now()) ON CONFLICT(singleton) DO UPDATE SET version=EXCLUDED.version,heartbeat_at=now()`)
 			cancel()
 			time.Sleep(10 * time.Second)
 		}

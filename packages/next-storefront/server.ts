@@ -1,3 +1,4 @@
+import type {ProductBundle} from "@commerce/storefront-contract/commerce";
 import "server-only";
 import {readFile} from "node:fs/promises";
 import {cache} from "react";
@@ -22,6 +23,7 @@ export function createCommerceStorefront(config:CommerceConfig={}){
   const response=await fetch(url,{cache:"force-cache",next:{revalidate:config.cacheSeconds??300},signal:AbortSignal.timeout(8000)});
   if(response.status===404)notFound();if(!response.ok)throw new Error(`Commerce API returned ${response.status}`);return(await response.json()).data as T;
  });
+ const getProductBundles=cache((productID="")=>uncached<ProductBundle[]>("/product-bundles?"+new URLSearchParams({product_id:productID})));
  const getStore=cache(()=>publicData<Store>("/store-profile"));
  const getTemplate=cache(async(kind:Template["kind"],resource="")=>{
   if(process.env.COMMERCE_CANDIDATE==='1'&&process.env.COMMERCE_CANDIDATE_PAGE_FILE){
@@ -43,6 +45,6 @@ export function createCommerceStorefront(config:CommerceConfig={}){
  const getProducts=cache((category="",limit=12,query="",offset=0)=>publicData<Product[]>(`/products?${new URLSearchParams({view:"card",category,limit:String(limit),offset:String(offset),q:query})}`));
  const getCategories=cache(()=>publicData<Category[]>("/categories"));
  const getPreview=cache((id:string,token:string)=>uncached<Template>(`/storefront/previews/${encodeURIComponent(id)}?${new URLSearchParams({token})}`));
- return{publicData,uncached,revision,getStore,getTemplate,getContent,getProduct,getManifest,getProducts,getCategories,getPreview,origin:()=>new URL(config.siteURL||process.env.PUBLIC_URL||"http://localhost:3021")};
+ return{publicData,uncached,revision,getProductBundles,getStore,getTemplate,getContent,getProduct,getManifest,getProducts,getCategories,getPreview,origin:()=>new URL(config.siteURL||process.env.PUBLIC_URL||"http://localhost:3021")};
 }
 export type CommerceStorefront=ReturnType<typeof createCommerceStorefront>;
