@@ -75,11 +75,13 @@ iframe{position:absolute;top:0;left:50%;border:0;transform-origin:top left;backg
 #project #examples{width:auto;margin:0;padding:8px 14px}
 #projectResults{display:grid;gap:8px;max-height:380px;overflow:auto}
 #projectResults article{padding:12px 16px;border-radius:12px}
+#projectResults bdi,#projectResults small{overflow-wrap:anywhere;min-width:0}
 #projectResults bdi{overflow-wrap:anywhere;font:14px monospace}
 #projectResults button{width:auto;margin:0;padding:6px 12px;font-size:14px}
 #projectResults [data-status=manual] .tag{background:#fff1d2;color:#764915}
 #projectResults [data-status=other] .tag{background:#eef1f3;color:#465564}
 #projectCount:not(:empty){margin:14px 0;color:#153e37;font-weight:bold}
+#downloadReport{width:auto;margin:8px}
 #projectFilter{max-width:250px;margin:10px 0}
 #contentDialog{padding:0;border:none;border-radius:18px;width:min(460px,94vw);color:inherit;font:inherit}
 #contentDialog::backdrop{background:#102e2a80}
@@ -116,7 +118,8 @@ iframe{position:absolute;top:0;left:50%;border:0;transform-origin:top left;backg
 <div class="line"><button type="button" id="examples">بررسی چهار نمونه</button><label class="picker">انتخاب پوشهٔ طرح<input id="folder" type="file" webkitdirectory multiple aria-label="انتخاب پوشهٔ طرح"></label></div></div>
 <small>فایل‌های طراحی روی همین رایانه بررسی می‌شوند. کد طرح اجرا نمی‌شود و تا تأیید شما تغییری در قالب ثبت نمی‌شود.</small>
 <p role="status" id="projectCount"></p>
-<select hidden id="projectFilter" aria-label="فیلتر نتیجهٔ بررسی"><option value="">همهٔ فایل‌ها</option><option value="convertible">قابل تبدیل</option><option value="connected">متصل به همین کیت</option><option value="manual">نیازمند بررسی دستی</option><option value="other">بدون بخش نمایشی</option></select>
+<select hidden id="projectFilter" aria-label="فیلتر نتیجهٔ بررسی"><option value="">همهٔ فایل‌ها</option><option value="convertible">قابل تبدیل</option><option value="connected">متصل به همین کیت</option><option value="manual">نیازمند بررسی دستی</option><option value="included">همراه بخش اصلی</option><option value="missing">عکس‌های پیدا نشده</option><option value="other">بدون بخش نمایشی</option></select>
+<button type="button" hidden id="downloadReport">دریافت گزارش بررسی</button>
 <div id="projectResults"></div>
 </fieldset>
 <div class="grid">
@@ -162,7 +165,7 @@ iframe{position:absolute;top:0;left:50%;border:0;transform-origin:top left;backg
 </fieldset>
 <form id="source">
 <fieldset>
-<div class="line"><h2>۱. انتخاب بخش</h2><button type="button" id="sample">نمونهٔ آماده</button></div>
+<div class="line"><h2>۱. انتخاب بخش</h2><button type="button" id="sample">نمونهٔ آماده</button><button type="button" id="sliderSample">نمونهٔ اسلایدر</button><button type="button" id="swiperSample">نمونهٔ Swiper</button></div>
 <label>فایل‌های طراحی
 <span class="picker">انتخاب فایل از دستگاه<input type="file" id="files" accept=".jsx,.tsx,.html,.htm,.css" multiple></span></label>
 <p id="selection" dir="auto"></p>
@@ -179,8 +182,18 @@ iframe{position:absolute;top:0;left:50%;border:0;transform-origin:top left;backg
 <div aria-live="polite">
 <article id="empty"><span class="tag">۲. بررسی فیلدها</span><b>فیلدهای قابل ویرایش اینجا نمایش داده می‌شوند</b><p>تا وقتی افزودن را تأیید نکنید، فایل‌های قالب تغییر نمی‌کنند.</p></article>
 <section id="review" hidden><fieldset>
+<div id="sliderChoice" hidden>
+<label><span id="sliderCount"></span>
+<select id="asSlider">
+<option value="no">حفظ طرح و ویرایش فیلدهای ثابت</option>
+<option value="preserve">حفظ طرح و مدیریت تعداد و ترتیب</option>
+<option value="yes">اسلایدر استاندارد با دکمه‌های قبلی و بعدی</option>
+</select></label>
+<small id="layoutHelp"></small>
+</div>
 <div class="line"><b>پیش‌نمایش بخش</b><select id="device" aria-label="اندازهٔ پیش‌نمایش"><option value="1280">دسکتاپ · ۱۲۸۰</option><option value="390">موبایل · ۳۹۰</option></select></div>
 <small>روی متن یا تصویر بزنید تا مقدار اولیه و نام آن را تغییر دهید.</small>
+<div class="line" id="slidePreview" hidden><label>پیش‌نمایش اسلاید<select id="slideIndex"></select></label><small>برای دیدن ظاهر نهایی، بعد از ذخیره پیش‌نمایش کامل صفحه را باز کنید.</small></div>
 <div id="stage"><iframe title="پیش‌نمایش طرح" sandbox="allow-same-origin"></iframe></div>
 <small id="notice"></small>
 <small id="sampleNotice" hidden>مقادیر متصل در این پیش‌نمایش نمونه‌اند. فروشگاه هنگام نمایش صفحه، اطلاعات همان فروشگاه، محصول یا دسته را می‌خواند.</small>
@@ -230,5 +243,5 @@ iframe{position:absolute;top:0;left:50%;border:0;transform-origin:top left;backg
 </fieldset>
 </form>
 </dialog>
-<script src="/studio.js"></script>
+<script type="module" src="/studio.js"></script>
 </html>

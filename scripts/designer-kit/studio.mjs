@@ -13,6 +13,7 @@ const live=process.argv.includes("--design")?await (await import("./design-previ
 const token=randomBytes(32).toString("hex");
 const assets=new Map([
   ["/",["scripts/studio.html","text/html; charset=utf-8"]],
+  ["/project-report.mjs",["scripts/project-report.mjs","text/javascript; charset=utf-8"]],
   ["/studio.js",["scripts/studio.js","text/javascript; charset=utf-8"]],
   ["/regular.woff",["public/assets/sans-fa.woff","font/woff"]],
   ["/bold.woff",["public/assets/sans-fa-bold.woff","font/woff"]],
@@ -99,12 +100,12 @@ function handle(input,apply,inspect=false){
     }
     const result=existing
       ? (apply?existing.save(values,input.labels):existing.result)
-      : convert({file,id,values,label:label.trim(),kind,apply,preview:!apply,labels:apply?input.labels:{}});
+      : convert({file,id,values,label:label.trim(),kind,apply,slider:apply&&input.slider===true,preserve:apply&&input.preserve===true,preview:!apply,labels:apply?input.labels:{}});
     if(!existing&&!apply&&css&&!result.files.some(f=>f.endsWith(".css")))throw Error("فایل CSS انتخاب شده ولی در کامپوننت وارد نشده است.");
     if(inspect)return result;
     if(apply){preview=undefined;result.files.push(...created);return result}
     for(const f of result.fields){
-      f.options=bindingOptions(pageTarget(kind).kind,f.type);
+      f.options=result.slider||result.sliderOnly?[]:bindingOptions(pageTarget(kind).kind,f.type);
       f.source=f.options.find(o=>f.value==="{{"+o.key+"}}")?.key;
     }
     result.preview.images=localImages(result.fields);
@@ -133,6 +134,11 @@ const server=http.createServer(async(req,res)=>{
       const names=["collection.tsx","collection.css","look.html","look.css","offer.jsx","cover.jsx","cover.css"];
       return json(200,names.map(name=>({name,text:fs.readFileSync("scripts/"+name,"utf8")})));
     }
+    if(req.method==="GET"&&req.url==="/sample-swiper"){
+      const file=name=>({name,text:fs.readFileSync("scripts/"+name,"utf8")});
+      return json(200,{jsx:file("swiper-demo.jsx"),css:file("swiper-demo.css")});
+    }
+    if(req.method==="GET"&&req.url==="/sample-slider")return json(200,{jsx:{name:"slider.html",text:fs.readFileSync("scripts/slider.html","utf8")},css:{name:"slider.css",text:fs.readFileSync("scripts/slider.css","utf8")}});
     if(req.method==="GET"&&req.url==="/sample"){
       const sample=name=>({name,text:fs.readFileSync("scripts/"+name,"utf8")});
       return json(200,{jsx:sample("cover.jsx"),css:sample("cover.css")});

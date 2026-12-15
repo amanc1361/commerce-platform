@@ -1,3 +1,5 @@
+import {writeSource} from "./write-source.mjs";
+import {slideEditor} from "./slider-import.mjs";
 import {transferPlan} from "./transfer.mjs";
 import {pageTarget} from "./page-target.mjs";
 import {createHash,randomUUID} from "node:crypto";
@@ -154,10 +156,10 @@ function historyAvailable(stack,revision){
 function replaceChecked(file,original,updated){
   if(read(file)!==original)throw Error("فایل تغییر کرده است. صفحه را تازه کنید.");
   try{
-    fs.writeFileSync(file,updated);
+    writeSource(file,updated);
     checkProject(process.cwd());
   }catch(error){
-    fs.writeFileSync(file,original);
+    writeSource(file,original);
     throw error;
   }
 }
@@ -321,6 +323,19 @@ export function openSection({kind,id}){
   const prefix="theme/imported-"+type;
   const component=read(prefix+".tsx");
   const css=component.includes('"./imported-'+type+'.css"')?read(prefix+".css"):"";
+  if(definition.block_images){
+    const editor=slideEditor(section);
+    return {
+      revision:[component,css,initial.revision],
+      result:{...entry,builtin:true,slider:true,slideCount:section.blocks?.length||0,fields:editor.fields,files:[pagesFile],preview:editor.preview},
+      save(values){
+        editor.update(values);
+        validateDocument(pages[key],documentKind,manifest);
+        initial.pages[kind]=pages[key];
+        return {fields:editor.fields,files:writePage(initial,kind),slider:true,slideCount:section.blocks?.length||0};
+      }
+    };
+  }
   const tree=previewTree(component,type,fields);
   const files=[pagesFile,manifestFile];
   return {
@@ -344,11 +359,11 @@ export function openSection({kind,id}){
         for(const [file,original,object] of [[manifestFile,manifestSource,manifest],[pagesFile,pagesSource,pages]]){
           if(JSON.stringify(JSON.parse(original))===JSON.stringify(object))continue;
           written.push([file,original]);
-          fs.writeFileSync(file,JSON.stringify(object,null,2)+"\n");
+          writeSource(file,JSON.stringify(object,null,2)+"\n");
         }
         checkProject(process.cwd());
       }catch(error){
-        for(const [file,original] of written)fs.writeFileSync(file,original);
+        for(const [file,original] of written)writeSource(file,original);
         throw error;
       }
       return {fields,files:written.map(([file])=>file)};

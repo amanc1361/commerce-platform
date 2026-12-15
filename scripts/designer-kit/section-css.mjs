@@ -22,13 +22,26 @@ export function sectionCSS(file,importPath,id,bind){
   function fail(node,reason){
     throw Error(importPath+":"+node.source.start.line+" — "+reason+" هیچ تغییری ثبت نشد.");
   }
+  const animations=new Map();
   root.walkAtRules(at=>{
+    if(at.name==="keyframes"&&at.parent===root&&at.nodes&&/^[a-zA-Z_][\w-]*$/.test(at.params)){
+      const name=at.params;
+      if(animations.has(name)||/^(none|initial|inherit|unset|revert|linear|infinite|ease.*|step.*|alternate.*|reverse|normal|both|backwards|forwards|running|paused)$/i.test(name))
+        fail(at,"نام حرکت تکراری یا رزروشده است.");
+      at.params="commerce-"+id+"-"+name;
+      animations.set(name,at.params);
+      return;
+    }
     if(at.name!=="media"||at.parent!==root||!at.nodes)fail(at,"فقط قواعد رسانه‌ای مستقل پشتیبانی می‌شوند.");
   });
   root.walkRules(rule=>{
-    if(!/^\.[a-zA-Z_][\w-]*$/.test(rule.selector)||rule.parent.type==="rule")
-      fail(rule,"برای هر عنصر یک انتخابگر کلاس ساده بنویسید.");
-    const name=rule.selector.slice(1);
+    if(rule.parent.type==="atrule"&&rule.parent.name==="keyframes"){
+      if(!rule.selectors.every(s=>/^(?:from|to|(?:100|\d{1,2})(?:\.\d+)?%)$/.test(s)&&!(parseFloat(s)>100)))fail(rule,"درصد حرکت معتبر نیست.");
+      return;
+    }
+    const match=rule.selector.match(/^\.([a-zA-Z_][\w-]*)(?::(?:hover|focus-visible|focus-within|active|first-child|last-child))?$/);
+    if(!match||rule.parent.type==="rule")fail(rule,"برای هر عنصر یک انتخابگر کلاس ساده بنویسید.");
+    const name=match[1];
     classNames.set(rule,name);
     const group=classes.get(name)??{rule,keys:[],matched:false};
     classes.set(name,group);
@@ -42,6 +55,10 @@ export function sectionCSS(file,importPath,id,bind){
     if(rule.type!=="rule"||decl.prop.startsWith("--commerce-"))fail(decl,"محل تعریف ویژگی معتبر نیست.");
     const prop=decl.prop.toLowerCase();
     const raw=decl.value;
+    if(animations.size&&(prop==="animation"||prop==="animation-name")){
+      if(!/^[a-z0-9_.,% ()+-]+$/i.test(raw)||/url\s*\(|var\s*\(/i.test(raw))fail(decl,"برای حرکت، نام و زمان ثابت انتخاب کنید.");
+      decl.value=raw.replace(/(?<![a-z0-9_.-])[a-z_][a-z0-9_-]*(?![a-z0-9_(.-])/gi,name=>animations.get(name)||name);
+    }
     if(/image-set\s*\(|\\/i.test(raw))fail(decl,"هر پس‌زمینه باید یک نشانی ثابت داشته باشد.");
     if(!["background","background-image"].includes(prop)){
       if(/url\s*\(/i.test(raw))fail(decl,"تصویر خارج از پس‌زمینه نیاز به اتصال دستی دارد.");
@@ -54,6 +71,7 @@ export function sectionCSS(file,importPath,id,bind){
     if(matches.length){
       const [match]=matches;
       const name=classNames.get(rule);
+      if(!name)fail(decl,"تصویر پس‌زمینه در مراحل حرکت به اتصال دستی نیاز دارد.");
       const media=rule.parent.type==="atrule"?rule.parent.params:"";
       const label="تصویر پس‌زمینه "+mediaLabel(media);
       key=bind("image",label,match[1]||match[2]||match[3]);

@@ -15,11 +15,11 @@ import { StorefrontRules } from "./storefront-rules";
 import { StudioContent,uploadContentImage } from "./studio-content";
 import { EditorialImagePicker } from "./editorial-image-picker";
 
-type Block={id:string;title:string;text:string};
+type Block={id:string;title:string;text:string;image?:string;href?:string};
 type Section={id:string;type:string;hidden?:boolean;settings:Record<string,string>;blocks?:Block[]};
 type Document={version:1;theme:string;theme_version?:string;seo:{title:string;description:string;noindex?:boolean};sections:Section[]};
 type Template={id:string;kind:string;key:string;name:string;document:Document;revision:number;published_release_id:string|null};
-type Definition={type:string;label:string;blocks:boolean;kinds?:string[];fields:Array<{key:string;label:string;type:string;required?:boolean;options?:string[];min?:number;max?:number}>};
+type Definition={type:string;label:string;blocks:boolean;block_images?:boolean;kinds?:string[];fields:Array<{key:string;label:string;type:string;required?:boolean;options?:string[];min?:number;max?:number}>};
 type Manifest={version:number;themes:string[];manifests:Array<{id:string;version:string;label:string;inherits?:string;sections:Definition[]}>;sections:Definition[]};
 type Release={id:string;revision:number;created_at:string};
 const kinds:Record<string,string>={home:"صفحه اصلی",product:"محصول",category:"دسته‌بندی",page:"صفحه اختصاصی"};
@@ -90,7 +90,7 @@ export function AdminStorefrontContent({storefrontOrigin}:{storefrontOrigin?:str
  useEffect(()=>setQuery(""),[template?.id]);
  const [storeArea,setStoreArea]=useState<StoreArea>();
  const [previewItem,setPreviewItem]=useState<{url:string;id:string}>();
- const [target,setTarget]=useState<{section:string;field:string}|null>(null);
+ const [target,setTarget]=useState<{section:string;field:string;blockId?:string}|null>(null);
  useEffect(()=>{
    function listener(event:MessageEvent){
      if(!previewOrigin || !frame.current || event.origin!==previewOrigin ||
@@ -107,6 +107,11 @@ export function AdminStorefrontContent({storefrontOrigin}:{storefrontOrigin?:str
      setPreviewItem(preview&&typeof id==="string"&&/^[a-zA-Z0-9_-]{1,128}$/.test(id)?{url:preview,id}:undefined);
      setQuery("");setSelected(section.id);
      setPane("settings");
+     const {blockId,blockField}=event.data;
+     if(typeof blockId==="string" && section.blocks?.some(b=>b.id===blockId) && (blockField==="title"||blockField==="text"||blockField==="image"||blockField==="href")){
+       setTarget({section:section.id,blockId,field:blockField});
+       return;
+     }
      setTarget(typeof event.data.field==="string" ? {section:section.id,field:event.data.field} : null);
    }
    window.addEventListener("message",listener);
@@ -114,6 +119,12 @@ export function AdminStorefrontContent({storefrontOrigin}:{storefrontOrigin?:str
  },[previewOrigin,template,preview,busy]);
  useEffect(()=>{
    if(!target || !current || target.section!==current.id)return;
+   if(target.blockId){
+     const control=document.getElementById(blockControlId(current.id,target.blockId,target.field));
+     control?.scrollIntoView({block:"center"});
+     control?.focus({preventScroll:true});
+     return;
+   }
    if(!definition?.fields.some(f=>f.key===target.field)&&!(productMain&&["image","name"].includes(target.field)))return;
    const control=document.getElementById(current.id+"-"+target.field);
    control?.closest(".sf-builder-field")?.scrollIntoView({block:"center"});
@@ -124,10 +135,10 @@ export function AdminStorefrontContent({storefrontOrigin}:{storefrontOrigin?:str
  function changeDocument(update:(document:Document)=>Document){if(!canWrite||busy)return;setTemplate(t=>t?{...t,document:update(t.document)}:t);setDirty(true);setPublishing(false);}
  function changeSection(update:(section:Section)=>Section){changeDocument(d=>({...d,sections:d.sections.map(s=>s.id===selected?update(s):s)}))}
  function field(key:string,value:string){if(current?.settings[key]?.includes("{{"))return;changeSection(s=>({...s,settings:{...s.settings,[key]:value}}))}
- async function uploadImage(file:File|undefined,key:string){
-  if(!file||!current||busy||!canWrite||current.settings[key]?.includes("{{"))return;
+ async function uploadImage(file:File|undefined,key:string,blockId?:string){
+  if(!file||!current||busy||!canWrite||(!blockId&&current.settings[key]?.includes("{{")))return;
   const sectionID=current.id;setBusy(true);setMessage("");
-  try{const url=await uploadContentImage(file);setTemplate(t=>t?{...t,document:{...t.document,sections:t.document.sections.map(s=>s.id===sectionID?{...s,settings:{...s.settings,[key]:url}}:s)}}:t);setDirty(true);setPublishing(false);setMessage("تصویر بارگذاری شد؛ برای نمایش نتیجه پیش‌نویس را ذخیره کنید.")}catch(e){setMessage(e instanceof Error?e.message:"بارگذاری تصویر انجام نشد.")}finally{setBusy(false)}
+  try{const url=await uploadContentImage(file);setTemplate(t=>t?{...t,document:{...t.document,sections:t.document.sections.map(s=>s.id!==sectionID?s:blockId?{...s,blocks:s.blocks?.map(b=>b.id===blockId?{...b,image:url}:b)}:{...s,settings:{...s.settings,[key]:url}})}}:t);setDirty(true);setPublishing(false);setMessage("تصویر بارگذاری شد؛ برای نمایش نتیجه پیش‌نویس را ذخیره کنید.")}catch(e){setMessage(e instanceof Error?e.message:"بارگذاری تصویر انجام نشد.")}finally{setBusy(false)}
  }
  async function showPreview(t:Template){
   if(!previewOrigin){setMessage("نشانی فروشگاه برای پیش‌نمایش تنظیم نشده است.");return}
@@ -135,7 +146,16 @@ export function AdminStorefrontContent({storefrontOrigin}:{storefrontOrigin?:str
   setPreviewLoading(true);setPreview(`${previewOrigin}/preview/${t.id}?${new URLSearchParams({token:signed.token,view:String(Date.now()),...(resource?{resource}:{})})}`);setPane("preview");
  }
  async function reloadDraft(){if(!template||busy)return;setBusy(true);try{const fresh=await api<Template>(`/admin/storefront/templates/${template.id}`);setTemplate(fresh);setDirty(false);setPublishing(false);setPreview("");setMessage("نسخه ذخیره‌شده باز شد؛ تغییرات ذخیره‌نشده کنار گذاشته شدند.")}catch(e){setMessage(e instanceof Error?e.message:"دریافت قالب انجام نشد.")}finally{setBusy(false)}}
- async function save(){if(!template)return;setBusy(true);setMessage("");try{const saved=await api<Template>(`/admin/storefront/templates/${template.id}/content`,{method:"PUT",body:JSON.stringify({revision:template.revision,document:template.document})});setTemplate(saved);setTemplates(items=>items.map(t=>t.id===saved.id?saved:t));setDirty(false);setMessage("پیش‌نویس ذخیره شد؛ نسخه منتشرشده تغییر نکرد.");if(previewOrigin){try{await showPreview(saved)}catch{setMessage("پیش‌نویس ذخیره شد؛ دریافت پیش‌نمایش انجام نشد.")}}}catch(e){setMessage(e instanceof Error?e.message:"ذخیره انجام نشد.")}finally{setBusy(false)}}
+ async function save(){if(!template)return;
+  for(const section of template.document.sections){
+    if(!manifest?.sections.find(d=>d.type===section.type)?.block_images)continue;
+    const missing=section.blocks?.find(b=>!b.image);
+    if(missing){
+      setSelected(section.id);setPane("settings");setTarget({section:section.id,blockId:missing.id,field:"image"});
+      setMessage("برای هر اسلاید تصویر انتخاب کنید یا اسلاید خالی را حذف کنید.");return;
+    }
+  }
+  setBusy(true);setMessage("");try{const saved=await api<Template>(`/admin/storefront/templates/${template.id}/content`,{method:"PUT",body:JSON.stringify({revision:template.revision,document:template.document})});setTemplate(saved);setTemplates(items=>items.map(t=>t.id===saved.id?saved:t));setDirty(false);setMessage("پیش‌نویس ذخیره شد؛ نسخه منتشرشده تغییر نکرد.");if(previewOrigin){try{await showPreview(saved)}catch{setMessage("پیش‌نویس ذخیره شد؛ دریافت پیش‌نمایش انجام نشد.")}}}catch(e){setMessage(e instanceof Error?e.message:"ذخیره انجام نشد.")}finally{setBusy(false)}}
  async function publish(){if(!template||dirty)return;setBusy(true);setMessage("");try{await api(`/admin/storefront/templates/${template.id}/publish`,{method:"POST",body:JSON.stringify({revision:template.revision})});const saved=await api<Template>(`/admin/storefront/templates/${template.id}`);setTemplate(saved);setTemplates(items=>items.map(t=>t.id===saved.id?saved:t));setReleases(await api<Release[]>(`/admin/storefront/templates/${template.id}/releases`));setPublishing(false);setMessage("محتوای ذخیره‌شده منتشر شد.")}catch(e){setMessage(e instanceof Error?e.message:"انتشار انجام نشد.")}finally{setBusy(false)}}
  async function restore(release:Release){if(!template)return;setBusy(true);try{const saved=await api<Template>(`/admin/storefront/templates/${template.id}/restore`,{method:"POST",body:JSON.stringify({revision:template.revision,release_id:release.id})});setTemplate(saved);setTemplates(items=>items.map(t=>t.id===saved.id?saved:t));setDirty(false);setMessage("نسخه قبلی در پیش‌نویس باز شد. برای نمایش عمومی آن را منتشر کنید.");await showPreview(saved)}catch(e){setMessage(e instanceof Error?e.message:"بازگرداندن انجام نشد.")}finally{setBusy(false)}}
  async function assign(event:React.FormEvent<HTMLFormElement>){event.preventDefault();if(!template)return;const data=new FormData(event.currentTarget);setBusy(true);try{await api("/admin/storefront/assignments",{method:"PUT",body:JSON.stringify({kind:template.kind,resource_key:data.get("resource_key"),template_id:template.id})});setMessage("قالب به صفحه انتخاب‌شده اختصاص داده شد.")}catch(e){setMessage(e instanceof Error?e.message:"اختصاص قالب انجام نشد.")}finally{setBusy(false)}}
@@ -163,7 +183,7 @@ export function AdminStorefrontContent({storefrontOrigin}:{storefrontOrigin?:str
        onClick={()=>setActualSize(value=>!value)}>{actualSize?"جا دادن در قاب":"اندازهٔ واقعی"}</button>}
    </div>{template&&["product","category"].includes(template.kind)&&<input aria-label="شناسه نمونه پیش‌نمایش" placeholder="نشانی کوتاه محصول یا دسته نمونه" value={resource} onChange={e=>setResource(e.target.value)}/>}</div><div className="sf-builder-canvas" data-device={device}>{preview?<>{previewLoading&&<div className="sf-preview-loading" role="status"><LoaderCircle className="sf-spin" size={22}/>در حال دریافت پیش‌نمایش…</div>}<div ref={viewport} className="sf-preview-viewport" data-actual={actualSize}>
        <div style={{width:screenWidth*scale,height:"100%",marginInline:"auto",position:"relative"}}>
-         <iframe ref={frame} style={{width:screenWidth,height:Math.ceil((bounds.height||420)/scale),transform:"scale("+scale+")"}} title="پیش‌نمایش واقعی فروشگاه" src={preview} onLoad={()=>setPreviewLoading(false)} referrerPolicy="no-referrer"/>
+         <iframe key={device} ref={frame} style={{width:screenWidth,height:Math.ceil((bounds.height||420)/scale),transform:"scale("+scale+")"}} title="پیش‌نمایش واقعی فروشگاه" src={preview} onLoad={()=>setPreviewLoading(false)} referrerPolicy="no-referrer"/>
        </div>
      </div></>:<div className="sf-builder-preview-empty"><LayoutTemplate size={40}/><h3>پیش‌نمایش واقعی صفحه</h3><p>{dirty?"برای مشاهده نتیجه، پیش‌نویس را ذخیره کنید.":"پیش‌نمایش را باز کنید و روی تصویر یا متن قابل ویرایش بزنید."}</p><small>پیش‌نمایش، محتوای ذخیره‌شده را نشان می‌دهد؛ انتشار یک مرحله جداست.</small></div>}</div></div>
    <div className="sf-builder-properties sf-builder-pane" data-panel="settings"><div className="sf-builder-pane-title"><b>{definition?.label||"محتوای صفحه"}</b></div>{manifest&&current&&!definition&&<p role="alert">این بخش در نسخه فعلی قالب تعریف نشده است. محتوای قبلی محفوظ است.</p>}
@@ -201,7 +221,7 @@ export function AdminStorefrontContent({storefrontOrigin}:{storefrontOrigin?:str
          </div> : <>{f.type==="select"?<select id={`${current.id}-${f.key}`} aria-label={f.label} value={current.settings[f.key]||""} onChange={e=>field(f.key,e.target.value)}><option value="">انتخاب کنید</option>{f.options?.map(option=><option key={option} value={option}>{option}</option>)}</select>:f.type==="checkbox"?<input id={`${current.id}-${f.key}`} aria-label={f.label} type="checkbox" checked={current.settings[f.key]==="true"} onChange={e=>field(f.key,String(e.target.checked))}/>:f.type==="textarea"?<textarea id={`${current.id}-${f.key}`} aria-label={f.label} value={current.settings[f.key]||""} rows={5} onChange={e=>field(f.key,e.target.value)}/>:<input id={`${current.id}-${f.key}`} aria-label={f.label} dir={f.type==="url"?"ltr":undefined} type={f.type==="number"?"number":"text"} required={f.required} min={f.min} max={f.max} value={current.settings[f.key]||""} onChange={e=>field(f.key,e.target.value)}/>}</>}
        </div>;
      })}
-     {definition?.blocks&&<RepeatedItems section={current} onChange={blocks=>changeSection(s=>({...s,blocks}))}/>}
+     {definition?.blocks&&<RepeatedItems section={current} slides={!!definition.block_images} origin={previewOrigin} upload={(file,id)=>void uploadImage(file,"image",id)} onChange={blocks=>changeSection(s=>({...s,blocks}))}/>}
     </>}
     <details className="sf-builder-page-settings"><summary>سئوی صفحه</summary><label>عنوان سئو<input value={template?.document.seo.title||""} onChange={e=>changeDocument(d=>({...d,seo:{...d.seo,title:e.target.value}}))}/></label><label>توضیح سئو<textarea rows={3} value={template?.document.seo.description||""} onChange={e=>changeDocument(d=>({...d,seo:{...d.seo,description:e.target.value}}))}/></label><label className="sf-builder-checkbox"><input type="checkbox" checked={!!template?.document.seo.noindex} onChange={e=>changeDocument(d=>({...d,seo:{...d.seo,noindex:e.target.checked}}))}/>نمایش ندادن صفحه در نتایج جست‌وجو</label></details>
    </fieldset>{template?.kind==="product"&&<StorefrontRules templates={templates} canWrite={canWrite} onMessage={setMessage}/>} {template&&["product","category"].includes(template.kind)&&<details className="sf-builder-assignment"><summary>اختصاص این قالب</summary><form onSubmit={assign}><label>نشانی کوتاه {kinds[template.kind]}<input name="resource_key" required placeholder="مثلاً cotton-shirt"/></label><button className="secondary" disabled={busy||!canWrite||!template.published_release_id}>اختصاص قالب</button><small>ابتدا قالب را منتشر کنید. شناسه همان بخش پایانی نشانی صفحه است.</small></form></details>}</div>
@@ -237,7 +257,7 @@ function SectionList({origin,sections,definitions,selected,query,search,choose}:
    const name=title?section.settings[title.key]:"";
    const number=(index+1).toLocaleString("fa-IR");
    const keywords=[label,name,number,...(definition?.fields.map(f=>f.label)||[])].join(" ").toLowerCase();
-   return {section,label,name,number,keywords,src:image?themeMedia(section.settings[image.key],origin):""};
+   return {section,label,name,number,keywords,src:themeMedia(image?section.settings[image.key]:section.blocks?.[0]?.image||"",origin)};
  }).filter(row=>row.keywords.includes(query.trim().toLowerCase()));
  return <div className="sf-builder-section-list">
    {sections.length>3&&<input className="sf-section-search" type="search" aria-label="جست‌وجوی بخش‌ها" placeholder="جست‌وجوی عنوان یا بخش" value={query} onChange={e=>search(e.target.value)}/>}
@@ -289,7 +309,11 @@ function BoundField({id,label,value,kind,itemId}:{
   </div>;
 }
 
-function RepeatedItems({section,onChange}:{section:Section;onChange:(items:Block[])=>void}){
+function blockControlId(section:string,item:string,field:string){
+ return `block:${section}:${item}:${field}`;
+}
+
+function RepeatedItems({section,onChange,slides,origin,upload}:{section:Section;slides:boolean;origin:string;upload:(file:File|undefined,id:string)=>void;onChange:(items:Block[])=>void}){
  const items=section.blocks??[];
  const faq=section.type==="faq";
  const move=(index:number,delta:number)=>{
@@ -301,27 +325,42 @@ function RepeatedItems({section,onChange}:{section:Section;onChange:(items:Block
  const insert=(index:number,copy?:Block)=>{
   if(items.length>=30)return;
   const next=items.slice();
-  next.splice(index,0,{title:copy?.title??"",text:copy?.text??"",id:uid()});
+  next.splice(index,0,{title:"",text:"",...copy,id:uid()});
   onChange(next);
  };
  return <div className="sf-builder-blocks">
   <small>{items.length.toLocaleString("fa-IR")} از ۳۰ مورد</small>
   {items.map((item,index)=>{
    const n=(index+1).toLocaleString("fa-IR");
-   const update=(patch:Partial<Pick<Block,"text"|"title">>)=>onChange(items.map(row=>row.id===item.id?{...row,...patch}:row));
-   return <div key={item.id} role="group" aria-label={"مورد "+n}>
-    <label>{faq?"پرسش":"عنوان"} {n}<input maxLength={300} value={item.title} onChange={event=>update({title:event.target.value})}/></label>
-    <label>{faq?"پاسخ":"متن"} {n}<textarea maxLength={4000} rows={3} value={item.text} onChange={event=>update({text:event.target.value})}/></label>
+   const update=(patch:Partial<Omit<Block,"id">>)=>onChange(items.map(row=>row.id===item.id?{...row,...patch}:row));
+   return <div key={item.id} role="group" aria-label={(slides?"اسلاید ":"مورد ")+n}>
+    {slides&&<>
+      <b>اسلاید {n}</b>
+      <div className="sf-builder-image-actions">
+       {item.image&&<ContentImage url={themeMedia(item.image,origin)}/>}
+       <label className="sf-builder-upload">{item.image?"تغییر تصویر":"بارگذاری تصویر"}
+        <input id={blockControlId(section.id,item.id,"image")} type="file" aria-label={"تصویر اسلاید "+n}
+          accept="image/png,image/jpeg,image/webp,image/avif" onChange={event=>{
+           const file=event.target.files?.[0];event.target.value="";upload(file,item.id);
+          }}/>
+       </label>
+       <EditorialImagePicker onPick={url=>update({image:publicMediaUrl(url)})}/>
+      </div>
+      <label>لینک اسلاید {n} (اختیاری)<input id={blockControlId(section.id,item.id,"href")} dir="ltr"
+       placeholder="/products" value={item.href||""} onChange={event=>update({href:event.target.value})}/></label>
+    </>}
+    <label>{faq?"پرسش":"عنوان"} {n}<input id={blockControlId(section.id,item.id,"title")} maxLength={300} value={item.title} onChange={event=>update({title:event.target.value})}/></label>
+    <label>{faq?"پاسخ":"متن"} {n}<textarea id={blockControlId(section.id,item.id,"text")} maxLength={4000} rows={3} value={item.text} onChange={event=>update({text:event.target.value})}/></label>
     <div className="sf-item-actions">
      <button type="button" className="secondary" disabled={!index} onClick={()=>move(index,-1)}>بالاتر</button>
      <button type="button" className="secondary" disabled={index===items.length-1} onClick={()=>move(index,1)}>پایین‌تر</button>
      <button type="button" className="secondary" disabled={items.length>=30} onClick={()=>insert(index+1,item)}>تکثیر</button>
      <button type="button" className="secondary" onClick={()=>{
-       if((!item.title&&!item.text)||window.confirm("مورد "+n+" از این بخش حذف شود؟"))onChange(items.filter(row=>row.id!==item.id));
+       if((!item.title&&!item.text&&!item.image&&!item.href)||window.confirm("مورد "+n+" از این بخش حذف شود؟"))onChange(items.filter(row=>row.id!==item.id));
      }}>حذف مورد</button>
     </div>
    </div>
   })}
-  <button type="button" className="secondary" disabled={items.length>=30} onClick={()=>insert(items.length)}><Plus size={14}/>{faq?"افزودن پرسش":"افزودن مورد"}</button>
+  <button type="button" className="secondary" disabled={items.length>=30} onClick={()=>insert(items.length)}><Plus size={14}/>{slides?"افزودن اسلاید":faq?"افزودن پرسش":"افزودن مورد"}</button>
  </div>;
 }

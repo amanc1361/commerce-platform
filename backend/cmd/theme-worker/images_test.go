@@ -47,6 +47,15 @@ func TestThemeImageTransfer(t *testing.T) {
 	if err := tr.document(nil, &doc, true); err != nil {
 		t.Fatal(err)
 	}
+	gallery := storefront.Document{Sections: []storefront.Section{{Type: "slides", Blocks: []storefront.Block{{Image: "/cover.png", Href: "/cover.png"}, {Image: "/media/keep.png"}}}}}
+	manifest := storefront.Manifest{Sections: []storefront.Definition{{Type: "slides", Blocks: true, BlockImages: true}}}
+	if err := tr.transferSections(&gallery, manifest, true); err != nil {
+		t.Fatal(err)
+	}
+	slides := gallery.Sections[0].Blocks
+	if slides[0].Image != "/media/theme-images/cover.png" || slides[0].Href != "/cover.png" || slides[1].Image != "/media/keep.png" {
+		t.Fatal(slides)
+	}
 	if reads != 1 || doc.Sections[0].Settings["href"] != "/cover.png" || doc.Sections[1].Settings["text"] != "/cover.png" {
 		t.Fatal(reads, doc)
 	}

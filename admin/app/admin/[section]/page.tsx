@@ -15,7 +15,7 @@ import { AdminAccess } from "@/components/admin-access";
 import { AdminImports } from "@/components/admin-imports";
 import { AdminIntegrations } from "@/components/admin-integrations";
 import { AdminStoreSettings } from "@/components/admin-store-settings";
-import { adminNavigation, type AdminSection } from "@/lib/admin-navigation";
+import { productArea,adminNavigation, type AdminSection } from "@/lib/admin-navigation";
 
 const sections = {
   seo: AdminSEO,
@@ -56,9 +56,13 @@ export default async function AdminSectionPage({ params, searchParams }: {
     const {area,entry}=await searchParams;
     return section === "content" ? <AdminContent key={`${area??""}:${entry??""}`} initialWorkspace={area} entry={entry}/> : <AdminStoreSettings key={area} initialArea={area}/>;
   }
+  if(section==="settings"){
+    const {area}=await searchParams;
+    return <AdminIntegrations key={area} initialArea={area}/>;
+  }
   if (section === "products") {
     const { category, area, entry } = await searchParams;
-    return <AdminClient key={`${area??""}:${category??""}:${entry??""}`} initialCategory={typeof category === "string" ? category : undefined} initialTab={area==="categories"?"categories":undefined} initialProduct={entry} focusMedia={area==="media"&&!!entry} />;
+    return <AdminClient key={`${area??""}:${category??""}:${entry??""}`} initialCategory={typeof category === "string" ? category : undefined} initialTab={entry?undefined:productArea(area)} initialProduct={entry} focusMedia={area==="media"&&!!entry} />;
   }
   const Component = sections[section as AdminSection];
   return <Component />;

@@ -172,6 +172,7 @@ func TestStudioTransferContract(t *testing.T) {
 	for _, state := range []string{"draft", "published"} {
 		t.Run(state, func(t *testing.T) {
 			old := fixture.Previous
+			old.Sections = append([]Section(nil), fixture.Previous.Sections...)
 			old.SEO.Title = state
 			old.Sections[0].Settings = map[string]string{"photo": "/media/" + state + ".webp", "cta": "button " + state, "copy": "body " + state}
 			next, err := MigratePage(old, fixture.Home, fixture.Manifest)

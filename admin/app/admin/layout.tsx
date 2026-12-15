@@ -13,6 +13,7 @@ import "../admin-modern.css";
 import "../admin-variant-matrix.css";
 import "../product-workbench.css";
 import "../storefront-content.css";
+import "../work-panel.css";
 
 async function storeName() {
   const base = (process.env.INTERNAL_API_URL || "http://localhost:8080/api/v1").replace(/\/$/, "");

@@ -88,13 +88,14 @@ export function AdminSavedViews({ section, filters, apply }: {
     finally { setBusy(false); }
   }
 
+  if(!views.length&&!Object.values(filters).some(Boolean)&&!editing&&!message)return null;
   return <div className="admin-saved-views">
-    <label><span>نماهای من</span><select aria-label="نماهای ذخیره‌شده" value={selected} disabled={busy} onChange={event => {
+    {views.length>0&&<label><span>فیلترهای ذخیره‌شده</span><select aria-label="نماهای ذخیره‌شده" value={selected} disabled={busy} onChange={event => {
       const id = event.target.value;
       setSelected(id);
       const view = views.find(item => item.id === id);
       if (view) apply(view.filters);
-    }}><option value="">انتخاب نما</option>{views.map(view => <option key={view.id} value={view.id}>{view.name}</option>)}</select></label>
+    }}><option value="">انتخاب فیلتر</option>{views.map(view => <option key={view.id} value={view.id}>{view.name}</option>)}</select></label>}
     <button className="secondary" type="button" disabled={busy} onClick={() => { setName(""); setEditing(true); }}><BookmarkPlus size={16} aria-hidden="true"/>ذخیره فیلترهای فعلی</button>
     {selected && <button type="button" className="admin-view-delete secondary" disabled={busy} onClick={() => void remove()}><Trash2 size={16} aria-hidden="true"/>حذف نمای انتخاب‌شده</button>}
     {editing && <div className="admin-view-editor"><input aria-label="نام نما" maxLength={80} value={name} onChange={event => setName(event.target.value)} placeholder="نام نما"/><button type="button" disabled={busy || !name.trim()} className="admin-view-save inventory-primary" onClick={() => void save()}><Check size={16} aria-hidden="true"/>ذخیره نما</button><button className="secondary" type="button" disabled={busy} onClick={() => setEditing(false)}><X size={16} aria-hidden="true"/>انصراف</button></div>}

@@ -34,11 +34,12 @@ type Product = StockMode & {
 type BulkInput = { ids: string[]; price_rial?: number; state?: string; expected?: Record<string, {price_rial:number|null;compare_at_rial:number|null;state:string}> };
 type BulkPreviewRow = { id: string; name: string; sku: string; price_rial: number | null; compare_at_rial: number | null; state: string; error: string };
 type Category = { id: string; name: string; parent_id: string };
+import type {ProductArea} from "@/lib/admin-navigation";
 import { useAdminPermissions } from "./admin-shell";
 
 const pageSize = 50;
 
-export function AdminClient({ initialCategory = "", initialTab, initialProduct, focusMedia }: { focusMedia?:boolean; initialCategory?: string; initialTab?: "categories"; initialProduct?: string } = {}) {
+export function AdminClient({ initialCategory = "", initialTab, initialProduct, focusMedia }: { focusMedia?:boolean; initialCategory?: string; initialTab?: ProductArea; initialProduct?: string } = {}) {
   const mayLeave=useMayLeave();
   const [pendingRows,setPendingRows]=useState<Set<string>>(()=>new Set());
   const editingRows=pendingRows.size>0;
@@ -57,7 +58,8 @@ export function AdminClient({ initialCategory = "", initialTab, initialProduct, 
     setFormKey(key=>key+1);
     setTab("create");
   }
-  const [tab, setTab] = useState<"list" | "create" | "brands" | "categories" | "issues" | "aliases">("list");
+  const canWrite = useAdminPermissions().includes("catalog.write");
+  const [tab,setTab]=useState<"list"|ProductArea>(canWrite&&initialTab?initialTab:"list");
   const [products, setProducts] = useState<Product[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [page, setPage] = useState(1);
@@ -68,10 +70,7 @@ export function AdminClient({ initialCategory = "", initialTab, initialProduct, 
   const [stateFilter, setStateFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState(initialCategory);
   const [categories, setCategories] = useState<Category[]>([]);
-  const canWrite = useAdminPermissions().includes("catalog.write");
-  useEffect(() => {
-    if (initialTab && canWrite) setTab("categories");
-  }, [initialTab, canWrite]);
+
   useEffect(() => {
     const controller = new AbortController();
     void api<Category[]>("/admin/categories", { signal: controller.signal })
@@ -222,7 +221,7 @@ export function AdminClient({ initialCategory = "", initialTab, initialProduct, 
       {tab === "list" && !selectedProduct && <section id="products" className="admin-products-workspace">
         {canWrite&&<LocalProductForms canLeave={mayLeave} resume={openForm}/>}
         {canWrite&&<ProductRecovery canLeave={mayLeave} open={id=>{setFocusSection("");setMessage("ذخیره کامل شد. پیش‌نویس را برای انتشار بررسی کنید.");setSelectedProduct(id);void loadProducts();}}/>}
-        <div className="admin-catalog-kpis"><article><span><Boxes/></span><div><small>محصولات این صفحه</small><b>{uniqueProducts.toLocaleString("fa-IR")}</b></div></article><article><span><PackageCheck/></span><div><small>فعال و منتشرشده</small><b>{activeProducts.toLocaleString("fa-IR")}</b></div></article><article data-tone={outOfStock ? "warning" : "neutral"}><span><Archive/></span><div><small>تنوع ناموجود</small><b>{outOfStock.toLocaleString("fa-IR")}</b></div></article></div>
+        {products.length>0&&<div className="admin-catalog-kpis"><article><span><Boxes/></span><div><small>محصولات این صفحه</small><b>{uniqueProducts.toLocaleString("fa-IR")}</b></div></article><article><span><PackageCheck/></span><div><small>فعال و منتشرشده</small><b>{activeProducts.toLocaleString("fa-IR")}</b></div></article><article data-tone={outOfStock ? "warning" : "neutral"}><span><Archive/></span><div><small>تنوع ناموجود</small><b>{outOfStock.toLocaleString("fa-IR")}</b></div></article></div>}
         {editingRows&&<p role="status">پیش از جست‌وجو یا تغییر گروهی، ویرایش {pendingRows.size.toLocaleString("fa-IR")} ردیف را ذخیره یا لغو کنید.</p>}
         <div hidden={editingRows}><AdminSavedViews section="products" filters={filters} apply={applyFilters}/></div>
         <div className="admin-catalog-register">
@@ -259,7 +258,7 @@ export function AdminClient({ initialCategory = "", initialTab, initialProduct, 
               ))}
             </tbody>
           </table>
-        </div> : <div className="admin-empty compact"><h3>{query || stateFilter!=="all" || categoryFilter ? "محصولی با این فیلتر پیدا نشد" : "هنوز محصولی ثبت نشده است"}</h3><p>{query || stateFilter!=="all" || categoryFilter ? "عبارت جست‌وجو، دسته‌بندی یا وضعیت انتخابی را تغییر دهید." : "اولین محصول را بسازید و تصاویر و محتوای آن را تکمیل کنید."}</p>{canWrite && !query && stateFilter==="all" && !categoryFilter && <button type="button" className="admin-primary" onClick={() => mayLeave()&&openForm()}>افزودن محصول</button>}</div>}
+        </div> : <div className="admin-empty compact"><h3>{query || stateFilter!=="all" || categoryFilter ? "محصولی با این فیلتر پیدا نشد" : "هنوز محصولی ثبت نشده است"}</h3><p>{query || stateFilter!=="all" || categoryFilter ? "عبارت جست‌وجو، دسته‌بندی یا وضعیت انتخابی را تغییر دهید." : canWrite?"از بالای صفحه «محصول جدید» را انتخاب کنید.":""}</p></div>}
         <div className="admin-pager">
           <span>صفحه {page.toLocaleString("fa-IR")}</span>
           <button

@@ -568,7 +568,7 @@ func switchTheme(j job) error {
 				continue
 			}
 			if p.release == nil {
-				nextPublished = nextDraft
+				// An unpublished page without a package default has no public document.
 				if definition := storefront.FindPage(j.pkg.Pages, p.kind, p.key); definition != nil {
 					encoded, _ := json.Marshal(definition.Document)
 					nextPublished = nil
@@ -603,11 +603,15 @@ func switchTheme(j job) error {
 			if p.release != nil {
 				pg.Old = *p.release
 			}
-			e = tx.QueryRow(ctx, `INSERT INTO storefront_releases(template_id,draft_revision,document,actor_id) VALUES($1,$2,$3,$4) RETURNING id`, p.id, p.rev+1, nextPublished, j.actor).Scan(&pg.New)
-			if e != nil {
-				return e
+			if nextPublished != nil {
+				e = tx.QueryRow(ctx, `INSERT INTO storefront_releases(template_id,draft_revision,document,actor_id) VALUES($1,$2,$3,$4) RETURNING id`, p.id, p.rev+1, nextPublished, j.actor).Scan(&pg.New)
+				if e != nil {
+					return e
+				}
+			} else {
+				pg.Revision = p.rev + 1
 			}
-			_, e = tx.Exec(ctx, "UPDATE storefront_templates SET draft=$2,revision=$3,published_release_id=$4,updated_at=now() WHERE id=$1", p.id, nextDraft, pg.Revision, pg.New)
+			_, e = tx.Exec(ctx, `UPDATE storefront_templates SET draft=$2,revision=$3,published_release_id=NULLIF($4,'')::uuid,updated_at=now() WHERE id=$1`, p.id, nextDraft, pg.Revision, pg.New)
 			if e != nil {
 				return e
 			}
@@ -685,7 +689,7 @@ func switchTheme(j job) error {
 				}
 				continue
 			}
-			tag, e := tx.Exec(ctx, `UPDATE storefront_templates SET draft=$2,revision=revision+1,published_release_id=NULLIF($3,'')::uuid,updated_at=now() WHERE id=$1 AND published_release_id=$4 AND draft=$5::jsonb`, pg.ID, pg.Draft, pg.Old, pg.New, pg.AfterDraft)
+			tag, e := tx.Exec(ctx, `UPDATE storefront_templates SET draft=$2,revision=revision+1,published_release_id=NULLIF($3,'')::uuid,updated_at=now() WHERE id=$1 AND published_release_id IS NOT DISTINCT FROM NULLIF($4,'')::uuid AND draft=$5::jsonb`, pg.ID, pg.Draft, pg.Old, pg.New, pg.AfterDraft)
 			if e != nil {
 				return e
 			}

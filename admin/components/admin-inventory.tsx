@@ -136,7 +136,6 @@ export function AdminInventory() {
     {hasWeighted&&<p>تعداد بسته‌های وزنی از موجودی مشترک محاسبه می‌شود. برای جلوگیری از شمارش تکراری، این بسته‌ها در جمع بالای صفحه نیامده‌اند.</p>}
     <div className="inventory-split" data-detail={Boolean(selected)}>
       <div className="inventory-register" aria-busy={loading}>
-        <div className="inventory-register-head"><h2>فهرست موجودی</h2>{page && <span>{number.format(total)} تنوع</span>}</div>
         <AdminSavedViews section="inventory" filters={filters} apply={applyFilters}/>
         <form className="inventory-filters" onSubmit={event => { event.preventDefault(); setOffset(0); setSubmittedQuery(query.trim()); }}>
           <label className="inventory-search"><Search size={17} aria-hidden="true"/>

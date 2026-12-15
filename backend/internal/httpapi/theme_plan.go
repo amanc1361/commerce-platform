@@ -58,9 +58,19 @@ func (s *Server) planThemePages(ctx context.Context, id string) ([]themePlanPage
 		seen[kind+"/"+key] = true
 		scope := storefront.PageScope(p.Pages, id, kind, key)
 		plan := themePlanPage{Scope: scope, Name: name, Kind: kind, Key: key, Compatible: true, Message: "محتوای موجود حفظ می‌شود."}
+		if published == nil {
+			if storefront.FindPage(p.Pages, kind, key) == nil {
+				plan.Message = "فقط پیش‌نویس به قالب جدید منتقل می‌شود. صفحه منتشر نمی‌شود."
+			} else {
+				plan.Message = "محتوای اولیهٔ قالب منتشر می‌شود. پیش‌نویس شما جداگانه حفظ می‌شود."
+			}
+		}
 		for _, raw := range []json.RawMessage{nil, published} {
 			current := draft
 			if raw != nil {
+				// Decode into a fresh document. The draft's maps and omitted properties
+				// must not leak into validation of the published version.
+				current = storefront.Document{}
 				if json.Unmarshal(raw, &current) != nil {
 					plan.Compatible = false
 					plan.Required = versions != nil

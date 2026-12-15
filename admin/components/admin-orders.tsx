@@ -94,7 +94,7 @@ export function AdminOrders(){
   const shipmentStates = selected?.allowed_shipment_statuses ?? Object.keys(shipmentLabels);
   return <section id="orders" className="orders-workspace">
     <div className="inventory-register">
-      <div className="inventory-register-head"><h2>فهرست سفارش‌ها</h2><div className="admin-order-head-actions"><span>{page.total.toLocaleString("fa-IR")} سفارش</span>{canManage&&<button type="button" className="inventory-primary" onClick={()=>setCreating(true)}><Plus size={16} aria-hidden="true"/>ثبت سفارش</button>}</div></div>
+      <div className="inventory-register-head"><h1>فهرست سفارش‌ها</h1><div className="admin-order-head-actions"><span>{page.total.toLocaleString("fa-IR")} سفارش</span>{canManage&&<button type="button" className="inventory-primary" onClick={()=>setCreating(true)}><Plus size={16} aria-hidden="true"/>ثبت سفارش</button>}</div></div>
       <form className="inventory-filters order-filters" onSubmit={event=>{event.preventDefault();const term=toLatinDigits(query.trim());const next=/^09\d{9}$/.test(term)?"+98"+term.slice(1):term;setMessage("");if(offset===0 && next===search)void load();setSearch(next);setOffset(0)}}>
         <label className="inventory-search"><Search size={17} aria-hidden="true"/><input aria-label="جست‌وجوی سفارش" value={query} onChange={event=>setQuery(event.target.value)} placeholder="شماره سفارش، نام یا موبایل"/></label>
         <select aria-label="وضعیت سفارش" value={status} onChange={event=>{setStatus(event.target.value);setOffset(0)}}><option value="">همه وضعیت‌ها</option>{Object.entries(orderLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>

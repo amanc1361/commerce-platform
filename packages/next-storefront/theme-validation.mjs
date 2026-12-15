@@ -38,7 +38,7 @@ export function validateManifest(m){
  requireValue(object(m)&&isId(m.id)&&!['reference','classic'].includes(m.id)&&/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(m.version)&&typeof m.label==='string'&&m.label.trim()&&length(m.label)<=120&&m.contract_version===1&&[undefined,'','commerce:v1'].includes(m.inherits)&&Array.isArray(m.sections)&&m.sections.length<=50,'Invalid theme manifest');
  const sections=new Set(m.inherits?Object.keys(builtins):[]);
  for(const s of m.sections){
-  requireValue(object(s)&&isId(s.type)&&!sections.has(s.type)&&typeof s.label==='string'&&s.label.trim()&&Array.isArray(s.fields)&&s.fields.length<=30&&[undefined,'','products'].includes(s.data)&&(!s.kinds||Array.isArray(s.kinds)&&s.kinds.every(k=>kinds.includes(k)))&&[undefined,true,false].includes(s.blocks),'Invalid or duplicate section');
+  requireValue(object(s)&&isId(s.type)&&!sections.has(s.type)&&typeof s.label==='string'&&s.label.trim()&&Array.isArray(s.fields)&&s.fields.length<=30&&[undefined,'','products'].includes(s.data)&&(!s.kinds||Array.isArray(s.kinds)&&s.kinds.every(k=>kinds.includes(k)))&&[undefined,true,false].includes(s.blocks)&&[undefined,true,false].includes(s.block_images)&&(!s.block_images||s.blocks),'Invalid or duplicate section');
   sections.add(s.type);const fields=new Set();
   for(const f of s.fields){
    requireValue(object(f)&&isId(f.key)&&!fields.has(f.key)&&typeof f.label==='string'&&f.label.trim()&&fieldTypes.includes(f.type)&&(!f.options||Array.isArray(f.options)&&f.options.length<=40&&f.options.every(v=>typeof v==='string'))&&[undefined,true,false].includes(f.required)&&[f.min,f.max].every(v=>v===undefined||Number.isSafeInteger(v))&&(f.min===undefined||f.max===undefined||f.min<=f.max),'Invalid field');
@@ -81,7 +81,9 @@ export function validateDocument(d,kind,m){
   }
   requireValue(s.blocks===undefined||Array.isArray(s.blocks)&&s.blocks.length<=30&&(def.blocks||s.blocks.length===0),'Invalid content blocks');
   const blocks=new Set();
-  for(const b of s.blocks||[]){requireValue(object(b)&&isId(b.id)&&!blocks.has(b.id)&&length(b.title)<=300&&length(b.text)<=4000,'Invalid content block');blocks.add(b.id)}
+  for(const b of s.blocks||[]){requireValue(object(b)&&isId(b.id)&&!blocks.has(b.id)&&length(b.title)<=300&&length(b.text)<=4000,'Invalid content block');const {image="",href=""}=b;
+   requireValue(def.block_images?image!==""&&safeURL(image)&&safeURL(href)&&Buffer.byteLength(image)<=4096&&Buffer.byteLength(href)<=4096&&!(image+href).includes("{{"):image===""&&href==="","Invalid slide image or link");
+   blocks.add(b.id)}
  }
  requireValue(kind!=='product'||purchase===1,'Product page needs exactly one visible purchase section');
  return d;

@@ -46,7 +46,7 @@ export function AdminCustomers(){
     return ()=>controller.abort();
   },[customer,historyPage,number]);
   return <section className="operator-customers">
-    <div className="inventory-register"><header className="inventory-register-head"><h2>مشتریان فروشگاه</h2></header>
+    <div className="inventory-register">
       <label className="operator-search">جست‌وجوی نام یا موبایل<input value={query} onChange={e=>{setCustomer(undefined);setPage(0);setQuery(e.target.value);}}/></label>
       <label><input type="checkbox" checked={buyers} onChange={e=>{setBuyers(e.target.checked);setPage(0);setCustomer(undefined)}}/> فقط مشتریان دارای خرید موفق</label><p role="status">{message}</p>
       {items.slice(0,25).map(item=><button className="operator-customer" key={item.id} aria-pressed={customer?.id===item.id} onClick={()=>{if(customer?.id!==item.id){setHistory(undefined);setSummary(undefined);setNumber("");setHistoryPage(0);setCustomer(item);}}}>

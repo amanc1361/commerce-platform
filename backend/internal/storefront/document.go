@@ -18,12 +18,13 @@ type Field struct {
 	Max      *int     `json:"max,omitempty"`
 }
 type Definition struct {
-	Type   string   `json:"type"`
-	Label  string   `json:"label"`
-	Fields []Field  `json:"fields"`
-	Blocks bool     `json:"blocks"`
-	Kinds  []string `json:"kinds,omitempty"`
-	Data   string   `json:"data,omitempty"`
+	Type        string   `json:"type"`
+	Label       string   `json:"label"`
+	Fields      []Field  `json:"fields"`
+	Blocks      bool     `json:"blocks"`
+	BlockImages bool     `json:"block_images,omitempty"`
+	Kinds       []string `json:"kinds,omitempty"`
+	Data        string   `json:"data,omitempty"`
 }
 type SEO struct {
 	Title       string `json:"title"`
@@ -31,6 +32,8 @@ type SEO struct {
 	Noindex     bool   `json:"noindex,omitempty"`
 }
 type Block struct {
+	Image string `json:"image,omitempty"`
+	Href  string `json:"href,omitempty"`
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Text  string `json:"text"`
@@ -181,6 +184,13 @@ func (d Document) ValidateWith(kind string, definitions []Definition) error {
 		for _, b := range s.Blocks {
 			if !ValidKey(b.ID) || ids[b.ID] || len([]rune(b.Title)) > 300 || len([]rune(b.Text)) > 4000 {
 				return fmt.Errorf("invalid block")
+			}
+			if def.BlockImages {
+				if b.Image == "" || len(b.Image) > 4096 || len(b.Href) > 4096 || !SafeURL(b.Image) || !SafeURL(b.Href) || strings.Contains(b.Image+b.Href, "{{") {
+					return fmt.Errorf("تصویر یا لینک اسلاید %s معتبر نیست", b.ID)
+				}
+			} else if b.Image != "" || b.Href != "" {
+				return fmt.Errorf("این بخش از اسلاید تصویری پشتیبانی نمی‌کند")
 			}
 			ids[b.ID] = true
 		}

@@ -1,0 +1,125 @@
+/* Shared seller workspace, isolated from the storefront and printed orders. */
+@media screen {
+.admin-shell.work-panel {
+  --workspace-bg:#f5f7f8; --workspace-ink:#172e35; --workspace-muted:#52676e;
+  --workspace-line:#dce5e6; --workspace-focus:#087369; --workspace-subtle:#eef4f4;
+  --admin-bg:var(--workspace-bg); --admin-text:var(--workspace-ink);
+  --admin-secondary:var(--workspace-muted); --admin-border:var(--workspace-line);
+  --admin-selected:#e5f5f0; --admin-primary-color:#066c60; --admin-shadow:0 2px 4px #16334505;
+  background:var(--admin-bg);
+}
+.admin-shell.work-panel .admin-sidebar {
+  background:#102f35; border:0; padding:16px 12px; box-shadow:none;
+  scrollbar-color:#44656a transparent!important; scrollbar-width:thin!important;
+}
+.work-panel .admin-brand {margin:0 0 12px; padding:0 8px 14px; border-color:#335056}
+.work-panel .admin-brand a,.work-panel .admin-close {color:white}
+.work-panel .admin-brand a {min-width:0;overflow-wrap:anywhere}
+.work-panel .admin-brand small {color:#b6cfce;font-size:12px}
+.work-panel .admin-brand-mark {display:grid;place-items:center;background:#b1edda;color:#103d39;box-shadow:none;border:0;border-radius:11px}
+.work-panel .admin-sidebar nav {gap:12px}
+.work-panel .admin-nav-group {gap:1px}
+.work-panel .admin-nav-group>p {font-size:12px;color:#9ebfbe;margin:4px 11px}
+.admin-shell.work-panel .admin-sidebar nav a {min-height:39px;color:#e3efef;padding:7px 12px;font-size:14px;font-weight:500;gap:12px;border:0;border-radius:8px}
+.admin-shell.work-panel .admin-sidebar nav a:hover,.work-panel .admin-store-link:hover {background:#21444a;color:white;transform:none}
+.admin-shell.work-panel .admin-sidebar nav a[aria-current] {background:#b1edda;color:#103937;font-weight:750;box-shadow:none}
+.admin-shell.work-panel .admin-sidebar nav a[aria-current]::before {display:none}
+.work-panel .admin-sidebar :focus-visible {outline-color:#a6f6dc!important}
+.work-panel .admin-store-link {color:#c3efdf;border-color:#38575d;padding:14px 10px;margin-top:12px}
+.work-panel .admin-topbar {padding-inline:clamp(16px,2.4vw,36px);gap:20px;box-shadow:none;background:white;min-height:66px}
+.work-panel .admin-topbar-title {flex:1}
+.work-panel .admin-store-title {color:var(--admin-secondary)}
+.work-panel .admin-logout {border:none;color:var(--admin-secondary);padding:8px}
+.work-panel .work-search,.work-finder header,.work-finder a,.work-panel .work-tabs,.work-tip {display:flex;align-items:center;gap:10px}
+.work-search,.work-finder button,.work-tabs button {font:inherit;cursor:pointer}
+.work-panel .work-search {background:#f4f7f8;color:#496168;border:1px solid var(--admin-border);border-radius:10px;font-size:13px;width:clamp(240px,25vw,390px);padding:7px 12px;min-height:40px}
+.work-search kbd {margin-inline-start:auto;border:1px solid var(--admin-border);padding:2px 5px;border-radius:5px;font:12px monospace;background:white}
+.work-search:hover {border-color:var(--admin-primary-color)}
+body:has(.work-finder[open],.work-panel .admin-sidebar.is-open) {overflow:hidden}
+dialog.work-finder {margin:10dvh auto auto;width:min(560px,94vw);padding:0;border:0;border-radius:16px;background:white;color:var(--admin-text);box-shadow:0 16px 60px #031c3330}
+.work-finder::backdrop {background:#0b273468}
+.work-finder header {padding:10px 16px;border-bottom:1px solid var(--admin-border)}
+.work-finder input {flex:1;min-width:0;font:inherit;color:inherit;background:white;border:0;padding:8px}
+.work-finder button {background:none;border:0;display:grid;place-items:center;width:44px;height:44px}
+.work-finder nav {padding:10px;overflow:auto;max-height:60dvh}
+.work-finder a {padding:10px 14px;color:inherit;min-height:48px;border-radius:8px;font-size:14px}
+.work-finder small {margin-inline-start:auto;color:var(--admin-secondary)}
+.work-finder a:is(:hover,:focus),.work-finder nav:not(:focus-within) a:first-child {background:var(--admin-selected);color:#07534c}
+.work-panel .admin-main {padding:24px clamp(16px,2.4vw,36px) 56px}
+.work-panel .admin-page-content {gap:16px}
+.work-panel :is(.admin-page-heading,.admin-route-heading) {padding:0;margin:0;border:0;min-height:40px}
+.work-panel .admin-page-heading {margin-bottom:18px}
+.work-panel .admin-route-heading::before,.work-panel .analytics-kpis article::after {display:none}
+.work-panel :is(.admin-page-heading,.admin-route-heading) h1 {margin:0;font:800 24px/1.6 var(--sans);color:var(--admin-text)}
+.work-panel .admin-page-content :is(.content-admin-card,.integration-card,.inventory-register,.analytics-panel,.analytics-kpis article,.admin-quick-actions a,.promotion-list article,.import-history>article) {border-radius:12px;box-shadow:var(--admin-shadow);border-color:var(--admin-border);transform:none}
+.work-panel .admin-page-content :is(.admin-promotions,.admin-returns,.admin-reviews)>.admin-section-title {display:none}
+.work-panel .admin-page-content :is(.admin-product-tabs,.work-tabs,.store-settings-bar>div,.storefront-tasks) {display:flex;flex-wrap:wrap;gap:4px;background:transparent;box-shadow:none;border:0;border-bottom:1px solid var(--admin-border);border-radius:0;padding:0 0 6px;width:100%}
+.work-panel .admin-page-content :is(.admin-product-tabs,.work-tabs,.store-settings-bar>div,.storefront-tasks)>:is(button,a,span) {display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:7px 14px;font:600 14px/1.6 var(--sans);color:var(--admin-secondary);background:transparent;box-shadow:none;border:0;border-radius:8px}
+.work-panel .admin-page-content :is(.admin-product-tabs,.work-tabs,.store-settings-bar>div,.storefront-tasks)>:is([aria-pressed=true],[aria-current=page],:hover){background:#d9efe9;color:#09564f}
+.work-panel .admin-integrations .integration-grid {grid-template-columns:minmax(0,1fr)}
+.work-tip {margin:0;color:var(--admin-secondary);font-size:13px}
+.work-panel .admin-analytics {display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+.work-panel .admin-analytics .admin-quick-actions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:10px;margin:0}
+.work-panel .admin-analytics .admin-quick-actions a {padding:10px 12px;font-size:13px;gap:8px;background:white;min-height:60px}
+.work-panel .admin-analytics .admin-quick-actions a:hover {border-color:var(--admin-primary-color)}
+.work-panel .admin-analytics .admin-quick-actions .work-create {background:#066c60;color:white;order:-1}
+.work-panel .work-create svg:last-child {color:white}
+.work-panel .admin-quick-actions b {margin-inline-start:auto}
+.work-panel .admin-quick-actions b+svg {display:none}
+.work-panel .admin-analytics :is(.analytics-kpis,.operator-settlement,.analytics-layout){margin:0}
+.work-panel .analytics-panel>header {background:white}
+.work-panel .admin-analytics .analytics-bars>span {background:#188576}
+@media(max-width:900px){
+  .work-panel .admin-topbar {gap:10px}
+  .work-panel .admin-topbar-title {display:none}
+  .work-panel .work-search {flex:1;min-width:0;min-height:44px;width:auto}
+  .work-panel .work-search kbd {display:none}
+  .work-panel .admin-sidebar:not(.is-open){visibility:hidden}
+  .admin-shell.work-panel .admin-sidebar nav a,.work-panel .admin-close,.work-panel .admin-menu-button,.work-panel .admin-logout {min-height:44px}
+  .work-panel .admin-main {padding:16px 12px 50px}
+  .work-panel .admin-analytics .admin-quick-actions {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .work-panel .admin-analytics .admin-quick-actions a {flex-wrap:wrap;font-size:12px;padding:8px;gap:5px}
+  .work-panel .admin-quick-actions a svg:last-child {display:none}
+  .work-panel .admin-quick-actions a svg:first-child {padding:4px}
+  .work-panel .admin-page-content :is(.admin-product-tabs,.work-tabs,.store-settings-bar>div,.storefront-tasks)>:is(button,a,span){font-size:13px;padding:6px 10px;min-height:44px}
+}
+@media(max-width:480px){
+  .work-panel .admin-analytics .analytics-kpis {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .work-panel .admin-analytics .analytics-kpis article {min-width:0;padding:12px}
+  .work-panel .admin-analytics .analytics-kpis article>b {font-size:16px;overflow-wrap:anywhere}
+  .work-panel .admin-analytics .admin-quick-actions a:last-child:nth-child(odd){grid-column:1/-1}
+}
+}
+@media screen {
+.admin-shell.work-panel #admin-sidebar {
+  --rail-text:#c6e4df; --admin-secondary:#aed0ce; --admin-text:#fff;
+  --admin-primary-color:#b1edda; --admin-border:#35575d;
+}
+.work-panel #admin-sidebar .admin-brand-mark {background:#b1edda;color:#103937}
+.work-panel #admin-sidebar .admin-brand a,.work-panel #admin-sidebar .admin-close {color:#fff}
+.work-panel #admin-sidebar .admin-brand {border-color:#35575d}
+.work-panel #admin-sidebar .admin-store-link {color:#c6e4df}
+.work-panel #admin-sidebar nav a[aria-current] svg {color:inherit}
+.work-panel .admin-page-heading::before {display:none}
+.work-panel .admin-page-content #orders .inventory-register-head h1 {font:750 20px/1.6 var(--sans);margin:0}
+.work-panel #analytics .admin-analytics-head {padding:0;background:none;box-shadow:none;border:0}
+.work-panel #analytics .admin-analytics-title h1 {font-size:24px}
+.work-panel #analytics .admin-analytics-actions label {display:flex;align-items:center;gap:8px}
+.work-panel .admin-topbar .work-search {font:500 14px/1.6 var(--sans);color:#445e65}
+.work-panel .admin-topbar .work-search kbd {margin-inline-start:auto}
+.work-panel .admin-page-content #products .admin-catalog-kpis article {box-shadow:none}
+.work-panel .admin-page-content .admin-product-tabs button[aria-pressed=true] {box-shadow:none}
+.work-panel .admin-analytics .admin-quick-actions a {gap:6px;padding:10px}
+.work-panel .admin-analytics .admin-quick-actions a b {min-width:24px;flex-shrink:0}
+@media(max-width:600px){
+  .work-panel #orders .inventory-register-head {flex-wrap:wrap;gap:8px}
+  .work-panel #orders .inventory-register-head h1 {font-size:18px}
+  .work-panel #orders .admin-order-head-actions {flex:1;justify-content:space-between;white-space:nowrap}
+  .work-panel .admin-analytics .admin-quick-actions a {font-size:12px;padding:7px;gap:5px}
+  .work-panel .admin-analytics .admin-quick-actions a:has(b) svg:first-child {display:none}
+  .work-panel .admin-topbar .work-search {font-size:12px}
+}
+}
+@media screen {
+.work-panel .integration-card>.service-fields {display:contents}
+}

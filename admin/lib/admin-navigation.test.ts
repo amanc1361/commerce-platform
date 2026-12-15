@@ -24,3 +24,20 @@ describe("admin navigation",()=>{
     for(const path of ["/admin/unknown","//example.org","/admin/../account","/admin-login",undefined])expect(adminReturnPath(path)).toBe("/admin");
   });
 });
+
+import {adminTasks,productArea} from "./admin-navigation";
+describe("seller tasks",()=>{
+  it("limits product changes to editors and matches Persian and Arabic spelling",()=>{
+    expect(adminTasks(["catalog.read"],"ثبت کالا")).toEqual([]);
+    expect(adminTasks(["catalog.read","catalog.write"],"ثبت كالا")[0].href).toBe("/admin/products?area=create");
+    expect(adminTasks(["catalog.read","catalog.write"],"دسته بندی")[0].href).toBe("/admin/products?area=categories");
+    expect(productArea("unknown")).toBeUndefined();
+  });
+  it("only exposes available tools and valid return paths",()=>{
+    expect(adminTasks(["content.read"],"لوگو")).toHaveLength(0);
+    expect(adminTasks(["settings.read"],"لوگو")[0].href).toBe("/admin/store?area=images");
+    const tasks=adminTasks(["settings.read","content.read","catalog.read","catalog.write","orders.read","analytics.read"],"");
+    for(const task of tasks)expect(adminReturnPath(task.href)).toBe(task.href);
+    expect(new Set(tasks.map(t=>t.href)).size).toBe(tasks.length);
+  });
+});

@@ -50,6 +50,19 @@ func TestPageActivationAndRollback(t *testing.T) {
 	privateDraft.Sections[0].Settings["title"] = "Private draft title"
 	exec("UPDATE storefront_templates SET draft=$2,revision=revision+1 WHERE id=$1", homeID, privateDraft)
 	m := storefront.Manifest{ID: fmt.Sprintf("pages-test-%d", time.Now().UnixNano()), Version: "2.0.0", Label: "Pages", ContractVersion: 1, Inherits: "commerce:v1", Sections: []storefront.Definition{}}
+	onlyDraft := storefront.Document{Version: 1, Theme: "reference", Sections: []storefront.Section{{ID: "copy", Type: "text", Settings: map[string]string{"title": "Unpublished only"}}}}
+	var onlyID string
+	if err = db.QueryRow(ctx, `INSERT INTO storefront_templates(kind,key,name,draft) VALUES('page',$1,'Private',$2) RETURNING id::text`, guideKey+"-private", onlyDraft).Scan(&onlyID); err != nil {
+		t.Fatal(err)
+	}
+	assertPrivate := func(theme string) {
+		t.Helper()
+		var safe bool
+		err := db.QueryRow(ctx, `SELECT published_release_id IS NULL AND draft->>'theme'=$2 AND draft#>>'{sections,0,settings,title}'='Unpublished only' AND NOT EXISTS (SELECT 1 FROM storefront_releases WHERE template_id=$1) FROM storefront_templates WHERE id=$1`, onlyID, theme).Scan(&safe)
+		if err != nil || !safe {
+			t.Fatal("unpublished page changed visibility or lost content", err)
+		}
+	}
 	home := original
 	home.Theme = m.ID
 	home.ThemeVersion = m.Version
@@ -117,10 +130,11 @@ func TestPageActivationAndRollback(t *testing.T) {
 		}
 		return "", fmt.Errorf("unexpected Docker call: %v", args)
 	}
-	j := job{id: id, actor: actor, action: "activate", pkg: pkg, manifest: m, scope: []string{"home", "page:" + guideKey}}
+	j := job{id: id, actor: actor, action: "activate", pkg: pkg, manifest: m, scope: []string{"home", "page:" + guideKey, onlyID}}
 	if err = switchTheme(j); err != nil {
 		t.Fatal(err)
 	}
+	assertPrivate(m.ID)
 	var count int
 	var theme string
 	if err = db.QueryRow(ctx, "SELECT count(*) FROM storefront_templates WHERE kind='page' AND key=$1 AND published_release_id IS NOT NULL", guideKey).Scan(&count); err != nil || count != 1 {
@@ -153,6 +167,7 @@ func TestPageActivationAndRollback(t *testing.T) {
 	if err = db.QueryRow(ctx, "SELECT count(*) FROM storefront_templates WHERE kind='page' AND key=$1", guideKey).Scan(&count); err != nil || count != 0 {
 		t.Fatal("new page not rolled back", err)
 	}
+	assertPrivate("reference")
 	if err = db.QueryRow(ctx, "SELECT draft->>'theme' FROM storefront_templates WHERE id=$1", homeID).Scan(&theme); err != nil || theme != original.Theme {
 		t.Fatal("previous theme not restored", err)
 	}

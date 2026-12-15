@@ -193,7 +193,7 @@
   .category-save,
   .promotion-editor > button,
   .import-form > button,
-  .integration-card > footer button,
+  :is(.integration-card,.service-fields)> footer button,
   .content-admin-actions > button:first-child,
   .content-admin-card > button:not(.secondary)
 ) {
@@ -351,16 +351,16 @@
 .admin-shell .integration-security > svg { background: var(--admin-primary-color); }
 .admin-shell .integration-grid { gap: 16px; }
 .admin-shell .integration-card { gap: 16px; padding: 20px; }
-.admin-shell .integration-card > header > span { background: var(--admin-selected); color: var(--admin-primary-color); }
+.admin-shell :is(.integration-card,.service-fields)> header > span { background: var(--admin-selected); color: var(--admin-primary-color); }
 .admin-shell .integration-card :is(h3,b) { color: var(--admin-text); }
-.admin-shell .integration-card > header p { font-size: .7rem; }
+.admin-shell :is(.integration-card,.service-fields)> header p { font-size: .7rem; }
 .admin-shell .integration-status,
 .admin-shell .integration-flow { border-color: var(--admin-border); background: var(--admin-bg); }
 .admin-shell .integration-flow li { background: var(--admin-surface); font-size: .7rem; }
 .admin-shell .integration-flow li::before { background: var(--admin-primary-color); }
 .admin-shell .integration-switch input:checked + i { background: var(--admin-primary-color); }
 .admin-shell .integration-switch b { font-size: .7rem; }
-.admin-shell .integration-card > footer p { font-size: .7rem; }
+.admin-shell :is(.integration-card,.service-fields)> footer p { font-size: .7rem; }
 
 /* Content, store settings and palettes */
 .admin-shell .content-workspace-single { display: grid; gap: 16px; }
@@ -721,7 +721,7 @@
   background: linear-gradient(90deg,var(--admin-primary-color),color-mix(in srgb,var(--admin-primary-color) 18%,transparent));
   content: "";
 }
-.admin-shell .integration-card > header { padding-top: 4px; }
+.admin-shell :is(.integration-card,.service-fields)> header { padding-top: 4px; }
 .admin-shell .integration-status { border: 1px solid color-mix(in srgb,var(--admin-primary-color) 12%,var(--admin-border)); }
 .admin-shell .integration-card,
 .admin-shell .integration-card * { min-width: 0; }

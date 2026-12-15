@@ -49,7 +49,7 @@ func (m Manifest) Validate() error {
 		}
 	}
 	for _, d := range m.Sections {
-		if !ValidKey(d.Type) || used[d.Type] || strings.TrimSpace(d.Label) == "" || len(d.Fields) > 30 || (d.Data != "" && d.Data != "products") {
+		if d.BlockImages && !d.Blocks || !ValidKey(d.Type) || used[d.Type] || strings.TrimSpace(d.Label) == "" || len(d.Fields) > 30 || (d.Data != "" && d.Data != "products") {
 			return fmt.Errorf("invalid section definition")
 		}
 		used[d.Type] = true

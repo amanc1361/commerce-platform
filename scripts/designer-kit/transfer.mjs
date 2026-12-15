@@ -7,7 +7,7 @@ const family=type=>type==="textarea"?"text":type;
 const blockNames={faq:"پرسش‌های متداول",features:"مزایا"};
 function repeated(section,def){
   const label=def.label||blockNames[section.type]||section.type;
-  return {id:"blocks:"+section.id,section:section.id,key:section.type,type:"blocks",label,
+  return {id:"blocks:"+section.id,section:section.id,key:section.type,type:def.block_images?"slides":"blocks",label,
     name:"فهرست "+label+" ("+section.id+")"};
 }
 const unique=list=>list.length===1?list[0]:undefined;
@@ -49,7 +49,7 @@ export function transferPlan({previous,manifest,document,kind,mapping={},choices
   function assign(row,to){
     const dest=byID.get(to);
     if(!dest||dest.type!==row.type)throw Error("مقصد ناسازگار یا متصل به دادهٔ زنده است. "+row.name);
-    if(row.type==="blocks"){
+    if(row.type==="blocks"||row.type==="slides"){
       if(taken.has(to)&&sectionMap.get(row.section)!==dest.section)throw Error("این فهرست قبلاً انتخاب شده است. "+dest.name);
       taken.add(to);
       simulated.get(dest.section).blocks=structuredClone(row.value);
@@ -105,7 +105,7 @@ export function transferPlan({previous,manifest,document,kind,mapping={},choices
     if(choice?.from!==row.id||!choice.to)throw Error("مقصد این مقدار را انتخاب کنید. "+row.name);
     assign(row,choice.to);
     const dest=byID.get(choice.to);
-    if(row.type==="blocks"){
+    if(row.type==="blocks"||row.type==="slides"){
       sectionMap.set(row.section,dest.section);
       continue;
     }

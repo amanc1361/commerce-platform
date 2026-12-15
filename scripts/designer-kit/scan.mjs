@@ -1,4 +1,4 @@
-import {existsSync, readFileSync, readdirSync} from "node:fs";
+import {lstatSync,existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
 import ts from "typescript";
 import postcss from "postcss";
@@ -9,11 +9,25 @@ if(process.argv[2]==="--project"){
   const {inspectProject}=await import("./project-review.mjs");
   const {convert}=await import("./conversion.mjs");
   const {randomUUID}=await import("node:crypto");
-  const items=inspectProject(folder,kind,({file,kind})=>{
-    return convert({file,kind,id:"review-"+randomUUID(),label:"بررسی طرح"});
+  const items=inspectProject(folder,kind,({file,kind,sourceText})=>{
+    return convert({file,kind,sourceText,id:"review-"+randomUUID(),label:"بررسی طرح"});
   });
-  const labels={connected:"متصل به کیت",convertible:"قابل تبدیل",manual:"بررسی دستی",other:"بدون بخش نمایشی"};
-  console.table(items.map(item=>({فایل:item.name,وضعیت:labels[item.status],فیلد:item.count??"—",راهنما:item.reason??item.entry?.label??""})));
+  const {projectReport,statusNames}=await import("./project-report.mjs");
+  const report=projectReport(items,key=>{
+    if(!/\.(?:png|jpe?g|webp)$/i.test(key))return false;
+    let current=folder;
+    for(const segment of key.split("/")){
+      current=join(current,segment);
+      const info=lstatSync(current,{throwIfNoEntry:false});
+      if(!info||info.isSymbolicLink())return false;
+    }
+    return lstatSync(current).isFile();
+  });
+  if(process.argv[5]==="--json")console.log(JSON.stringify(report,null,2));
+  else{
+    console.table(report.files.map(item=>({فایل:item.name,وضعیت:statusNames[item.status],فیلد:item.count??"—",راهنما:item.reason??item.dependencies?.join("، ")??"",تصاویر_ناموجود:item.unavailable.join("، ")})));
+    console.log(report.summary);
+  }
   if(!items.length){console.error("فایل طراحی پیدا نشد.");process.exitCode=1}
 }else{
 

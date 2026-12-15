@@ -906,3 +906,79 @@ test("بازگشت به فرم محلی پس از قطع پاسخ با همان 
   expect(keys).toEqual([keys[0],keys[0]]);
   expect(writes.some(w=>w.method==="PATCH")).toBe(false);
 });
+
+test("جست‌وجوی کار، ورود مستقیم و جلوگیری از حذف تغییرات سرویس",async({page,baseURL},info)=>{
+  await fixture(page,baseURL);
+  await page.route("**/api/v1/admin/permissions",route=>route.fulfill({json:{data:["analytics","orders","catalog","customers","returns","reviews","imports","promotions","content","settings","users","roles"].map(k=>k+".read").concat("settings.write","catalog.write")}}));
+  await page.route("**/api/v1/admin/queue-counts",route=>route.fulfill({json:{data:{orders:4,returns:1,inventory:9}}}));
+  await page.goto("/admin");
+  await expect(page.locator(".analytics-kpis article")).toHaveCount(4);
+  await verifyViewport(page);
+  await page.screenshot({path:info.outputPath("overview.png")});
+  await page.locator(".work-search").click();
+  const search=page.getByRole("textbox",{name:"نام بخش یا کار"});
+  await search.fill("ثبت كالا");
+  await search.press("Enter");
+  await expect(page.locator("#catalog-create")).toBeVisible();
+  await verifyViewport(page);
+  await page.keyboard.press("Control+k");
+  await search.fill("پرداخت");
+  await page.locator(".work-finder a").filter({hasText:"درگاه پرداخت"}).first().click();
+  await expect(page.locator(".integration-card")).toHaveCount(1);
+  await expect(page.locator(".integration-card h3")).toContainText("پرداخت");
+  await verifyViewport(page);
+  await page.screenshot({path:info.outputPath("services.png")});
+  await page.locator(".integration-switch").click();
+  page.once("dialog",d=>d.dismiss());
+  await page.locator(".work-tabs").getByText("پیامک").click();
+  await expect(page.locator(".integration-card h3")).toContainText("پرداخت");
+  page.once("dialog",d=>d.accept());
+  await page.locator(".work-tabs").getByText("پیامک").click();
+  await expect(page.locator(".integration-card h3")).toContainText("پیامک");
+});
+
+test("تکمیل تنظیمات بدون از دست رفتن تغییرات و ذخیره همزمان",async({page,baseURL},info)=>{
+  await fixture(page,baseURL);
+  await page.route("**/api/v1/admin/permissions",r=>r.fulfill({json:{data:["settings.read","settings.write"]}}));
+  let attempts=0,release:()=>void=()=>{};
+  const pending=new Promise<void>(resolve=>{release=resolve});
+  await page.route("**/api/v1/admin/settings/integrations",async r=>{
+    if(++attempts===1)return r.fulfill({status:503,json:{error:{message:"temporary"}}});
+    return r.fulfill({json:{data:[]}});
+  });
+  await page.route("**/api/v1/admin/settings/integrations/payment",async r=>{
+    const body=r.request().postDataJSON();await pending;
+    await r.fulfill({json:{data:{kind:"payment",...body,secret_configured:true}}});
+  });
+  await page.goto("/admin/settings");
+  await page.getByRole("button",{name:"تلاش دوباره",exact:true}).click();
+  await expect(page.locator(".integration-card")).toHaveCount(1);
+  await page.locator(".integration-switch").click();
+  await page.getByRole("button",{name:"ذخیره تنظیمات درگاه"}).click();
+  await expect(page.locator(".integration-switch input")).toBeDisabled();
+  await expect(page.locator(".integration-card select")).toBeDisabled();
+  release();
+  await expect(page.getByText("تنظیمات درگاه پرداخت ذخیره شد.",{exact:true})).toBeVisible();
+  await page.locator(".work-tabs").getByText("اتصال کد کالا").click();
+  await page.route("**/api/v1/admin/settings/external-keys/**",r=>r.fulfill({json:{data:{external_id:r.request().method()==="PUT"?r.request().postDataJSON().external_id:"old"}}}));
+  await page.getByPlaceholder("SKU",{exact:true}).fill("SKU1");
+  await page.getByRole("button",{name:"یافتن شناسه"}).click();
+  const key=page.getByLabel("شناسه در سامانه بیرونی",{exact:true});
+  await key.fill("new");
+  page.once("dialog",d=>d.dismiss());
+  await page.getByRole("combobox",{name:"سامانه",exact:true}).evaluate((node:HTMLSelectElement)=>{
+    node.value="accounting";node.dispatchEvent(new Event("change",{bubbles:true}));
+  });
+  await expect(key).toHaveValue("new");
+  await expect(page.getByRole("combobox",{name:"سامانه",exact:true})).toHaveValue("torob");
+  page.once("dialog",d=>d.dismiss());
+  await page.locator(".work-tabs").getByText("پیامک",{exact:true}).click();
+  await expect(key).toHaveValue("new");
+  await page.getByRole("button",{name:"ذخیره تطبیق",exact:true}).click();
+  await expect(page.getByText("تطبیق شناسه به‌روز شد.",{exact:true})).toBeVisible();
+  await expect(key).toHaveValue("new");
+  await page.locator(".work-tabs").getByText("پیامک",{exact:true}).click();
+  await expect(page.locator(".integration-card h3")).toContainText("پیامک");
+  await verifyViewport(page);
+  await page.screenshot({path:info.outputPath("settings-finished.png")});
+});

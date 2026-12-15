@@ -5,6 +5,9 @@ export function CommercePreviewInspector({adminOrigin,resourceId}:{adminOrigin:s
   useEffect(() => {
     function click(event: MouseEvent) {
       if (!(event.target instanceof Element)) return;
+      if (event.target.closest('button[type="button"][data-commerce-slide-nav]')) return;
+      const navigation=event.target.closest(".swiper-button-next,.swiper-button-prev,.swiper-pagination-bullet");
+      if(navigation?.closest("[data-commerce-swiper]")&&!navigation.closest("[data-commerce-block]"))return;
       const section = event.target.closest<HTMLElement>("[data-section-id]");
       if (!section) {
         const area=event.target.closest<HTMLElement>("[data-commerce-store]")?.dataset.commerceStore;
@@ -30,6 +33,20 @@ export function CommercePreviewInspector({adminOrigin,resourceId}:{adminOrigin:s
       }
       document.querySelectorAll("[data-section-id][data-selected]").forEach(node => node.removeAttribute("data-selected"));
       section.dataset.selected = "true";
+      const block = event.target.closest<HTMLElement>("[data-commerce-block]");
+      const part = event.target.closest<HTMLElement>("[data-commerce-block-field]");
+      if (block && section.contains(block) && part && block.contains(part)) {
+        const blockField = part.dataset.commerceBlockField;
+        if (blockField === "title" || blockField === "text" || blockField === "image" || blockField === "href") {
+          if (block instanceof HTMLDetailsElement && event.target.closest("summary")?.parentElement === block)
+            block.open = !block.open;
+          window.parent.postMessage({
+            type: "commerce:select-section", id: section.dataset.sectionId, resourceId,
+            blockId: block.dataset.commerceBlock, blockField,
+          }, adminOrigin);
+          return;
+        }
+      }
       const variable=field?.dataset.commerceBackground;
       const key=field&&variable?getComputedStyle(field).getPropertyValue(variable).trim():field?.dataset.commerceField;
       window.parent.postMessage({

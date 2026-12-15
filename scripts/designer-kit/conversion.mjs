@@ -1,3 +1,5 @@
+import {writeSource} from "./write-source.mjs";
+import {detectSlides,repeatedLayout} from "./slider-import.mjs";
 import {pageTarget} from "./page-target.mjs";
 import {htmlComponent} from "./static-html.mjs";
 import fs from "node:fs";
@@ -6,7 +8,7 @@ import {sectionCSS,mediaLabel} from "./section-css.mjs";
 import {readStaticJSX} from "./static-jsx.mjs";
 import {checkProject,validateDocument,validateManifest} from "@commerce/next-storefront/theme-tools";
 
-export function convert({file,id,label,kind:scope,apply=false,labels={},values={},preview=false}){
+export function convert({file,sourceText,id,label,kind:scope,apply=false,slider=false,preserve=false,labels={},values={},preview=false}){
 const {file:pagesPath,kind,key:pageKey}=pageTarget(scope);
 if(!/^[a-z][a-z0-9-]{0,49}$/.test(id)||!label?.trim()||!["home","category","product","page"].includes(kind))
  throw Error("نام بخش، شناسه یا صفحهٔ مقصد معتبر نیست.");
@@ -19,14 +21,14 @@ if(!registry.includes(marker)||!read("theme/index.tsx").includes("...importedSec
  throw Error("ساختار کیت یا صفحه مقصد سازگار نیست.");
 if(fs.existsSync(componentPath)||manifest.sections.some(s=>s.type===id)||pages[pageKey].sections.some(s=>s.id===id))
  throw Error("شناسه تکراری است. هیچ بخش قبلی جایگزین نشد.");
-const source=ts.createSourceFile(file,/\.html?$/i.test(file)?htmlComponent(read(file)):read(file),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
-const {root,literal,fail,stylesheet,expand,inRow,aliases}=readStaticJSX(source);
+const source=ts.createSourceFile(file,/\.html?$/i.test(file)?htmlComponent(read(file)):sourceText??read(file),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+const {root,instantiate,literal,fail,stylesheet,expand,inRow,aliases,swiper}=readStaticJSX(source);
 const cssPath="theme/imported-"+id+".css";
 if(stylesheet&&fs.existsSync(cssPath))throw Error("فایل سبک مقصد از قبل وجود دارد.");
 const fields=[],settings={},used=new Set(),relativeImages=new Map();
 let rowLabel="";
 function bind(type,label,initial){
- if(fields.length>=30)throw Error("هر بخش حداکثر ۳۰ فیلد دارد. فهرست را به چند بخش کوچک‌تر تقسیم کنید.");
+ if(fields.length>=150)throw Error("هر بخش حداکثر ۳۰ فیلد دارد. فهرست را به چند بخش کوچک‌تر تقسیم کنید.");
  if(rowLabel)label=rowLabel+" · "+label;
  const n=fields.length+1,key=type+n;
  const title=Object.hasOwn(labels,key)?labels[key]:label+" "+n.toLocaleString("fa-IR");
@@ -74,20 +76,25 @@ function render(node,parent=tree){
  if(ts.isJsxFragment(node))return "<>"+node.children.map(child=>content(child,"",null,parent)).join("")+"</>";
  if(!ts.isJsxElement(node)&&!ts.isJsxSelfClosingElement(node))fail(node);
  const open=ts.isJsxElement(node)?node.openingElement:node;
+ const nested=instantiate(open,body=>render(body,parent));
+ if(nested!==undefined)return nested;
  const original=open.tagName.getText(source);
- const tag=aliases.get(original)??original;
+ const widget=swiper.widget(original);
+ const tag=widget?"div":aliases.get(original)??original;
  const textTag=/^(h[1-6]|p|strong|span|small|em|b|li)$/.test(tag);
  if(!textTag&&!/^(div|article|header|footer|section|aside|nav|ul|ol|a|img|picture|source|figure|figcaption|br)$/.test(tag))fail(node);
  const attrs=new Map();
- const view={tag,style:{},children:[]};
+ const view={tag,widget,style:{},children:[]};
  parent.push(view);
  let style="";
  for(const prop of open.attributes.properties){
-  if(!ts.isJsxAttribute(prop)||!prop.initializer)fail(prop);
+  if(!ts.isJsxAttribute(prop))fail(prop);
+  if(widget==="Swiper"&&swiper.option(prop))continue;
+  if(!prop.initializer)fail(prop);
   const key=prop.name.getText(source);
   const expr=ts.isJsxExpression(prop.initializer)?prop.initializer.expression:prop.initializer;
   if(!expr)fail(prop);
-  if(key==="key"&&inRow()){literal(expr);continue}
+  if(key==="key"&&(inRow()||widget==="SwiperSlide")){literal(expr);continue}
   if(key==="style"&&!style&&/^(div|section|article|header|footer|aside|figure)$/.test(tag)){
    style=background(expr,view);
    continue;
@@ -180,27 +187,40 @@ function content(child,tag,attributes,parent){
 const jsx=render(root);
 const cssOutput=css?.finish();
 if(!fields.length)throw Error("فیلد قابل ویرایش پیدا نشد.");
-manifest.sections.push({type:id,label,kinds:[kind],fields});
-pages[pageKey].sections.push({id,type:id,settings});
+const external=swiper.finish(tree);
+const candidate=detectSlides(tree,fields,settings);
+if(external&&!slider){slider=true;preserve=true}
+if(slider&&!candidate)throw Error("برای هر اسلاید یک تصویر، حداکثر یک لینک، عنوان و توضیح ثابت لازم است. متن جایگزین تصویر باید خالی یا همان عنوان باشد.");
+const layout=repeatedLayout(tree,candidate,id,external);
+if(preserve&&(!slider||!layout))throw Error("برای حفظ طرح، ساختار و کلاس همهٔ موارد باید یکسان باشد. بخش‌های متفاوت را جداگانه متصل کنید.");
+const keepCSS=css&&(!slider||preserve);
+const sliderOnly=fields.length>30;
+if(sliderOnly&&!candidate)throw Error("هر بخش حداکثر ۳۰ فیلد دارد. طرح را به چند بخش تقسیم کنید.");
+if(sliderOnly&&apply&&!slider)throw Error("بیش از ۳۰ فیلد مستقل است. بخش را تقسیم کنید یا تبدیل به اسلایدر را انتخاب کنید.");
+const asSlides=slider||sliderOnly;
+manifest.sections.push({type:id,label,kinds:[kind],...(asSlides?{fields:[],blocks:true,block_images:true}:{fields})});
+pages[pageKey].sections.push(asSlides?{id,type:id,settings:{},blocks:candidate.blocks}:{id,type:id,settings});
 validateManifest(manifest);
 validateDocument(pages[pageKey],kind,manifest);
 const name="Imported_"+id.replaceAll("-","_");
-const component=(css?'import "./imported-'+id+'.css";\n':'')+'import type {SectionComponent} from "@commerce/storefront-contract";\nimport {'+[...used].join(", ")+'} from "@commerce/next-storefront/editable";\nexport const '+name+' : SectionComponent = ({section,context}) => (\n  '+jsx+'\n);\n';
+const component=preserve?
+ (external?.prefix||"")+(css?'import "./imported-'+id+'.css";\n':'')+'import {safeURL, type SectionComponent} from "@commerce/storefront-contract";\nexport const '+name+' : SectionComponent = ({section}) => (\n  '+layout+'\n);\n':
+ slider?'import {EditableSlider} from "@commerce/next-storefront/slider";\nexport const '+name+' = EditableSlider;\n':(css?'import "./imported-'+id+'.css";\n':'')+'import type {SectionComponent} from "@commerce/storefront-contract";\nimport {'+[...used].join(", ")+'} from "@commerce/next-storefront/editable";\nexport const '+name+' : SectionComponent = ({section,context}) => (\n  '+jsx+'\n);\n';
 const nextRegistry='import {'+name+'} from "./imported-'+id+'";\n'+registry.replace(marker,JSON.stringify(id)+": "+name+",\n  "+marker);
-const result={fields:fields.map(f=>({...f,value:apply?settings[f.key]:relativeImages.get(f.key)??settings[f.key]})),files:[componentPath,...css?[cssPath]:[],registryPath,manifestPath,pagesPath]};
-if(!apply&&preview)result.preview={tree,css:cssOutput||""};
+const result={...(external?{swiper:true}:{}),...(candidate?{slideCount:candidate.blocks.length,sliderOnly,markedSlider:candidate.marked,canPreserve:!!layout}:{}),slider,fields:fields.map(f=>({...f,value:apply?settings[f.key]:relativeImages.get(f.key)??settings[f.key]})),files:[componentPath,...keepCSS?[cssPath]:[],registryPath,manifestPath,pagesPath]};
+if(!apply&&preview)result.preview={tree,css:cssOutput||"",slides:candidate?.keys};
 if(!apply)return result;
  const originals=new Map([manifestPath,pagesPath,registryPath].map(path=>[path,read(path)]));
  fs.writeFileSync(componentPath,component,{flag:"wx"});
  let createdCSS=false;
  try{
-  if(css){fs.writeFileSync(cssPath,cssOutput,{flag:"wx"});createdCSS=true;}
-  fs.writeFileSync(registryPath,nextRegistry);
-  fs.writeFileSync(manifestPath,JSON.stringify(manifest,null,2)+"\n");
-  fs.writeFileSync(pagesPath,JSON.stringify(pages,null,2)+"\n");
+  if(keepCSS){fs.writeFileSync(cssPath,cssOutput,{flag:"wx"});createdCSS=true;}
+  writeSource(registryPath,nextRegistry);
+  writeSource(manifestPath,JSON.stringify(manifest,null,2)+"\n");
+  writeSource(pagesPath,JSON.stringify(pages,null,2)+"\n");
   checkProject(process.cwd());
  }catch(error){
-  for(const [path,data] of originals)fs.writeFileSync(path,data);
+  for(const [path,data] of originals)writeSource(path,data);
   if(createdCSS)fs.unlinkSync(cssPath);
   fs.unlinkSync(componentPath);
   throw error;

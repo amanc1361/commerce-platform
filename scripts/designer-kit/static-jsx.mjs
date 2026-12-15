@@ -1,3 +1,4 @@
+import {swiperReader} from "./swiper-import.mjs";
 import ts from "typescript";
 
 // Read the tree only. Never import the designer's module or evaluate its expressions.
@@ -7,8 +8,49 @@ export function readStaticJSX(source) {
     throw Error(source.fileName+":"+(line+1)+":"+(character+1)+" — "+reason+" هیچ تغییری ثبت نشد.");
   }
   if(source.parseDiagnostics.length)fail(source,"ساختار JSX معتبر نیست.");
+  const swiper=swiperReader((node,message)=>fail(node??source,message));
   const imageImports=new Map(),constants=new Map(),lists=new Map(),aliases=new Map();
-  let scope;
+  const helpers=new Map(),active=new Set();
+  let scope,instances=0;
+  // Each instance gets a fresh prop scope. Do not call the component or copy its code.
+  function instantiate(node,render){
+    const tag=node.tagName.getText(source);
+    if(!helpers.has(tag))return;
+    if(active.has(tag)||active.size>=10||++instances>150)fail(node,"تکرار بازگشتی یا تعداد زیاد کامپوننت‌ها مجاز نیست.");
+    if(!ts.isJsxSelfClosingElement(node))fail(node,"کامپوننت فرزند را بدون محتوای داخلی استفاده کنید.");
+    const fn=helpers.get(tag);
+    const [param]=fn.parameters;
+    if(!fn.body||fn.asteriskToken||fn.modifiers?.some(m=>m.kind===ts.SyntaxKind.AsyncKeyword)||
+      fn.parameters.length>1||param&&(param.initializer||param.dotDotDotToken||!ts.isObjectBindingPattern(param.name)))
+      fail(fn,"ورودی کامپوننت فرزند را به صورت ({title, image}) تعریف کنید.");
+    const props=new Map(),local=new Map();
+    for(const attr of node.attributes.properties){
+      if(!ts.isJsxAttribute(attr)||!attr.initializer)fail(attr);
+      const key=attr.name.getText(source),expr=ts.isJsxExpression(attr.initializer)?attr.initializer.expression:attr.initializer;
+      if(!expr||props.has(key)||ts.isStringLiteral(attr.initializer)&&/&(#\d+|\w+);/.test(expr.text))fail(attr);
+      props.set(key,literal(expr));
+    }
+    props.delete("key");
+    for(const part of param?.name.elements??[]){
+      const key=part.propertyName??part.name;
+      if(part.initializer||part.dotDotDotToken||!ts.isIdentifier(part.name)||!ts.isIdentifier(key)||!props.has(key.text)||local.has(part.name.text))
+        fail(node,"ورودی‌های "+tag+" را با تعریف آن تطبیق دهید.");
+      local.set(part.name.text,props.get(key.text));
+      props.delete(key.text);
+    }
+    if(props.size)fail(node,"ورودی اضافه در "+tag+" پیدا شد.");
+    let body=fn.body;
+    if(ts.isBlock(body)){
+      const [ret]=body.statements;
+      if(body.statements.length!==1||!ts.isReturnStatement(ret)||!ret.expression)fail(body,"فرزند باید مستقیماً JSX ثابت برگرداند.");
+      body=ret.expression;
+    }
+    const previous=scope;
+    scope=local;
+    active.add(tag);
+    try{return render(unwrap(body))}
+    finally{active.delete(tag);scope=previous}
+  }
   const inRow=()=>!!scope;
   function unwrap(node) {
     while(ts.isParenthesizedExpression(node)||ts.isAsExpression(node)||ts.isSatisfiesExpression(node))node=node.expression;
@@ -28,7 +70,7 @@ export function readStaticJSX(source) {
       if(scope?.has(node.text)){
         const value=scope.get(node.text);
         if(!(value instanceof Map))return value;
-      }else if(constants.has(node.text))return constants.get(node.text);
+      }else if(constants.has(node.text)&&!(active.size&&rootLocals.has(node.text)))return constants.get(node.text);
     }
     fail(node,"فقط متن، عدد یا ثابت محلی مجاز است.");
   }
@@ -80,6 +122,7 @@ export function readStaticJSX(source) {
       }finally{scope=undefined}
     }).join("");
   }
+  const rootLocals=new Set();
   function declaration(statement) {
     if(!ts.isVariableStatement(statement)||!(statement.declarationList.flags&ts.NodeFlags.Const))fail(statement);
     for(const entry of statement.declarationList.declarations){
@@ -96,10 +139,14 @@ export function readStaticJSX(source) {
     const statements=[...fn.body.statements];
     const last=statements.pop();
     if(!last||!ts.isReturnStatement(last)||!last.expression)fail(fn,"خروجی مستقیم JSX پیدا نشد.");
-    statements.forEach(declaration);
+    for(const statement of statements){
+      declaration(statement);
+      for(const entry of statement.declarationList.declarations)rootLocals.add(entry.name.text);
+    }
     return unwrap(last.expression);
   }
   const statements=source.statements.filter(s=>!ts.isEmptyStatement(s));
+  if(statements.length&&ts.isExpressionStatement(statements[0])&&ts.isStringLiteral(statements[0].expression)&&statements[0].expression.text==="use client")statements.shift();
   let exported;
   if(statements.length&&ts.isExportAssignment(statements.at(-1))){
     const statement=statements.pop();
@@ -126,6 +173,7 @@ export function readStaticJSX(source) {
   }else fail(source,"یک کامپوننت ثابت یا قطعه JSX لازم است.");
   let stylesheet;
   for(const statement of statements){
+    if(swiper.readImport(statement))continue;
     if(ts.isImportDeclaration(statement)&&statement.importClause&&statement.moduleSpecifier.text==="react")continue;
     // Keep only the relative asset name. Never resolve a designer's import on disk.
     if(ts.isImportDeclaration(statement)&&statement.importClause?.name&&!statement.importClause.namedBindings&&
@@ -146,8 +194,18 @@ export function readStaticJSX(source) {
       stylesheet=statement.moduleSpecifier.text;
       continue;
     }
+    const entry=ts.isVariableStatement(statement)&&statement.declarationList.flags&ts.NodeFlags.Const&&statement.declarationList.declarations.length===1
+      ?statement.declarationList.declarations[0]:undefined;
+    const fn=ts.isFunctionDeclaration(statement)?statement:entry?.initializer&&unwrap(entry.initializer);
+    const name=entry?.name??fn?.name;
+    if(fn&&(ts.isFunctionDeclaration(fn)||ts.isArrowFunction(fn))&&name&&ts.isIdentifier(name)&&/^[A-Z]/.test(name.text)){
+      if(helpers.has(name.text)||aliases.has(name.text)||constants.has(name.text))fail(name);
+      helpers.set(name.text,fn);
+      continue;
+    }
+    if(ts.isImportDeclaration(statement))fail(statement,"وابستگی پشتیبانی نمی‌شود. برای کارت ثابت، پوشهٔ طرح را انتخاب کنید یا کارت را در همین فایل تعریف کنید.");
     declaration(statement);
   }
   if(ts.isArrowFunction(root)||ts.isFunctionDeclaration(root)||ts.isFunctionExpression(root))root=component(root);
-  return {root,literal,fail,stylesheet,expand,inRow,aliases};
+  return {root,instantiate,literal,fail,stylesheet,expand,inRow,aliases,swiper};
 }

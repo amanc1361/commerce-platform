@@ -377,6 +377,7 @@ test('repeatable FAQ can be reordered, copied, edited and saved independently',a
   if(path.endsWith('/permissions'))data=['content.read','content.write'];
   if(path.endsWith('/manifest'))data={sections:[{type:'faq',label:'پرسش‌ها',blocks:true,fields:[{key:'title',type:'text',label:'عنوان بخش'}]}]};
   if(path.endsWith('/templates'))data=[template];
+  if(path.endsWith('/questions/preview'))data={token:'fixture'};
   if(path.endsWith('/questions/content')){
     template.document=route.request().postDataJSON().document;
     template.revision++;
@@ -384,12 +385,39 @@ test('repeatable FAQ can be reordered, copied, edited and saved independently',a
   }
   await route.fulfill({json:{data}});
  });
+ const origin=process.env.ADMIN_STOREFRONT_URL;
+ if(origin){
+   const inspector=ts.transpileModule(readFileSync("../packages/next-storefront/preview.tsx","utf8"),{
+     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+   }).outputText;
+   await page.route(origin+'/preview/**',route=>route.fulfill({contentType:'text/html; charset=utf-8',body:
+    `<section data-section-id="faq"><h2 data-commerce-field="title">سؤال‌ها</h2>
+       ${blocks.map(b=>`<details data-commerce-block="${b.id}"><summary data-commerce-block-field="title">${b.title}</summary><p data-commerce-block-field="text">${b.text}</p></details>`).join('')}
+     </section>
+     <script>
+       const exports={};
+       const require=()=>({useEffect:mount=>mount()});
+       ${inspector}
+       exports.CommercePreviewInspector({adminOrigin:${JSON.stringify(new URL(baseURL!).origin)}});
+     </script>`}));
+ }
  await page.goto('/admin/theme-content');
  await page.locator('.sf-builder-blocks').waitFor({state:'attached'});
  const settings=page.locator('.sf-builder-pane-tabs').getByRole('button',{name:'تنظیمات'});
  if(await settings.isVisible())await settings.click();
  const rows=page.locator('.sf-builder-blocks > [role=group]');
  await expect(rows).toHaveCount(2);
+ if(origin){
+   await page.locator('.sf-builder-toolbar').getByRole('button',{name:'پیش‌نمایش',exact:true}).click();
+   const iframe=page.frameLocator('.sf-builder-canvas iframe');
+   await iframe.getByText('مرجوعی').click();
+   await expect(rows.nth(1).locator('input')).toBeFocused();
+   const preview=page.locator('.sf-builder-pane-tabs').getByText('پیش‌نمایش',{exact:true});
+   if(await preview.isVisible())await preview.click();
+   await iframe.getByText('پاسخ دوم').click();
+   await expect(rows.nth(1).locator('textarea')).toBeFocused();
+   await rows.nth(1).locator('textarea').fill('پاسخ ویرایش‌شده');
+ }
  const action=(n:number,name:string)=>rows.nth(n).getByRole('button',{name,exact:true});
  await expect(action(0,'بالاتر')).toBeDisabled();
  await action(1,'بالاتر').click();
@@ -400,12 +428,19 @@ test('repeatable FAQ can be reordered, copied, edited and saved independently',a
  page.once('dialog',d=>d.dismiss());
  await action(1,'حذف مورد').click();
  await expect(rows).toHaveCount(3);
- await page.locator('.sf-builder-blocks').screenshot({path:'/tmp/repeated-'+info.project.name+'.png'});
+ const actions=rows.nth(1).locator('.sf-item-actions');
+ await actions.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+ await expect.poll(()=>actions.locator('button').evaluateAll(buttons=>buttons.every(button=>{
+   const rect=button.getBoundingClientRect();
+   return button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+ }))).toBe(true);
+ await page.screenshot({path:'/tmp/repeated-viewport-'+info.project.name+'.png'});
  await page.getByRole('button',{name:'ذخیره پیش‌نویس',exact:true}).click();
  await expect.poll(()=>template.revision).toBe(2);
  const saved=template.document.sections[0].blocks;
  expect(saved.map(b=>b.title)).toEqual(['مرجوعی','مرجوعی کالای معیوب','ارسال']);
  expect(new Set(saved.map(b=>b.id)).size).toBe(3);
  expect(saved[0].id).toBe('two');
+ if(origin)expect(saved.map(b=>b.text)).toEqual(['پاسخ ویرایش‌شده','پاسخ ویرایش‌شده','پاسخ اول']);
  expect(saved[2].id).toBe('one');
 });

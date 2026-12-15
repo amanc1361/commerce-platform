@@ -1,4 +1,4 @@
-"use strict";
+import {assetPath,statusNames,projectReport} from "./project-report.mjs";
 const byId=id=>document.getElementById(id);
 const source=byId("source"), files=byId("files"), slug=byId("slug"), title=byId("title");
 const error=byId("error"), review=byId("review"), done=byId("done"), empty=byId("empty");
@@ -46,6 +46,13 @@ byId("sample").onclick=()=>run(async()=>{
   files.value="";
   choose(sample.jsx.name);
   title.value="انتخاب هفته";
+  byId("selection").textContent=sample.jsx.name+" + "+sample.css.name;
+});
+for(const kind of ["slider","swiper"])byId(kind+"Sample").onclick=()=>run(async()=>{
+  sample=await request("/sample-"+kind);
+  files.value="";
+  choose(sample.jsx.name);
+  title.value="اسلایدر پیشنهادها";
   byId("selection").textContent=sample.jsx.name+" + "+sample.css.name;
 });
 async function selected(){
@@ -250,6 +257,32 @@ function canLeave(){
   const dirty=Object.keys(pending.edits).length||pending.result.fields.some(f=>titles[f.key]!==f.label);
   return !dirty||confirm("تغییرات ذخیره نشده‌اند. از آن‌ها صرف‌نظر می‌کنید؟");
 }
+function sliderMode(){
+  const enabled=byId("asSlider").value!=="no";
+  if(enabled&&pending.result.fields.some(f=>activeSource(f))){
+    byId("asSlider").value="no";
+    sliderMode();
+    error.hidden=false;
+    error.textContent="ابتدا اتصال فیلدها به دادهٔ زنده را بردارید. اسلایدها به مقدار ثابت نیاز دارند.";
+    return;
+  }
+  byId("layoutHelp").textContent=({
+    no:pending.result.canPreserve?"تعداد موارد ثابت می‌ماند. برای افزودن و جابه‌جایی، گزینهٔ مدیریت تعداد و ترتیب را انتخاب کنید.":"ساختار موارد برای تکرار یکسان نیست. با حفظ طرح، تعداد موارد ثابت می‌ماند.",
+    preserve:pending.result.swiper?"تنظیمات پشتیبانی‌شدهٔ Swiper حفظ می‌شوند. حرکت و دکمه‌ها را بعد از ذخیره در پیش‌نمایش کامل صفحه بررسی کنید.":"چیدمان و سبک‌های پشتیبانی‌شده حفظ می‌شوند. فروشنده می‌تواند موارد را اضافه، حذف و مرتب کند. جاوااسکریپت طرح اجرا نمی‌شود.",
+    yes:"تصاویر، متن و لینک‌ها منتقل می‌شوند. ظاهر و حرکت استاندارد کیت جایگزین طرح اصلی می‌شود."
+  })[byId("asSlider").value];
+  for(const input of inputs())input.readOnly=enabled||!!pending.result.builtin;
+  byId("fieldsTitle").textContent=enabled?"محتوای اسلایدها":pending.result.builtin?"محتوای بخش":"۲. نام فیلدها در پنل";
+  byId("fieldsHelp").textContent=enabled?"برای تغییر مقدار، فیلد را انتخاب کنید. نام ورودی‌ها در پنل اسلایدر ثابت است.":"برای ویرایش مقدار، نام فیلد را انتخاب کنید.";
+  byId("edit").hidden=true;
+}
+byId("asSlider").onchange=()=>{
+  sliderMode();
+  const enabled=byId("asSlider").value==="yes";
+  paths("paths",pending.result.files.filter(file=>!enabled||!file.endsWith(".css")));
+  refreshDesign();
+};
+byId("slideIndex").onchange=()=>refreshDesign();
 function present(data,result){
     mode(!!data.existing);
     byId("editHelp").textContent=result.builtin?
@@ -265,7 +298,20 @@ function present(data,result){
     byId("edit").hidden=true;
     byId("count").textContent=result.fields.length.toLocaleString("fa-IR")+" فیلد";
     byId("fields").replaceChildren(...result.fields.map(f=>row({...f,label:previous[f.key]??f.label})));
-    for(const input of inputs())input.readOnly=!!result.builtin;
+    byId("sliderChoice").hidden=!result.slideCount||!!data.existing;
+    byId("sliderCount").textContent=(result.slideCount||0).toLocaleString("fa-IR")+(result.markedSlider?" اسلاید شناسایی شد":" مورد تصویری مشابه پیدا شد");
+    byId("asSlider").options[0].hidden=!!result.swiper;
+    byId("asSlider").value=result.swiper?"preserve":"no";
+    if(result.swiper)byId("sliderCount").textContent="Swiper React · "+result.slideCount.toLocaleString("fa-IR")+" اسلاید";
+    byId("slideIndex").replaceChildren(...(result.preview.slides||[]).map((_,i)=>new Option("اسلاید "+(i+1).toLocaleString("fa-IR"),String(i))));
+    const original=byId("asSlider").querySelector('[value="preserve"]');
+    original.hidden=original.disabled=!result.canPreserve;
+    byId("asSlider").options[0].textContent=result.sliderOnly?"بیش از ۳۰ فیلد است. برای تبدیل انتخاب کنید":"حفظ طرح و ویرایش فیلدهای ثابت";
+    if(result.slideCount&&!data.existing){
+      sliderMode();
+      if(window.innerWidth<760)device.value="390";
+    }
+    else for(const input of inputs())input.readOnly=!!result.builtin;
     paths("paths",result.files);
     empty.hidden=true;
     review.hidden=false;
@@ -295,7 +341,7 @@ function prepareDownload({data,result,edits}){
   if(link.href)URL.revokeObjectURL(link.href);
   link.removeAttribute("href");
   byId("handoff").hidden=true;
-  if(!data.existing)return;
+  if(!data.existing||result.slider)return;
   const {theme,version,id,type}=result;
   const [kind,pageKey]=result.kind.split(":");
   const changes=result.fields.flatMap(({key,type,value:before,source})=>{
@@ -314,14 +360,16 @@ byId("apply").onclick=()=>{
   if(!pending||inputs().some(input=>!input.reportValidity()))return;
   run(async()=>{
     const {data,ticket}=pending;
-    const result=await request("/apply",{...data,ticket,edits:pending.edits,labels:labels()});
+    const slider=byId("asSlider").value!=="no",preserve=byId("asSlider").value==="preserve";
+    if(pending.result.sliderOnly&&!slider)throw Error("برای این تعداد فیلد، تبدیل به اسلایدر را انتخاب کنید یا طرح را به چند بخش کوچک‌تر تقسیم کنید.");
+    const result=await request("/apply",{...data,ticket,slider,preserve,edits:pending.edits,labels:labels()});
     prepareDownload(pending);
     pending=undefined;
     review.hidden=true;
     done.hidden=false;
     mode(false);
     byId("success").textContent=data.existing?(result.files.length?"تغییرات بخش ذخیره شد":"تغییری برای ذخیره وجود نداشت"):"بخش به قالب محلی اضافه شد";
-    byId("result").textContent="«"+(data.label??entries.find(e=>e.id===data.id&&e.kind===data.kind)?.label)+"» با "+result.fields.length.toLocaleString("fa-IR")+" فیلد قابل ویرایش";
+    byId("result").textContent="«"+(data.label??entries.find(e=>e.id===data.id&&e.kind===data.kind)?.label)+"» با "+(result.slider?result.slideCount.toLocaleString("fa-IR")+" اسلاید قابل مدیریت":result.fields.length.toLocaleString("fa-IR")+" فیلد قابل ویرایش");
     paths("saved",result.files);
     source.reset();
     byId("kind").value=data.kind;
@@ -408,6 +456,13 @@ function showDesign({fields,preview:{tree,css,images}}){
   onFieldFocus=e=>{
     const key=e.target.name;
     if(!key)return;
+    if(!byId("slidePreview").hidden){
+      const index=pending.result.preview.slides.findIndex(row=>Object.values(row).includes(key));
+      if(index>=0&&byId("slideIndex").selectedIndex!==index){
+        byId("slideIndex").selectedIndex=index;
+        refreshDesign();
+      }
+    }
     selectField(key);
     mark(key);
   };
@@ -461,7 +516,7 @@ function selectField(key){
   edit.hidden=false;
   edit.dataset.key=key;
   byId("editing").textContent=labels()[key]||field.label;
-  byId("bindingLabel").hidden=!field.options.length;
+  byId("bindingLabel").hidden=!field.options.length||byId("asSlider").value!=="no";
   binding.replaceChildren(new Option(image?"عکس ثابت":"متن ثابت",""),...field.options.map(o=>new Option(o.label,o.key)));
   binding.value=linked?.key||"";
   byId("sourceHint").textContent=linked?(
@@ -535,7 +590,15 @@ function refreshDesign(){
 
   });
   byId("sampleNotice").hidden=!fields.some(f=>f.connected);
-  showDesign({fields,preview:{...result.preview,images}});
+  const selected=byId("asSlider").value==="yes"&&result.preview.slides?.[Number(byId("slideIndex").value)];
+  byId("slidePreview").hidden=!selected;
+  if(selected){
+    const text=(tag,field)=>({tag,field,attrs:{},style:{},children:[{text:field,before:"",after:""}]});
+    const tree=[{tag:"img",field:selected.image,attrs:{},style:{width:"100%",maxHeight:"390px",objectFit:"contain",display:"block"},children:[]}];
+    if(selected.title||selected.alt)tree.push(text("strong",selected.title||selected.alt));
+    if(selected.text)tree.push(text("p",selected.text));
+    showDesign({fields,preview:{tree,images,css:""}});
+  }else showDesign({fields,preview:{...result.preview,images}});
   byId("resetEdit").hidden=!Object.hasOwn(edits,edit.dataset.key);
 }
 byId("fields").addEventListener("focusin",event=>onFieldFocus?.(event));
@@ -554,21 +617,8 @@ byId("resetEdit").onclick=()=>{
 };
 function originalImage(field){
   if(!pending.assets||!field)return;
-  try{
-    const {files,directory,html}=pending.assets;
-    const path=decodeURIComponent(field.value.split(/[?#]/)[0]);
-    if(/^\/(?!\/)/.test(path))return files.get("public"+path)??(html?files.get(path.slice(1)):undefined);
-    if(!path||path.startsWith("/")||/[:\\]/.test(path))return;
-    const parts=[];
-    for(const segment of (directory+path).split("/")){
-      if(!segment||segment===".")continue;
-      if(segment===".."){
-        if(!parts.length)return;
-        parts.pop();
-      }else parts.push(segment);
-    }
-    return files.get(parts.join("/"));
-  }catch{return}
+  const {files,directory,html}=pending.assets;
+  return files.get(assetPath(field.value,directory,html,key=>files.has(key)));
 }
 byId("projectImage").onclick=()=>usePhoto(originalImage(pending.result.fields.find(f=>f.key===edit.dataset.key)));
 photo.onchange=()=>{
@@ -616,9 +666,9 @@ function usePhotos(entries){
 // local server receives text, never a path for opening a file on the machine.
 const folder=byId("folder"),projectCount=byId("projectCount"),filter=byId("projectFilter");
 const results=byId("projectResults");
-const statusNames={convertible:"قابل تبدیل",connected:"متصل به همین کیت",manual:"بررسی دستی",other:"بدون بخش نمایشی"};
+const downloadReport=byId("downloadReport");
 filter.onchange=()=>{
-  for(const row of results.children)row.hidden=!!filter.value&&row.dataset.status!==filter.value;
+  for(const row of results.children)row.hidden=filter.value==="missing"?!row.dataset.missing:!!filter.value&&row.dataset.status!==filter.value;
 };
 function reportItem(name,result,select){
   const row=document.createElement("article");
@@ -637,7 +687,12 @@ function reportItem(name,result,select){
   const note=document.createElement("small");
   const match=library?.pages.find(p=>p.kind===result.entry?.kind);
   note.textContent=result.reason||[match?pageLabel(match):"",result.entry?.label,result.count.toLocaleString("fa-IR")+" فیلد",
-    result.images?result.images.toLocaleString("fa-IR")+" تصویر":""].filter(Boolean).join(" · ");
+    result.slideCount?(result.swiper?"Swiper · ":"")+result.slideCount.toLocaleString("fa-IR")+" اسلاید قابل تبدیل":result.images?result.images.toLocaleString("fa-IR")+" تصویر":""].filter(Boolean).join(" · ");
+  if(result.dependencies?.length)note.textContent+=" · با "+result.dependencies.join("، ");
+  if(result.unavailable?.length){
+    row.dataset.missing="yes";
+    note.textContent+=" · عکس را جایگزین کنید یا پوشهٔ کامل را انتخاب کنید — "+result.unavailable.join("، ");
+  }
   info.append(note);
   if(select){
     const button=document.createElement("button");
@@ -665,11 +720,11 @@ folder.onchange=()=>run(async()=>{
   await inspectFiles(selected);
 });
 async function inspectFiles(selected){
-  filter.hidden=true;
+  filter.hidden=downloadReport.hidden=true;
   filter.value="";
   results.replaceChildren();
   const candidates=[...selected].filter(([name])=>!/\.(?:css|png|jpe?g|webp)$/i.test(name));
-  const counts={convertible:0,connected:0,manual:0,other:0};
+  const items=[];
   for(const [index,[name,file]] of candidates.entries()){
     projectCount.textContent="بررسی فایل "+(index+1).toLocaleString("fa-IR")+" از "+candidates.length.toLocaleString("fa-IR");
     let result,sheet;
@@ -685,8 +740,22 @@ async function inspectFiles(selected){
         if(sheet.size+file.size>1048576)throw Error("حجم فایل‌ها بیش از یک مگابایت است.");
         result=await request("/inspect",await read());
       }
+      const parts=[];
+      let size=file.size+(sheet?.size??0);
+      while(result.status==="parts"){
+        const dir=name.slice(0,name.lastIndexOf("/")+1);
+        for(const paths of result.choices){
+          const matches=paths.filter(path=>selected.has(dir+path));
+          if(matches.length!==1){parts.push(null);continue}
+          const part=selected.get(dir+matches[0]);
+          size+=part.size;
+          if(size>1048576)throw Error("مجموع فایل‌ها بیش از یک مگابایت است.");
+          parts.push({name:matches[0],text:await part.text()});
+        }
+        result=await request("/inspect",{...await read(),parts});
+      }
     }catch(e){result={status:"manual",reason:e.message}}
-    counts[result.status]++;
+
     let select;
     if(result.status==="connected")select=async()=>{
       const data={existing:true,kind:result.entry.kind,id:result.entry.id};
@@ -697,6 +766,7 @@ async function inspectFiles(selected){
     };
     if(result.status==="convertible")select=async()=>{
       const input=await read();
+      if(result.combined)input.jsx.text=result.combined;
       mode(false);
       choose(file.name);
       selectedAssets={files:selected,directory:name.slice(0,name.lastIndexOf("/")+1),html:/\.html?$/i.test(name)};
@@ -707,11 +777,19 @@ async function inspectFiles(selected){
       title.focus();
       title.select();
     };
-    reportItem(name,result,select);
+    items.push({name,...result,select});
   }
-  projectCount.textContent=candidates.length?Object.entries(counts).filter(([,n])=>n)
-    .map(([status,n])=>n.toLocaleString("fa-IR")+" "+statusNames[status]).join("  ·  "):"فایل طراحی پیدا نشد. پوشهٔ دیگری انتخاب کنید.";
-  filter.hidden=!candidates.length;
+  const report=projectReport(items,key=>selected.has(key));
+  report.files.forEach((file,i)=>reportItem(file.name,{...items[i],...file},items[i].select));
+  projectCount.textContent=report.summary||"فایل طراحی پیدا نشد. پوشهٔ دیگری انتخاب کنید.";
+  filter.hidden=downloadReport.hidden=!items.length;
+  downloadReport.onclick=()=>{
+    const link=document.createElement("a");
+    link.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"}));
+    link.download="commerce-review.json";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  };
 }
 
 // Full storefront preview is served by a separate loopback origin. Only the
@@ -806,7 +884,9 @@ window.addEventListener("message",e=>{
     const result=await request("/review",data);
     byId("location").textContent=pageSelect.selectedOptions[0].text+" · "+entry.label;
     present(data,result);
-    input=inputs().find(i=>i.name===e.data.field);
+    const key=result.slider?result.fields.find(field=>
+      field.blockId===e.data.blockId&&field.blockField===e.data.blockField)?.key:e.data.field;
+    input=inputs().find(i=>i.name===key);
   }).then(()=>{
     if(input?.isConnected){
       input.focus({preventScroll:true});

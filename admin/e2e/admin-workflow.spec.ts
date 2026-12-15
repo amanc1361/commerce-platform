@@ -245,8 +245,12 @@ test("order tools follow the panel layout and reveal print actions after selecti
   await page.goto("/admin/orders");
   await expect(page.locator(".orders-workspace tbody tr")).toHaveCount(4);
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await expect(page.locator("#orders h1")).toHaveCount(1);
+  await expect(page.locator(".admin-saved-views")).toHaveCount(0);
+  await page.getByLabel("وضعیت سفارش",{exact:true}).selectOption("paid");
+  await expect(page.locator(".admin-saved-views > button")).toBeVisible();
   const geometry = await page.evaluate(() => {
-    const heading = document.querySelector(".admin-page-heading")!.getBoundingClientRect();
+    const heading = document.querySelector("#orders h1")!.getBoundingClientRect();
     const topbar = document.querySelector(".admin-topbar")!.getBoundingClientRect();
     const panel = document.querySelector(".orders-workspace .inventory-register")!.getBoundingClientRect();
     const tools = document.querySelector(".admin-order-tools")!.getBoundingClientRect();
@@ -260,6 +264,7 @@ test("order tools follow the panel layout and reveal print actions after selecti
   expect(geometry.border).toBe("solid");
   expect(geometry.height).toBeGreaterThanOrEqual(36);
   expect(geometry.overflow).toBeLessThanOrEqual(1);
+  await page.getByLabel("وضعیت سفارش",{exact:true}).selectOption("");
   await expect(page.locator(".admin-order-preparation")).toHaveCount(0);
   await page.screenshot({ path: `/tmp/dyson-orders-fixed-${info.project.name}.png`, fullPage: true });
   await page.getByRole("checkbox", { name: "انتخاب سفارش 4", exact: true }).check();

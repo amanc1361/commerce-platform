@@ -154,10 +154,23 @@ func (t *imageTransfer) document(q storefront.Queryer, d *storefront.Document, s
 	if err != nil {
 		return err
 	}
+	return t.transferSections(d, m, selected)
+}
+
+func (t *imageTransfer) transferSections(d *storefront.Document, m storefront.Manifest, selected bool) error {
 	for _, section := range d.Sections {
 		for _, def := range m.Definitions() {
 			if def.Type != section.Type {
 				continue
+			}
+			if def.BlockImages {
+				for i, block := range section.Blocks {
+					dest, e := t.preserve(block.Image, selected)
+					if e != nil {
+						return fmt.Errorf("تصویر اسلاید %s.%s منتقل نشد. %w", section.ID, block.ID, e)
+					}
+					section.Blocks[i].Image = dest
+				}
 			}
 			for _, f := range def.Fields {
 				value := section.Settings[f.Key]

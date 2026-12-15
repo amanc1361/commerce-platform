@@ -40,11 +40,11 @@ export function AdminStoreSettings({initialArea, editor}:{initialArea?:string;ed
     return ()=>node?.close();
   },[]);
   const {features}=useStorefrontFeatures();
-  const [section, setSection] = useState<"profile" | "shipping" | "images">(initialArea==="images"?"images":"profile");
+  const [section, setSection] = useState<"profile" | "shipping" | "images">(initialArea==="shipping"?"shipping":initialArea==="images"?"images":"profile");
   const permissions = useAdminPermissions();
   const canWrite = permissions.includes("settings.write");
   const [profile, setProfile] = useState<Profile>();
-  const [shippingOpened,setShippingOpened]=useState(false);
+  const [shippingOpened,setShippingOpened]=useState(initialArea==="shipping");
   const guard=useGuardedNavigation();
   const area=focus?(focus==="announcement"?"announcement":["menu","footer","contact"].includes(focus)?"menu":"profile"):initialArea&&["images","menu","announcement"].includes(initialArea)?initialArea:"";
   const [saved,setSaved]=useState<Profile>();
