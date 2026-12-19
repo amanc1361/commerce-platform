@@ -77,7 +77,7 @@ export async function completeProduct(task:PendingProduct,files:Files,status:(te
     await checkpoint(task);
   })();
   if(task.seo){
-    await api(path+"/seo",{method:"PUT",body:JSON.stringify(task.seo)});
+    await api(path+"/seo",{method:"PUT",body:JSON.stringify({...task.seo,revision:task.seo.revision??0})});
     task.seo=null;
     await checkpoint(task);
   }

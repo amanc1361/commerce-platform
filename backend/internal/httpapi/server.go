@@ -66,7 +66,7 @@ func (s *Server) Router(origin string) http.Handler {
 // RouteTree exposes the same route registry to offline contract tooling.
 func (s *Server) RouteTree() chi.Router {
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer, middleware.Timeout(15*time.Second), securityHeaders)
+	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer, restoreReadOnly, requestTimeout, securityHeaders)
 	r.Get("/healthz", s.health)
 	r.Get("/readyz", s.ready)
 	r.Get("/media/*", s.serveMedia)
@@ -132,6 +132,7 @@ func (s *Server) RouteTree() chi.Router {
 			r.Get("/orders/{id}", s.order)
 			r.Get("/orders/{id}/fulfillments", s.customerFulfillments)
 			r.Get("/purchases/{itemID}/downloads/{fileID}", s.customerDownload)
+			r.Head("/purchases/{itemID}/downloads/{fileID}", s.customerDownload)
 			r.Post("/orders/{id}/payment", s.retryOrderPayment)
 			r.Post("/orders/{id}/returns", s.createReturn)
 			r.Get("/returns", s.customerReturns)
@@ -155,6 +156,8 @@ func (s *Server) RouteTree() chi.Router {
 			r.Get("/permissions", s.myAdminPermissions)
 			r.With(s.requireAnyPermission("analytics.read")).Get("/operations/outbox", s.adminOutbox)
 			r.With(s.requireAnyPermission("settings.write")).Post("/operations/outbox/{id}/retry", s.retryOutbox)
+			r.With(s.requireAnyPermission("settings.write"), s.requireAnyPermission("refunds.write")).Post("/operations/payments/{id}/reconcile", s.reconcilePayment)
+			r.With(s.requireAnyPermission("settings.write"), s.requireAnyPermission("refunds.write")).Get("/operations/payment-reconciliations", s.paymentReconciliations)
 			r.Get("/views/{section}", s.adminSavedViews)
 			r.Post("/views/{section}", s.adminSavedViews)
 			r.Delete("/views/{section}/{id}", s.adminSavedViews)
@@ -231,6 +234,9 @@ func (s *Server) RouteTree() chi.Router {
 
 			r.With(s.requireAnyPermission("imports.read")).Get("/imports", s.adminImports)
 			r.With(s.requireAnyPermission("imports.write")).Post("/imports", s.adminCreateImport)
+			r.With(s.requireAnyPermission("imports.write")).Post("/imports/sheet-snapshot", s.sheetSnapshot)
+			r.With(s.requireAnyPermission("imports.write")).Get("/imports/sheet-fields", s.sheetFields)
+			r.With(s.requireAnyPermission("imports.write")).Post("/imports/media", s.uploadMedia)
 			r.With(s.requireAnyPermission("orders.read")).Get("/orders", s.adminOrders)
 			r.With(s.requireAnyPermission("orders.write")).Post("/orders", s.adminCreateManualOrder)
 			r.With(s.requireAnyPermission("orders.write")).Get("/order-products", s.adminOrderProducts)

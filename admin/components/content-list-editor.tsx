@@ -1,4 +1,5 @@
 "use client";
+import type {FieldDefinition} from "@commerce/storefront-contract";
 import {useEffect,useRef,useState} from "react";
 import {ImagePlus,ArrowUp,ArrowDown,Trash2,Plus,Copy} from "lucide-react";
 import {contentListCellID} from "@/lib/content-control-id";
@@ -6,7 +7,7 @@ import {publicMediaUrl} from "@/lib/media-url";
 import {EditorialImagePicker} from "./editorial-image-picker";
 import {uploadContentImage} from "./studio-content";
 import {useNavigationGuard} from "./admin-navigation-guard";
-export type ListItemField={key:string;label:string;type:string;required?:boolean;options?:string[];min?:number;max?:number};
+export type ListItemField={key:string;label:string;type:FieldDefinition["type"];required?:boolean;options?:string[];min?:number;max?:number};
 export type ContentListField={key:string;label:string;item_fields?:ListItemField[];required?:boolean;min?:number;max?:number};
 export function ContentListEditor({id,definition,value,onChange,onBusy,mediaURL,presentation}:{id:string;definition:ContentListField;value:string;onChange:(value:string)=>void;onBusy?:(busy:boolean)=>void;mediaURL?:(value:string)=>string;presentation?:"slides"}){
  const [error,setError]=useState(""),[uploading,setUploading]=useState("");

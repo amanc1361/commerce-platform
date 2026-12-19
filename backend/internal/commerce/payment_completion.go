@@ -20,8 +20,8 @@ func (s *Service) CompletePayment(ctx context.Context, authority string, success
 	}
 	defer tx.Rollback(ctx)
 	var id string
-	err = tx.QueryRow(ctx, `SELECT p.id::text,o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),o.created_at
-		FROM payments p JOIN orders o ON o.id=p.order_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id WHERE p.authority=$1 FOR UPDATE OF o`, authority).Scan(&id, &o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.WalletRial, &o.ShippingMethod, &o.CreatedAt)
+	err = tx.QueryRow(ctx, `SELECT p.id::text,o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),o.shipping_pay_on_delivery,o.created_at
+		FROM payments p JOIN orders o ON o.id=p.order_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id WHERE p.authority=$1 FOR UPDATE OF o`, authority).Scan(&id, &o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.WalletRial, &o.ShippingMethod, &o.ShippingPayOnDelivery, &o.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return o, ErrNotFound
 	}
@@ -89,12 +89,17 @@ func failPaymentAttempt(ctx context.Context, tx pgx.Tx, orderID, id string) (str
 func (s *Service) VerifyPendingPayment(ctx context.Context, id string) (string, error) {
 	var authority, provider, status, orderID, orderStatus string
 	var amount int64
-	err := s.DB.QueryRow(ctx, `SELECT p.authority,pp.code,p.amount_rial,p.status,o.id::text,o.status FROM payments p JOIN payment_providers pp ON pp.id=p.provider_id JOIN orders o ON o.id=p.order_id WHERE p.id=$1`, id).Scan(&authority, &provider, &amount, &status, &orderID, &orderStatus)
+	var credentials []byte
+	err := s.DB.QueryRow(ctx, `SELECT p.authority,pp.code,p.amount_rial,p.status,o.id::text,o.status,p.credential_snapshot FROM payments p JOIN payment_providers pp ON pp.id=p.provider_id JOIN orders o ON o.id=p.order_id WHERE p.id=$1`, id).Scan(&authority, &provider, &amount, &status, &orderID, &orderStatus, &credentials)
 	if err != nil || status != "pending" {
 		return orderStatus, err
 	}
 	var verifyErr error
 	if verifier, ok := s.Payment.(interface {
+		VerifyPaymentSnapshot(context.Context, string, string, string, int64, []byte) error
+	}); ok {
+		verifyErr = verifier.VerifyPaymentSnapshot(ctx, id, provider, authority, amount, credentials)
+	} else if verifier, ok := s.Payment.(interface {
 		VerifyForProvider(context.Context, string, string, int64) error
 	}); ok {
 		verifyErr = verifier.VerifyForProvider(ctx, provider, authority, amount)
@@ -123,6 +128,12 @@ func (s *Service) VerifyPendingPayment(ctx context.Context, id string) (string, 
 		// Historical orders can have multiple gateway sessions. Keep a second
 		// verified charge visible for reconciliation without selling stock again.
 		if verifyErr == nil {
+			if _, err = tx.Exec(ctx, `UPDATE payments SET provider_response=COALESCE(provider_response,'{}')||'{"observed_success":true}'::jsonb,updated_at=now() WHERE id=$1`, id); err != nil {
+				return "", err
+			}
+			if err = tx.Commit(ctx); err != nil {
+				return "", err
+			}
 			return "", fmt.Errorf("additional verified payment %s for order %s requires reconciliation", id, orderID)
 		}
 		_, err = tx.Exec(ctx, `UPDATE payments SET status='failed',updated_at=now() WHERE id=$1`, id)

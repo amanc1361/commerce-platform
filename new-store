@@ -13,6 +13,6 @@ cp -a "$(dirname "$0")/deploy/template/." "$dir/"
 if [[ $shop != "$admin" ]]; then cp "$(dirname "$0")/deploy/Caddyfile.admin-domain" "$dir/Caddyfile"; fi
 project="shop-$(printf %s "$2" | sha256sum | cut -c1-12)"
 printf 'STORE_PROJECT_NAME=%s\nSHOP_DOMAIN=%s\nADMIN_DOMAIN=%s\nACME_EMAIL=%s\n' "$project" "$shop" "$admin" "$email" > "$dir/store.env"
-(cd "$dir" && sha256sum store compose.yaml Caddyfile .gitignore compose.shared.yaml Caddyfile.shared configure-shared.py > .platform-template.sha256)
+(cd "$dir" && sha256sum store compose.yaml Caddyfile .gitignore compose.shared.yaml Caddyfile.shared configure-shared.py backup-store.py restore-store.py > .platform-template.sha256)
 git -C "$dir" init -q -b main
 echo "Created $dir. Run ./store pin CORE_PACKAGE RELEASE STOREFRONT_IMAGE in that repository."

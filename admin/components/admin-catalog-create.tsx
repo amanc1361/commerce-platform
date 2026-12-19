@@ -202,7 +202,7 @@ export function AdminCatalogCreate({ initial,reset,onBack, onProductCreated,onNe
       await backup.begin();
       sent=true;
       const created = await api<{ id: string; replayed?:boolean }>("/admin/products", { method: "POST", headers:{"Idempotency-Key":"product-"+suffix}, body: JSON.stringify({
-        kind,name: data.get("name"), slug: data.get("slug") || `product-${suffix}`, model: data.get("model"),
+        kind,revision:0,name: data.get("name"), slug: data.get("slug") || `product-${suffix}`, model: data.get("model"),
         brand_id: data.get("brand_id") || null, category_id: categoryId || null, state: "draft",
         ...(data.has("category_values") ? {attributes:JSON.parse(String(data.get("category_values")))} : {}),
         short_description: shortDescription, description, weight_grams: weight,
@@ -236,7 +236,7 @@ export function AdminCatalogCreate({ initial,reset,onBack, onProductCreated,onNe
               if(created.replayed){
                 const current=await api<import("./admin-catalog-manager").Product>("/admin/products/"+task.id,{cache:"no-store"});
                 if(current.id!==task.id||current.state!=="draft"||current.name.trim()!==name.trim()||
-                  current.media.length||Object.values(current.seo).some(Boolean)||Object.values(current.service_info??{}).some(Boolean)){
+                  current.media.length||Object.entries(current.seo).some(([key,value])=>key!=="revision"&&Boolean(value))||Object.values(current.service_info??{}).some(Boolean)){
                   throw new Error("محصول قبلاً ثبت و ویرایش شده است. برای جلوگیری از بازنویسی، آن را دستی بررسی کنید.");
                 }
               }
@@ -255,7 +255,7 @@ export function AdminCatalogCreate({ initial,reset,onBack, onProductCreated,onNe
           try {
             setMessage("در حال بررسی و انتشار محصول…");
             await api(`/admin/products/${created.id}`, { method: "PATCH", body: JSON.stringify({
-              name: data.get("name"), slug: data.get("slug") || `product-${suffix}`, model: data.get("model"), brand_id: data.get("brand_id") || null,
+              revision:0,name: data.get("name"), slug: data.get("slug") || `product-${suffix}`, model: data.get("model"), brand_id: data.get("brand_id") || null,
               primary_category_id: categoryId, state: "active", short_description: shortDescription, description,
               category_ids: [categoryId],
             }) });

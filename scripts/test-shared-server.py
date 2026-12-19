@@ -31,9 +31,9 @@ class SharedTests(unittest.TestCase):
    Path("store.lock.env").write_text("".join(key+"=sha256:"+"a"*64+"\n" for key in ("BACKEND_IMAGE", "ADMIN_IMAGE", "STOREFRONT_IMAGE")))
   bin_path=Path('bin');bin_path.mkdir()
   docker=bin_path/'docker'
-  docker.write_text('#!/usr/bin/env python3\nimport sys, json\nfrom pathlib import Path\nwith Path("docker-calls.jsonl").open("a") as f: f.write(json.dumps(sys.argv[1:])+"\\n")\nif "pg_dump" in " ".join(sys.argv): print("mock dump")\n')
+  docker.write_text('#!/usr/bin/env python3\nimport sys,json\nfrom pathlib import Path\nwith Path("docker-calls.jsonl").open("a") as f:f.write(json.dumps(sys.argv[1:])+"\\n")\nif "pg_dump" in " ".join(sys.argv):print("mock dump")\nif "wget" in sys.argv:print(json.dumps({"data":{"epoch":"test-store"}}))\n')
   docker.chmod(0o700)
-  curl=bin_path/'curl';curl.write_text('#!/bin/sh\nexit 0\n');curl.chmod(0o700)
+  curl=bin_path/'curl';curl.write_text('#!/usr/bin/env python3\nimport sys,json\nif any("storefront/revision" in arg for arg in sys.argv):print(json.dumps({"data":{"epoch":"test-store"}}))\n');curl.chmod(0o700)
   env={**os.environ,'PATH':str(bin_path.resolve())+os.pathsep+os.environ['PATH']}
   subprocess.run(['bash','store','install'],env=env,check=True)
   calls=[json.loads(line) for line in Path('docker-calls.jsonl').read_text().splitlines()]

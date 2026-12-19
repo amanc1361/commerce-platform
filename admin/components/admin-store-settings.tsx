@@ -72,7 +72,7 @@ export function AdminStoreSettings({initialArea, editor}:{initialArea?:string;ed
         setStatus("تنظیمات فروشگاه هم‌زمان تغییر کرده است. این پنجره را ببندید و دوباره باز کنید.");
         return;
       }
-      const result=await api<Profile>("/admin/store-profile", { method: "PUT", body: JSON.stringify(profile) });
+      const result=await api<Profile>("/admin/store-profile", { method: "PUT", body: JSON.stringify({...profile,revision:saved?.revision??0}) });
       setProfile(result);setSaved(result);editor?.saved();
       setStatus(area?"تغییرات فروشگاه ذخیره شد.":"شناسنامه فروشگاه ذخیره شد.");
     } catch (error) {

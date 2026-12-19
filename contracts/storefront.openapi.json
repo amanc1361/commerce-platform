@@ -1027,7 +1027,7 @@
     },
     "/admin/storefront/imports/{id}/{action}": {
       "post": {
-        "summary": "Queue preparation, activation or rollback. Requires content.write.",
+        "summary": "Queue scoped preparation, activation or rollback. Requires content.write and worker >=0.5.0.",
         "security": [
           {
             "bearerAuth": []
@@ -1044,7 +1044,7 @@
             "description": "Administrator with settings.write required"
           },
           "409": {
-            "description": "Immutable version or conflicting state"
+            "description": "Conflicting state, scope differs from prepared preview, or worker upgrade required"
           },
           "422": {
             "description": "Invalid package or scope"
@@ -1101,12 +1101,15 @@
                           "pattern": "^page:[A-Za-z0-9_-]{1,80}$"
                         }
                       ]
-                    }
+                    },
+                    "maxItems": 100,
+                    "description": "Selected pages for both preparation and activation; activation cannot replace the prepared selection."
                   }
                 }
               }
             }
-          }
+          },
+          "description": "prepare and activate require 1-100 unique scope entries. activate must use exactly the scope of the prepared preview; changing scope requires prepare again. rollback ignores scope. Operations remain queued during post-commit HTML checks; a failed activation queues guarded rollback."
         }
       }
     },
@@ -1123,7 +1126,7 @@
         ],
         "responses": {
           "200": {
-            "description": "data.online indicates whether the configured worker has a recent heartbeat"
+            "description": "data.online indicates a recent heartbeat; data.scoped_preview requires worker >=0.5.0 for scoped preparation and post-commit page checks"
           },
           "403": {
             "description": "Administrator with settings.write required"

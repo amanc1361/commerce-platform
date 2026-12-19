@@ -87,7 +87,7 @@ try:
     migrate(upgrade)
     assert sql("SELECT on_hand,price_rial FROM inventory JOIN variant_prices USING(variant_id) WHERE variant_id='10000000-0000-4000-8000-000000000002'", upgrade) == "7|490000"
     print("Upgrade from migration 35 preserved inventory and prices", flush=True)
-    packages = sorted({test.parent for test in (backend / "internal").rglob("*_test.go") if "TEST_DATABASE_URL" in test.read_text()})
+    packages = sorted({test.parent for tree in ("internal", "cmd") for test in (backend / tree).rglob("*_test.go") if "TEST_DATABASE_URL" in test.read_text()})
     for index, package in enumerate(packages):
         database = create("package_" + str(index), base)
         name = "./" + str(package.relative_to(backend))

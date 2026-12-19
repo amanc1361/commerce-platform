@@ -18,11 +18,13 @@ type AdminService struct{ db *pgxpool.Pool }
 
 var ErrInventoryBelowReserved = errors.New("inventory cannot be lower than reserved quantity")
 var ErrInvalidRelatedProduct = errors.New("invalid related product")
+var ErrConcurrentEdit = errors.New("the record has changed since it was opened")
 var ErrPrimaryImageRequired = errors.New("active product requires a primary image")
 
 func NewAdminService(db *pgxpool.Pool) *AdminService { return &AdminService{db: db} }
 
 type AdminProduct struct {
+	Revision          int64                     `json:"revision"`
 	Kind              string                    `json:"kind"`
 	ServiceInfo       domain.ProductServiceInfo `json:"service_info"`
 	ID                string                    `json:"id"`
@@ -42,6 +44,7 @@ type AdminProduct struct {
 }
 
 type AdminProductSEO struct {
+	Revision     *int64 `json:"revision"`
 	Title        string `json:"title"`
 	Description  string `json:"description"`
 	CanonicalURL string `json:"canonical_url"`
@@ -86,6 +89,7 @@ type ProductAttributeValue struct {
 }
 
 type ProductUpdate struct {
+	Revision          *int64
 	Slug              string
 	Name              string
 	Model             string
@@ -113,13 +117,14 @@ type VariantInput struct {
 
 func (s *AdminService) Product(ctx context.Context, id string) (AdminProduct, error) {
 	var p AdminProduct
-	err := s.db.QueryRow(ctx, `SELECT id::text,slug,name,COALESCE(model,''),COALESCE(brand_id::text,''),COALESCE(primary_category_id::text,''),COALESCE(short_description,''),COALESCE(description,''),state::text,service_info,kind FROM products WHERE id=$1`, id).
-		Scan(&p.ID, &p.Slug, &p.Name, &p.Model, &p.BrandID, &p.PrimaryCategoryID, &p.ShortDescription, &p.Description, &p.State, &p.ServiceInfo, &p.Kind)
+	err := s.db.QueryRow(ctx, `SELECT id::text,slug,name,COALESCE(model,''),COALESCE(brand_id::text,''),COALESCE(primary_category_id::text,''),COALESCE(short_description,''),COALESCE(description,''),state::text,service_info,kind,revision FROM products WHERE id=$1`, id).
+		Scan(&p.ID, &p.Slug, &p.Name, &p.Model, &p.BrandID, &p.PrimaryCategoryID, &p.ShortDescription, &p.Description, &p.State, &p.ServiceInfo, &p.Kind, &p.Revision)
 	if err != nil {
 		return p, err
 	}
-	err = s.db.QueryRow(ctx, `SELECT COALESCE(title,''),COALESCE(description,''),COALESCE(canonical_url,''),COALESCE(robots,''),COALESCE(og_image_url,'') FROM seo_metadata WHERE product_id=$1`, id).
-		Scan(&p.SEO.Title, &p.SEO.Description, &p.SEO.CanonicalURL, &p.SEO.Robots, &p.SEO.OGImageURL)
+	p.SEO.Revision = new(int64)
+	err = s.db.QueryRow(ctx, `SELECT COALESCE(title,''),COALESCE(description,''),COALESCE(canonical_url,''),COALESCE(robots,''),COALESCE(og_image_url,''),revision FROM seo_metadata WHERE product_id=$1`, id).
+		Scan(&p.SEO.Title, &p.SEO.Description, &p.SEO.CanonicalURL, &p.SEO.Robots, &p.SEO.OGImageURL, &p.SEO.Revision)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return p, err
 	}
@@ -217,12 +222,12 @@ func (s *AdminService) UpdateProduct(ctx context.Context, id string, in ProductU
 			}
 		}
 	}
-	tag, err := tx.Exec(ctx, `UPDATE products SET slug=$2,name=$3,model=NULLIF($4,''),brand_id=$5,primary_category_id=$6,short_description=NULLIF($7,''),description=NULLIF($8,''),state=$9::product_state,published_at=CASE WHEN $9::text='active' THEN COALESCE(published_at,now()) ELSE published_at END,updated_at=now() WHERE id=$1`, id, in.Slug, in.Name, in.Model, in.BrandID, in.PrimaryCategoryID, in.ShortDescription, in.Description, in.State)
+	tag, err := tx.Exec(ctx, `UPDATE products SET slug=$2,name=$3,model=NULLIF($4,''),brand_id=$5,primary_category_id=$6,short_description=NULLIF($7,''),description=NULLIF($8,''),state=$9::product_state,published_at=CASE WHEN $9::text='active' THEN COALESCE(published_at,now()) ELSE published_at END,updated_at=now() WHERE id=$1 AND ($10::bigint IS NULL OR revision=$10)`, id, in.Slug, in.Name, in.Model, in.BrandID, in.PrimaryCategoryID, in.ShortDescription, in.Description, in.State, in.Revision)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() != 1 {
-		return pgx.ErrNoRows
+		return ErrConcurrentEdit
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM product_categories WHERE product_id=$1`, id); err != nil {
 		return err

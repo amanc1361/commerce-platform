@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import hashlib,pathlib,sys,zipfile
 root=pathlib.Path(sys.argv[1])
-allowed_root={'.env','compose.yaml','Caddyfile','credentials.txt','README.fa.md','AI-INSTRUCTIONS.md','manifest.json','verification.json','images.tar.gz','SHA256SUMS'}
+allowed_root={'.env','compose.yaml','Caddyfile','credentials.txt','README.fa.md','AI-INSTRUCTIONS.md','manifest.json','verification.json','images.tar.gz','SHA256SUMS','HTML-TO-COMMERCE.fa.md','CONTINUE-PROJECT-PROMPT.fa.md','PROJECT-BRIEF.example.fa.md','apply-guides.py'}
 allowed_api={'index.html','swagger-init.js','swagger-ui.css','swagger-ui-bundle.js','swagger-ui-standalone-preset.js','swagger-ui-bundle.js.LICENSE.txt','swagger-ui-standalone-preset.js.LICENSE.txt','LICENSE','NOTICE','openapi.json','route-catalog.json','coverage.json','postman.json'}
 for path in root.rglob('*'):
     if path.is_file():

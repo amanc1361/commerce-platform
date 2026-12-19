@@ -1,3 +1,3 @@
 import {defineConfig,devices} from "@playwright/test";
 const executablePath=process.env.PLAYWRIGHT_CHROME_PATH||(process.platform==="win32"?"C:/Program Files/Google/Chrome/Application/chrome.exe":undefined);
-export default defineConfig({testDir:"./e2e",timeout:30_000,use:{baseURL:process.env.E2E_BASE_URL||"http://localhost:3000",trace:"retain-on-failure",launchOptions:{executablePath}},projects:[{name:"chromium",use:{...devices["Desktop Chrome"]}},{name:"mobile",use:{...devices["Pixel 7"]}}]});
+export default defineConfig({webServer:process.env.CI?{command:"npm run start -- --hostname 127.0.0.1 --port 3000",url:"http://127.0.0.1:3000/admin-login",timeout:60_000,reuseExistingServer:false}:undefined,testDir:"./e2e",timeout:30_000,use:{baseURL:process.env.E2E_BASE_URL||"http://localhost:3000",trace:"retain-on-failure",launchOptions:{executablePath}},projects:[{name:"chromium",use:{...devices["Desktop Chrome"]}},{name:"mobile",use:{...devices["Pixel 7"]}}]});

@@ -3,6 +3,7 @@ import type { Address, Cart, Order, Product, PromotionQuote, ShippingMethod } fr
 export type StoreLink = { label: string; href: string };
 
 export type StoreProfile = {
+  revision?:number;
   name: string;
   logo_url: string;
   gallery_image_url?: string;

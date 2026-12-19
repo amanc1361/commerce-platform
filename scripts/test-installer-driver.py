@@ -60,6 +60,7 @@ elif args and args[0]=='compose':
   if "r.code= 'administrator'"not in ' '.join(args):raise SystemExit('Malformed administrator SQL')
   print('t'if(root/'bootstrapped').exists()else'f')
  if 'SELECT epoch'in ' '.join(args):print('local-database')
+ if 'wget'in args:print(json.dumps({'data':{'epoch':'local-database'}}))
  if '/app/bootstrap-admin'in args:
   with(root/'bootstrap.calls').open('a')as log:log.write('called\n')
   (root/'bootstrapped').touch();print('test-password-private')

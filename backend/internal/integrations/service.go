@@ -68,6 +68,9 @@ func (s *Service) Save(ctx context.Context, kind, userID string, input Update) (
 	if err := validate(kind, input); err != nil {
 		return View{}, err
 	}
+	if kind == "payment" {
+		return s.savePayment(ctx, userID, input)
+	}
 	current, err := s.Get(ctx, kind)
 	if err != nil {
 		return View{}, err
@@ -247,6 +250,9 @@ func (s *Service) defaultView(kind string) View {
 func (s *Service) secret(ctx context.Context, kind string) (string, error) {
 	var raw []byte
 	err := s.DB.QueryRow(ctx, `SELECT secret_config FROM integration_settings WHERE kind=$1`, kind).Scan(&raw)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
 	if errors.Is(err, pgx.ErrNoRows) || len(raw) == 0 {
 		if kind == "sms" {
 			return s.defaults.KavenegarAPIKey, nil
@@ -395,7 +401,11 @@ func (s *Service) ResolvePaymentProvider(ctx context.Context) (payment.Provider,
 		return nil, "", payment.ErrUnavailable
 	}
 	if v.Provider == "zibal" {
-		return payment.Zibal{Merchant: secret}, "zibal", nil
+		snapshot, err := s.encrypt([]byte(secret))
+		if err != nil {
+			return nil, "", err
+		}
+		return boundPayment{Provider: payment.Zibal{Merchant: secret}, snapshot: snapshot}, "zibal", nil
 	}
 	return nil, "", fmt.Errorf("unsupported runtime payment provider %s", v.Provider)
 }

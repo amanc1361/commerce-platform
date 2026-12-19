@@ -1,0 +1,202 @@
+{
+  "field": {
+    "key": "cards",
+    "label": "Cards",
+    "type": "list",
+    "max": 4,
+    "item_fields": [
+      {
+        "key": "title",
+        "label": "Title",
+        "type": "text",
+        "required": true
+      },
+      {
+        "key": "image",
+        "label": "Image",
+        "type": "image"
+      },
+      {
+        "key": "count",
+        "label": "Count",
+        "type": "number",
+        "max": 10
+      },
+      {
+        "key": "visible",
+        "label": "Visible",
+        "type": "checkbox"
+      }
+    ]
+  },
+  "validation": [
+    {
+      "name": "empty override",
+      "raw": "",
+      "kind": "product",
+      "valid": true
+    },
+    {
+      "name": "empty list",
+      "raw": "[]",
+      "kind": "product",
+      "valid": true
+    },
+    {
+      "name": "missing optional cells",
+      "raw": "[{\"id\": \"one\", \"title\": \"عنوان\"}]",
+      "kind": "product",
+      "valid": true
+    },
+    {
+      "name": "live title",
+      "raw": "[{\"id\": \"one\", \"title\": \"{{product.name}}\"}]",
+      "kind": "product",
+      "valid": true
+    },
+    {
+      "name": "wrong page source",
+      "raw": "[{\"id\": \"one\", \"title\": \"{{product.name}}\"}]",
+      "kind": "home",
+      "valid": false
+    },
+    {
+      "name": "live image",
+      "raw": "[{\"id\": \"one\", \"title\": \"Title\", \"image\": \"{{product.image}}\"}]",
+      "kind": "product",
+      "valid": true
+    },
+    {
+      "name": "null optional cell",
+      "raw": "[{\"id\": \"one\", \"title\": \"Title\", \"image\": null}]",
+      "kind": "product",
+      "valid": false
+    },
+    {
+      "name": "null row",
+      "raw": "[null]",
+      "kind": "product",
+      "valid": false
+    },
+    {
+      "name": "null document",
+      "raw": "null",
+      "kind": "product",
+      "valid": false
+    },
+    {
+      "name": "numeric cell",
+      "raw": "[{\"id\": \"one\", \"title\": \"Title\", \"count\": 3}]",
+      "kind": "product",
+      "valid": false
+    },
+    {
+      "name": "canonical number",
+      "raw": "[{\"id\": \"one\", \"title\": \"Title\", \"count\": \"3\"}]",
+      "kind": "product",
+      "valid": true
+    },
+    {
+      "name": "leading zero",
+      "raw": "[{\"id\": \"one\", \"title\": \"Title\", \"count\": \"03\"}]",
+      "kind": "product",
+      "valid": false
+    },
+    {
+      "name": "number limit",
+      "raw": "[{\"id\": \"one\", \"title\": \"Title\", \"count\": \"11\"}]",
+      "kind": "product",
+      "valid": false
+    },
+    {
+      "name": "checkbox",
+      "raw": "[{\"id\": \"one\", \"title\": \"Title\", \"visible\": \"false\"}]",
+      "kind": "product",
+      "valid": true
+    },
+    {
+      "name": "invalid checkbox",
+      "raw": "[{\"id\": \"one\", \"title\": \"Title\", \"visible\": \"yes\"}]",
+      "kind": "product",
+      "valid": false
+    },
+    {
+      "name": "unsafe URL",
+      "raw": "[{\"id\": \"one\", \"title\": \"Title\", \"image\": \"javascript:alert(1)\"}]",
+      "kind": "product",
+      "valid": false
+    },
+    {
+      "name": "duplicate row",
+      "raw": "[{\"id\": \"one\", \"title\": \"A\"}, {\"id\": \"one\", \"title\": \"B\"}]",
+      "kind": "product",
+      "valid": false
+    },
+    {
+      "name": "unknown field",
+      "raw": "[{\"id\": \"one\", \"title\": \"Title\", \"foreign\": \"value\"}]",
+      "kind": "product",
+      "valid": false
+    },
+    {
+      "name": "empty required",
+      "raw": "[{\"id\": \"one\", \"title\": \"\"}]",
+      "kind": "product",
+      "valid": false
+    },
+    {
+      "name": "unicode text",
+      "raw": "[{\"id\":\"one\",\"title\":\"$REPEAT\"}]",
+      "kind": "product",
+      "valid": true,
+      "repeat": 4000,
+      "token": "😀"
+    },
+    {
+      "name": "text too long",
+      "raw": "[{\"id\":\"one\",\"title\":\"$REPEAT\"}]",
+      "kind": "product",
+      "valid": false,
+      "repeat": 4001,
+      "token": "😀"
+    }
+  ],
+  "sources": [
+    {
+      "name": "edit independent",
+      "before": "[{\"id\": \"live\", \"title\": \"{{product.name}}\", \"image\": \"/media/a.png\"}, {\"id\": \"plain\", \"title\": \"merchant\"}]",
+      "after": "[{\"id\": \"live\", \"title\": \"{{product.name}}\", \"image\": \"/media/b.png\"}, {\"id\": \"plain\", \"title\": \"merchant\"}]",
+      "valid": true
+    },
+    {
+      "name": "reorder",
+      "before": "[{\"id\": \"live\", \"title\": \"{{product.name}}\", \"image\": \"/media/a.png\"}, {\"id\": \"plain\", \"title\": \"merchant\"}]",
+      "after": "[{\"id\": \"plain\", \"title\": \"merchant\"}, {\"id\": \"live\", \"title\": \"{{product.name}}\", \"image\": \"/media/a.png\"}]",
+      "valid": true
+    },
+    {
+      "name": "remove ordinary",
+      "before": "[{\"id\": \"live\", \"title\": \"{{product.name}}\", \"image\": \"/media/a.png\"}, {\"id\": \"plain\", \"title\": \"merchant\"}]",
+      "after": "[{\"id\": \"live\", \"title\": \"{{product.name}}\", \"image\": \"/media/a.png\"}]",
+      "valid": true
+    },
+    {
+      "name": "remove bound",
+      "before": "[{\"id\": \"live\", \"title\": \"{{product.name}}\", \"image\": \"/media/a.png\"}, {\"id\": \"plain\", \"title\": \"merchant\"}]",
+      "after": "[{\"id\": \"plain\", \"title\": \"merchant\"}]",
+      "valid": false
+    },
+    {
+      "name": "change bound",
+      "before": "[{\"id\": \"live\", \"title\": \"{{product.name}}\", \"image\": \"/media/a.png\"}, {\"id\": \"plain\", \"title\": \"merchant\"}]",
+      "after": "[{\"id\": \"live\", \"title\": \"fixed\", \"image\": \"/media/a.png\"}, {\"id\": \"plain\", \"title\": \"merchant\"}]",
+      "valid": false
+    },
+    {
+      "name": "add source",
+      "before": "[{\"id\": \"live\", \"title\": \"{{product.name}}\", \"image\": \"/media/a.png\"}, {\"id\": \"plain\", \"title\": \"merchant\"}]",
+      "after": "[{\"id\": \"live\", \"title\": \"{{product.name}}\", \"image\": \"/media/a.png\"}, {\"id\": \"plain\", \"title\": \"merchant\"}, {\"id\": \"new\", \"title\": \"{{store.name}}\"}]",
+      "valid": false
+    }
+  ]
+}

@@ -33,7 +33,7 @@ type Attribute={id:string;code:string;name:string;data_type:"text"|"number"|"boo
 type Variant=StockMode & {id:string;sku:string;title:string;barcode:string;is_active:boolean;weight_grams:number|null;price_rial:number|null;compare_at_rial:number|null;on_hand:number;reserved:number;options:Record<string,string>};
 type Media={id:string;variant_id:string;option_id:string;kind:"image"|"video"|"document";url:string;alt:string;mime_type:string;position:number;is_primary:boolean};
 type ProductValue={attribute_id:string;option_id?:string;text_value?:string;number_value?:number;bool_value?:boolean};
-export type Product={kind?:"physical"|"digital"|"service";service_info?:ProductServiceInfo;id:string;slug:string;name:string;model:string;brand_id:string;primary_category_id:string;short_description:string;description:string;state:"draft"|"active"|"archived";category_ids:string[];variants:Variant[];media:Media[];attributes:ProductValue[];seo:AdminSEO};
+export type Product={revision?:number;kind?:"physical"|"digital"|"service";service_info?:ProductServiceInfo;id:string;slug:string;name:string;model:string;brand_id:string;primary_category_id:string;short_description:string;description:string;state:"draft"|"active"|"archived";category_ids:string[];variants:Variant[];media:Media[];attributes:ProductValue[];seo:AdminSEO};
 type CoreFields=Pick<Product,"slug"|"short_description"|"description"|"state"|"category_ids">;
 type RelatedItem={product_id:string;name:string;relation_type:"related"|"accessory"|"alternative"|"upsell";position:number};
 function hasMeaningfulDescription(value:string){const blocks=decodeDescriptionBlocks(value);if(!blocks)return Boolean(value.trim());return blocks.some(block=>block.type==="bullets"?block.items.some(item=>item.trim()):Boolean(block.text.trim()||block.spans?.some(span=>span.text.trim())))}
@@ -48,6 +48,7 @@ type PricingMode=typeof pricingModes[number][0];
 export function AdminCatalogManager({productId,onChanged,onClose,focusSection,onNewCategory}:{onNewCategory:(item:ProductReferenceItem)=>void;productId:string;focusSection?:string;onChanged:()=>void;onClose:()=>void}){
  const storefront=useAdminStorefront();
  const[product,setProduct]=useState<Product>();const[brands,setBrands]=useState<Brand[]>([]);const[categories,setCategories]=useState<Category[]>([]);const[attributes,setAttributes]=useState<Attribute[]>([]);const[message,setMessage]=useState("");const[busy,setBusy]=useState(false);const[dirty,setDirty]=useState(false);
+ const coreVersion=useRef<{id:string;value:number}|undefined>(undefined);
  const [coreDraft,setCoreDraft]=useState<CoreFields>();
  const [serviceDraft,setServiceDraft]=useState<{provider:string;months:string;installation:string;contents:string}>();
  const mediaEditor = useRef<MediaEditorHandle>(null);
@@ -89,6 +90,7 @@ export function AdminCatalogManager({productId,onChanged,onClose,focusSection,on
  const load = useCallback(async () => {
    try {
      const item = await api<Product>(`/admin/products/${productId}`);
+     if(coreVersion.current?.id!==item.id)coreVersion.current={id:item.id,value:item.revision??0};
      setProduct(item);
      setIdentity(current => current?.id === item.id ? current : { id: item.id, name: item.name, model: item.model || "", brandId: item.brand_id });
    } catch (error) {
@@ -132,7 +134,7 @@ export function AdminCatalogManager({productId,onChanged,onClose,focusSection,on
    }
    const saved=await run(async()=>{
      if(mediaDirty)await mediaEditor.current?.save();
-     if(dirty)await api(`/admin/products/${productKey}`,{method:"PATCH",body:JSON.stringify({name:f.get("name"),slug:f.get("slug"),model:f.get("model"),brand_id:f.get("brand_id")||null,primary_category_id:category||null,state,short_description:shortDescription,description,category_ids:f.getAll("category_ids").map(String)})});
+     if(dirty){const saved=await api<{revision:number}>(`/admin/products/${productKey}`,{method:"PATCH",body:JSON.stringify({revision:coreVersion.current?.value??0,name:f.get("name"),slug:f.get("slug"),model:f.get("model"),brand_id:f.get("brand_id")||null,primary_category_id:category||null,state,short_description:shortDescription,description,category_ids:f.getAll("category_ids").map(String)})});coreVersion.current={id:productKey,value:saved?.revision??(coreVersion.current?.value??0)+1};}
    },"تغییرات محصول ذخیره شد.");
    if(saved){setDirty(false);setCoreDraft(undefined)}
  }
@@ -162,7 +164,7 @@ export function AdminCatalogManager({productId,onChanged,onClose,focusSection,on
  function closeEditor(){if(busy||seoBusy||creatingOption)return;if(unsaved&&!window.confirm("تغییرات محصول ذخیره نشده است. بدون ذخیره خارج می‌شوید؟"))return;onClose()}
  function discardIdentity(){
    if(!product || !window.confirm("تغییرات اطلاعات محصول کنار گذاشته شود؟"))return;
-   setIdentity({id:product.id,name:product.name,model:product.model||"",brandId:product.brand_id});
+   coreVersion.current=undefined;setIdentity(undefined);
    mediaEditor.current?.discard();setCoreDraft(undefined);chooseCategory(product.primary_category_id||"");
    setRevision(n=>n+1);setDirty(false);setMessage("");void load();
  }

@@ -1,4 +1,5 @@
 import {safeURL,value,type Context,type Section,type FieldDefinition,type Template} from "@commerce/storefront-contract";
+import {formatMoney} from "@commerce/storefront-contract/money";
 import {validateDataMapping} from "./binding-policy.mjs";
 import {validateImageDescriptors} from "./responsive-images.mjs";
 import {validateContentList} from "./content-rules.mjs";
@@ -8,7 +9,7 @@ export type EditableScopeProp={__commerce?:EditableScope};
 export function attachedScope(section:Section,context:Context):EditableScope{
  // Keep event handlers and purchase controls out of the content payload passed
  // across a Server/Client boundary. Business controls are explicit component props.
- return {section,context:{store:context.store,product:context.product,category:context.category,products:context.products}};
+ return {section,context:{store:context.store,product:context.product,category:context.category,categories:context.categories,products:context.products}};
 }
 export function contentValue<T>(scope:EditableScope|undefined,key:string,fallback:T):T{
  if(!scope||!Object.hasOwn(scope.section.settings,key))return fallback;
@@ -59,7 +60,7 @@ export function contentRows<T extends object>(scope:EditableScope|undefined,key:
    const resolved=value(row[field]??'',scope.context);
    const type=itemFields.get(field)?.type;
    const text=type==='image'||type==='url'?safeURL(resolved):resolved;
-   next[field]=typeof base[field]==='number'?Number(text):typeof base[field]==='boolean'?text==='true':text;
+   next[field]=type==='number'?(text===''?undefined:Number(text)):type==='checkbox'?text==='true':typeof base[field]==='number'?Number(text):typeof base[field]==='boolean'?text==='true':text;
   }
   if(typeof base.id==='string')next.id=row.id;
   if(typeof base.key==='string')next.key=row.id;
@@ -94,8 +95,8 @@ export function attachedData(context:Context,source:keyof Context,mapping:Record
  const resolve=(item:unknown,path:string):unknown=>{
   if(!item||typeof item!=='object')return undefined;
   const row=item as Record<string,unknown>;
-  if(path==='url')return typeof row.slug==='string'?'/product/'+encodeURIComponent(row.slug):'';
-  if(path==='priceToman'){const price=row.price as {amount?:number;currency?:string}|undefined;return price?.currency==='IRR'&&Number.isSafeInteger(price.amount)?((price!.amount!)/10).toLocaleString('fa-IR',{maximumFractionDigits:1})+' تومان':''}
+  if(path==='url')return typeof row.slug==='string'?(source==='category'||source==='categories'?'/category/':'/product/')+encodeURIComponent(row.slug):'';
+  if(path==='priceToman'){const price=row.price as {amount?:number;currency?:string}|undefined;return price?.currency==='IRR'&&Number.isSafeInteger(price.amount)&&price.amount!>0?formatMoney(price.amount,'IRT'):''}
   let value:unknown=item;for(const key of path.split('.')){if(['__proto__','constructor','prototype'].includes(key)||!value||typeof value!=='object')return undefined;value=(value as Record<string,unknown>)[key]}
   return value;
  };

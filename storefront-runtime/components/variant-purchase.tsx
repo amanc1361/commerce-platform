@@ -1,7 +1,8 @@
 "use client";
+import {Price} from "@commerce/storefront-contract/price";
 
 import {useEffect,useState} from "react";
-import {formatPrice} from "@/lib/format";
+
 import type {Product} from "@/lib/types";
 import {AddToCart} from "./add-to-cart";
 
@@ -50,12 +51,12 @@ export function VariantPurchase({product,initialVariant=""}:{product:Product;ini
         <input type="radio" name="variant" value={item.id} disabled={!item.purchasable}
           checked={selected===item.id} onChange={()=>setSelected(item.id)}/>
         <span>{options.join(" / ") || item.title}{item.saleStepGrams? ` · ${item.saleStepGrams} گرم`:""}<small><bdi dir="ltr">{item.sku}</bdi></small></span>
-        <span>{regular>price && price>0 && <del>{formatPrice(regular)}</del>}<b>{formatPrice(price)}</b>
+        <span>{regular>price && price>0 && <del><Price amount={regular}/></del>}<b><Price amount={price}/></b>
           {!item.purchasable && <small>{item.availableUnits>0 ? "قیمت با استعلام" : "ناموجود"}</small>}
         </span>
       </label>;
     })}</fieldset>}
-    {variant&&step>0&&<label>وزن سفارش (گرم)<input type="number" min={step} step={step} max={step*variant.availableUnits} value={weight} onChange={e=>setGrams({...grams,[variant.id]:Number(e.target.value)})}/><small>گام {step} گرم · هر کیلو {formatPrice((variant.price?.amount||0)*1000/step)} · مبلغ {formatPrice((variant.price?.amount||0)*weight/step)}</small></label>}
+    {variant&&step>0&&<label>وزن سفارش (گرم)<input type="number" min={step} step={step} max={step*variant.availableUnits} value={weight} onChange={e=>setGrams({...grams,[variant.id]:Number(e.target.value)})}/><small>گام {step} گرم · هر کیلو <Price amount={(variant.price?.amount||0)*1000/step}/> · مبلغ <Price amount={(variant.price?.amount||0)*weight/step}/></small></label>}
     {hasOffer && (variant ? <AddToCart productId={product.id} variantId={variant.id} quantity={step?weight/step:1} invalid={!!step&&(weight<step||weight%step!==0||weight/step>Math.min(1000000,variant.availableUnits))}/> :
       <button className="buy-button" type="button" disabled>ابتدا تنوع را انتخاب کنید</button>)}
   </div>;

@@ -53,5 +53,5 @@ export function attachmentReport(type){
   visit(source);
  }
  for(const field of definition.fields)if(!used.has(field.key))findings.push({file:'theme/manifest.json',line:1,kind:'unreferenced-field',reason:'ارجاع مستقیم به فیلد پیدا نشد؛ ممکن است اتصال دستی یا فایل خارج از پوشش باشد: '+field.key});
- return {type,label:definition.label,revision,fields:definition.fields.length,referenced:[...used].filter(key=>keys.has(key)).length,blocking,findings:findings.slice(0,limit),truncated:omitted>0||findings.length>limit,omitted,unverified:['runtime','SSR','browser','payment','three-independent-designs']};
+ return {type,label:definition.label,revision,coverage:'declared-static-content',limitations:['computed-arrays','indirect-mutation-and-aliases','unknown-external-functions'],manual_review:findings.filter(item=>['dynamic-content','business-data','static-content','static-media','unreferenced-field'].includes(item.kind)).slice(0,limit),fields:definition.fields.length,referenced:[...used].filter(key=>keys.has(key)).length,blocking,findings:findings.slice(0,limit),truncated:omitted>0||findings.length>limit,omitted,unverified:['runtime','SSR','browser','payment','three-independent-designs']};
 }

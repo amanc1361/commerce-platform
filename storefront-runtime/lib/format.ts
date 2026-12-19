@@ -1,12 +1,11 @@
+import {formatMoney} from "@commerce/storefront-contract/money";
 export const faNumber = new Intl.NumberFormat("fa-IR");
-export const faMoney = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
+export const faMoney = new Intl.NumberFormat("fa-IR", {useGrouping:true, maximumFractionDigits:0});
 
-export function formatRial(value:number){return `${faMoney.format(value)} ریال`}
+export function formatRial(value:number){return formatMoney(value,"IRR",true,true)}
 
 export function formatPrice(value: number | null | undefined) {
-  return value == null || value <= 0
-    ? "قیمت ثبت نشده"
-    : `${faMoney.format(value)} ریال`;
+  return formatMoney(value);
 }
 
 export function toLatinDigits(value: string) {

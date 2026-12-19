@@ -3,14 +3,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ['v*.*.*', '!v1.0.2', '!v1.1.*']
-    # Publishing workflow changes alone do not run application tests.
-    paths-ignore:
-      - .github/workflows/platform.yml
-      - .github/workflows/release-v1.0.2.yml
-      - .github/workflows/release-v1.1.0.yml
-      - .github/workflows/cancel-unintended-validation.yml
-      - .github/workflows/theme-starter.yml
+    tags: ['v*.*.*', '!v1.0.2', '!v1.1.0', '!v1.1.1']
 permissions:
   contents: read
 jobs:
@@ -44,9 +37,15 @@ jobs:
           cache-dependency-path: backend/go.sum
       - run: python3 ../scripts/test-backend.py
       - run: bash -n ../install ../deploy/template/store
+      - run: python3 ../scripts/test-store-check.py
+      - run: python3 ../scripts/test-git-source-install.py
+      - run: python3 ../scripts/test-shared-server.py
       - run: python3 ../scripts/test-installer.py
       - run: python3 ../scripts/test-installer-integration.py
       - run: sudo env COMMERCE_INSTALLER_DRIVER_TEST=1 python3 ../scripts/test-installer-driver.py
+      - run: docker build -t commerce-backup-validation:test .
+      - run: docker pull postgres:18-alpine
+      - run: COMMERCE_FULL_BACKUP_TEST=1 COMMERCE_BACKUP_TEST_BACKEND_IMAGE=commerce-backup-validation:test python3 ../scripts/test-full-backup.py
   admin:
     runs-on: ubuntu-latest
     defaults:
@@ -62,6 +61,25 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test e2e/admin-roles.spec.ts e2e/admin-priority.spec.ts --workers=1
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: admin-browser-evidence
+          path: admin/test-results
+  theme-tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node --test tests/theme-tools.test.mjs tests/designer-kit.test.mjs tests/content-list-contract.test.mjs
   storefront:
     runs-on: ubuntu-latest
     steps:
@@ -99,7 +117,7 @@ jobs:
           path: ${{ runner.temp }}/next-storefront-starter.tar.gz
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [backend, admin, storefront, external-next-template]
+    needs: [backend, admin, storefront, external-next-template, theme-tools]
     runs-on: ubuntu-latest
     permissions:
       contents: read

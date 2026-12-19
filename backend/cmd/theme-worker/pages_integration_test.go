@@ -73,7 +73,7 @@ func TestPageActivationAndRollback(t *testing.T) {
 	if err = db.QueryRow(ctx, "INSERT INTO storefront_theme_imports(package,manifest,actor,state) VALUES($1,$2,$3,'ready') RETURNING id::text", pkg, m, actor).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	runtime := runtimeManifest{Manifest: m, Pages: definitions, Themes: []string{"reference", m.ID}, Versions: map[string]string{"reference": "1.0.0", m.ID: m.Version}}
+	runtime := runtimeManifest{Features: []string{"scoped-preview-v1"}, Manifest: m, Pages: definitions, Themes: []string{"reference", m.ID}, Versions: map[string]string{"reference": "1.0.0", m.ID: m.Version}}
 	for _, d := range m.Definitions() {
 		runtime.Sections = append(runtime.Sections, d.Type)
 	}
@@ -81,7 +81,8 @@ func TestPageActivationAndRollback(t *testing.T) {
 		if r.URL.Path == "/api/commerce/manifest" {
 			_ = json.NewEncoder(w).Encode(runtime)
 		} else {
-			w.WriteHeader(200)
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte("<!doctype html><html><body>Fixture page</body></html>"))
 		}
 	}))
 	defer server.Close()
@@ -131,6 +132,10 @@ func TestPageActivationAndRollback(t *testing.T) {
 		return "", fmt.Errorf("unexpected Docker call: %v", args)
 	}
 	j := job{id: id, actor: actor, action: "activate", pkg: pkg, manifest: m, scope: []string{"home", "page:" + guideKey, onlyID}}
+	if err = save(filepath.Join(".store", "theme-"+id, "candidate-selection.json"), previewSelection{Scope: j.scope, Templates: []previewTemplate{}}); err != nil {
+		t.Fatal(err)
+	}
+	exec("UPDATE storefront_theme_imports SET operation='activate',scope=$2 WHERE id=$1", id, j.scope)
 	if err = switchTheme(j); err != nil {
 		t.Fatal(err)
 	}
@@ -156,6 +161,7 @@ func TestPageActivationAndRollback(t *testing.T) {
 	}
 	exec(`UPDATE storefront_templates SET draft=jsonb_set(draft,'{seo,title}','"edited after activation"') WHERE id=$1`, homeID)
 	j.action = "rollback"
+	exec("UPDATE storefront_theme_imports SET operation='rollback' WHERE id=$1", id)
 	if err = switchTheme(j); err == nil {
 		t.Fatal("rollback overwrote newer merchant content")
 	}

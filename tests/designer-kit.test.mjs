@@ -10,7 +10,7 @@ function fixture(t){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'commerce-kit-test-'));
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  for(const directory of ['scripts','theme'])fs.mkdirSync(path.join(root,directory));
- for(const name of ['init','setup','deliver','archive'])fs.copyFileSync('scripts/designer-kit/'+name+'.mjs',path.join(root,'scripts',name+'.mjs'));
+ for(const name of ['init','setup','deliver','archive','write-source'])fs.copyFileSync('scripts/designer-kit/'+name+'.mjs',path.join(root,'scripts',name+'.mjs'));
  return root;
 }
 function node(script,args=[],options={}){

@@ -39,7 +39,10 @@
       "types": "./component-settings.d.ts",
       "default": "./component-settings.mjs"
     },
-    "./component-content": "./component-content.ts"
+    "./component-content": "./component-content.ts",
+    "./content-tree": "./content-tree.ts",
+    "./shared-regions": "./shared-regions.ts",
+    "./content-tree-schema": {"types":"./content-tree-schema.d.ts","default":"./content-tree-schema.mjs"}
   },
   "files": [
     "*.ts",

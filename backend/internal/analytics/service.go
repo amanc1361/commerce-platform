@@ -173,10 +173,10 @@ func (s *Service) Snapshot(ctx context.Context, days int) (Snapshot, error) {
 	err = s.DB.QueryRow(ctx, `
 		SELECT
 			count(*) FILTER(WHERE processed_at IS NULL),
-			count(*) FILTER(WHERE processed_at IS NULL AND attempts>0),
+			count(*) FILTER(WHERE processed_at IS NULL AND last_error IS NOT NULL),
 			COALESCE(EXTRACT(EPOCH FROM now()-min(created_at) FILTER(WHERE processed_at IS NULL))::bigint,0),
 			(SELECT count(*) FROM audit_logs WHERE created_at>=now()-interval '24 hours'),
-			(SELECT count(*) FROM payments WHERE status='initiated' AND created_at<now()-interval '15 minutes')
+			(SELECT count(*) FROM payments WHERE status IN ('initiated','pending') AND created_at<now()-interval '15 minutes')
 		FROM outbox_events`).Scan(&result.Operations.PendingOutbox, &result.Operations.FailedOutbox, &result.Operations.OldestPendingSeconds, &result.Operations.AuditLast24Hours, &result.Operations.StalePayments)
 	return result, err
 }

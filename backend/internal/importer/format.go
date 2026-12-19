@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-var domainOrder = []string{"brands", "categories", "attributes", "attribute_options", "products", "variants", "prices", "inventory", "media"}
+var domainOrder = []string{"brands", "categories", "attributes", "attribute_options", "products", "variants", "prices", "inventory", "media", "sheet_updates"}
 
 type Record struct {
 	Domain string
@@ -26,6 +26,7 @@ type Issue struct {
 }
 
 type Bundle struct {
+	Updates       []SheetUpdate    `json:"updates,omitempty"`
 	CreateOnly    bool             `json:"create_only"`
 	SchemaVersion int              `json:"schema_version"`
 	Brands        []BrandInput     `json:"brands"`
@@ -74,6 +75,7 @@ type AttributeOptionInput struct {
 }
 
 type ProductInput struct {
+	PrimaryCategoryID         string         `json:"primary_category_id,omitempty"`
 	ExternalID                string         `json:"external_id"`
 	Slug                      string         `json:"slug"`
 	Name                      string         `json:"name"`
@@ -128,6 +130,12 @@ func ParseJSON(reader io.Reader) ([]Record, []Issue, error) {
 		}
 		return nil, nil, fmt.Errorf("decode JSON trailing content: %w", err)
 	}
+	if bundle.SchemaVersion == 3 {
+		return parseSheetUpdates(bundle)
+	}
+	if len(bundle.Updates) > 0 {
+		return nil, nil, fmt.Errorf("updates requires schema_version 3")
+	}
 	if bundle.SchemaVersion == 2 && bundle.CreateOnly {
 		if len(bundle.Products) == 0 || len(bundle.Brands)+len(bundle.Attributes)+len(bundle.Categories) > 0 {
 			return nil, nil, fmt.Errorf("فقط محصولات جدید مجاز هستند")
@@ -135,17 +143,20 @@ func ParseJSON(reader io.Reader) ([]Record, []Issue, error) {
 		seen := map[string]bool{}
 		skus := map[string]bool{}
 		for i, p := range bundle.Products {
-			if p.State != "draft" || len(p.Variants) == 0 || len(p.Media) > len(p.Variants) || clean(p.ExternalID) == "" || seen[clean(p.ExternalID)] {
+			if p.State != "draft" || len(p.Variants) == 0 || len(p.Media) > 101 || clean(p.ExternalID) == "" || seen[clean(p.ExternalID)] {
 				return nil, nil, fmt.Errorf("ردیف %d باید پیش‌نویس جدید با حداقل یک مدل و کد یکتا باشد", i+1)
 			}
 			seen[clean(p.ExternalID)] = true
 			titles := map[string]bool{}
 			images := map[string]bool{}
+			imageRows := map[string]bool{}
 			for _, m := range p.Media {
-				if m.Kind != "image" || clean(m.MediaKey) == "" || images[m.SKU] || !oneOf(m.MIMEType, "image/png", "image/jpeg", "image/webp", "image/gif") {
+				identity := m.SKU + ":" + strconv.Itoa(m.Position)
+				if m.Kind != "image" || clean(m.MediaKey) == "" || m.Position < 0 || imageRows[identity] || m.IsPrimary && (m.SKU != "" || m.Position != 0) || !oneOf(m.MIMEType, "image/png", "image/jpeg", "image/webp", "image/gif") {
 					return nil, nil, fmt.Errorf("تصویر محصول %d معتبر نیست", i+1)
 				}
 				images[m.SKU] = true
+				imageRows[identity] = true
 			}
 			combinations := map[[2]string]bool{}
 			for _, v := range p.Variants {
@@ -166,6 +177,7 @@ func ParseJSON(reader io.Reader) ([]Record, []Issue, error) {
 					return nil, nil, fmt.Errorf("حداکثر ۱۰۰۰ ردیف مجاز است")
 				}
 			}
+			delete(images, "") // one optional shared primary image, in addition to model images
 			if len(images) > 0 {
 				return nil, nil, fmt.Errorf("تصویر به مدل همین محصول تعلق ندارد")
 			}
@@ -196,6 +208,12 @@ func ParseJSON(reader io.Reader) ([]Record, []Issue, error) {
 			state = "draft"
 		}
 		values := map[string]string{"external_id": item.ExternalID, "slug": item.Slug, "name": item.Name, "model": item.Model, "brand_external_id": item.BrandExternalID, "primary_category_external_id": item.PrimaryCategoryExternalID, "category_external_ids": strings.Join(item.CategoryExternalIDs, ";"), "short_description": item.ShortDescription, "description": item.Description, "state": state}
+		if item.PrimaryCategoryID != "" {
+			if !bundle.CreateOnly {
+				return nil, nil, fmt.Errorf("primary_category_id is only supported for new sheet products")
+			}
+			values["primary_category_id"] = item.PrimaryCategoryID
+		}
 		if len(item.Attributes) > 0 {
 			encoded, _ := json.Marshal(item.Attributes)
 			values["attributes_json"] = string(encoded)

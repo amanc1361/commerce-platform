@@ -66,6 +66,7 @@ func (s *Server) adminProduct(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminUpdateProductDetails(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Revision          *int64   `json:"revision"`
 		Slug              string   `json:"slug"`
 		Name              string   `json:"name"`
 		Model             string   `json:"model"`
@@ -77,6 +78,9 @@ func (s *Server) adminUpdateProductDetails(w http.ResponseWriter, r *http.Reques
 		CategoryIDs       []string `json:"category_ids"`
 	}
 	if decodeJSON(w, r, &body) != nil {
+		return
+	}
+	if !requireEditRevision(w, body.Revision) {
 		return
 	}
 	body.Slug = strings.ToLower(strings.TrimSpace(body.Slug))
@@ -122,11 +126,15 @@ func (s *Server) adminUpdateProductDetails(w http.ResponseWriter, r *http.Reques
 	if body.PrimaryCategoryID != nil && !contains(body.CategoryIDs, *body.PrimaryCategoryID) {
 		body.CategoryIDs = append(body.CategoryIDs, *body.PrimaryCategoryID)
 	}
-	err := s.catalogAdmin.UpdateProduct(r.Context(), chi.URLParam(r, "id"), catalog.ProductUpdate{
+	err := s.catalogAdmin.UpdateProduct(r.Context(), chi.URLParam(r, "id"), catalog.ProductUpdate{Revision: body.Revision,
 		Slug: body.Slug, Name: body.Name, Model: strings.TrimSpace(body.Model), BrandID: body.BrandID,
 		PrimaryCategoryID: body.PrimaryCategoryID, ShortDescription: strings.TrimSpace(body.ShortDescription),
 		Description: strings.TrimSpace(body.Description), State: body.State, CategoryIDs: body.CategoryIDs,
 	})
+	if errors.Is(err, catalog.ErrConcurrentEdit) {
+		editConflict(w)
+		return
+	}
 	var specializedError *pgconn.PgError
 	if errors.As(err, &specializedError) && specializedError.Code == "23514" {
 		if specializedError.Message == "upload a private file before publishing" {
@@ -150,7 +158,7 @@ func (s *Server) adminUpdateProductDetails(w http.ResponseWriter, r *http.Reques
 		problem(w, http.StatusConflict, "conflict", "ویرایش محصول انجام نشد؛ نشانی، برند و دسته‌ها را بررسی کنید.")
 		return
 	}
-	write(w, http.StatusOK, map[string]bool{"ok": true})
+	write(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"revision": *body.Revision + 1}})
 }
 
 func (s *Server) adminUpdateProductSEO(w http.ResponseWriter, r *http.Request) {
@@ -158,21 +166,29 @@ func (s *Server) adminUpdateProductSEO(w http.ResponseWriter, r *http.Request) {
 	if decodeJSON(w, r, &body) != nil {
 		return
 	}
-	if !contains([]string{"", "index,follow", "noindex,nofollow"}, body.Robots) {
+	if !requireEditRevision(w, body.Revision) {
+		return
+	}
+	if !contains([]string{"", "index,follow", "noindex,nofollow", "noindex,follow"}, body.Robots) {
 		problem(w, http.StatusUnprocessableEntity, "invalid_seo", "تنظیم نمایش در موتور جستجو معتبر نیست.")
 		return
 	}
-	_, err := s.db.Exec(r.Context(), `INSERT INTO seo_metadata(product_id,title,description,canonical_url,robots,og_image_url)
-		VALUES($1,NULLIF($2,''),NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),NULLIF($6,''))
+	var savedRevision int64
+	err := s.db.QueryRow(r.Context(), `INSERT INTO seo_metadata(product_id,title,description,canonical_url,robots,og_image_url,revision)
+		VALUES($1,NULLIF($2,''),NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),1)
 		ON CONFLICT(product_id) DO UPDATE SET title=EXCLUDED.title,description=EXCLUDED.description,
-		canonical_url=EXCLUDED.canonical_url,robots=EXCLUDED.robots,og_image_url=EXCLUDED.og_image_url`,
+		canonical_url=EXCLUDED.canonical_url,robots=EXCLUDED.robots,og_image_url=EXCLUDED.og_image_url WHERE seo_metadata.revision=$7 RETURNING revision`,
 		chi.URLParam(r, "id"), strings.TrimSpace(body.Title), strings.TrimSpace(body.Description),
-		strings.TrimSpace(body.CanonicalURL), body.Robots, strings.TrimSpace(body.OGImageURL))
+		strings.TrimSpace(body.CanonicalURL), body.Robots, strings.TrimSpace(body.OGImageURL), body.Revision).Scan(&savedRevision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		editConflict(w)
+		return
+	}
 	if err != nil {
 		problem(w, http.StatusConflict, "conflict", "ذخیره تنظیمات سئو انجام نشد.")
 		return
 	}
-	write(w, http.StatusOK, map[string]bool{"ok": true})
+	write(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"revision": savedRevision}})
 }
 
 type adminVariantBody struct {

@@ -7,13 +7,13 @@ import {displayToman, parseToman} from "@/lib/catalog-money";
 import {useNavigationGuard} from "./admin-navigation-guard";
 
 type Shipping = {
-  code:string; name:string; is_active:boolean; base_price_rial:number;
+  pay_on_delivery?:boolean; code:string; name:string; is_active:boolean; base_price_rial:number;
   free_from_subtotal_rial:number|null; provinces:string[]; delivery_note:string;
 };
 
 function formValues(item?:Shipping){
   return {
-    code:item?.code??"", name:item?.name??"", is_active:item?.is_active??true,
+    pay_on_delivery:item?.pay_on_delivery??false, code:item?.code??"", name:item?.name??"", is_active:item?.is_active??true,
     cost:item?displayToman(item.base_price_rial):"",
     threshold:item?.free_from_subtotal_rial!=null?displayToman(item.free_from_subtotal_rial):"",
     provinces:item?.provinces?.join("\n")??"", delivery_note:item?.delivery_note??"",
@@ -60,7 +60,7 @@ export function ShippingSettings({canWrite}:{canWrite:boolean}){
   const threshold=parseToman(draft.threshold);
   const invalidThreshold=!!draft.threshold.trim()&&(threshold===null||threshold===0);
   const invalidCode=!!draft.code.trim()&&!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(draft.code.trim());
-  const valid=!!draft.name.trim()&&cost!==null&&!invalidThreshold&&!invalidCode;
+  const valid=!!draft.name.trim()&&cost!==null&&!invalidThreshold&&!invalidCode&&(!draft.pay_on_delivery||(cost===0&&!draft.threshold.trim()));
 
   async function save(event:FormEvent){
     event.preventDefault();
@@ -71,7 +71,7 @@ export function ShippingSettings({canWrite}:{canWrite:boolean}){
       return;
     }
     const body:Shipping={
-      code,name:draft.name.trim(),is_active:draft.is_active,base_price_rial:cost,
+      pay_on_delivery:draft.pay_on_delivery,code,name:draft.name.trim(),is_active:draft.is_active,base_price_rial:cost,
       free_from_subtotal_rial:threshold,delivery_note:draft.delivery_note.trim(),
       provinces:draft.provinces.split("\n").map(v=>v.trim()).filter(Boolean),
     };
@@ -98,7 +98,7 @@ export function ShippingSettings({canWrite}:{canWrite:boolean}){
     {!!methods.length&&<div className="shipping-options">{methods.map(m=>
       <button key={m.code} type="button" aria-pressed={selected===m.code} disabled={busy} onClick={()=>choose(m.code)}>
         <span><strong>{m.name}</strong><small>{m.is_active?"فعال":"غیرفعال"} · {m.provinces?.length?m.provinces.length.toLocaleString("fa-IR")+" استان":"سراسر کشور"}</small></span>
-        <span>{costLabel(m.base_price_rial)}{m.free_from_subtotal_rial!=null&&<small>ارسال رایگان از {displayToman(m.free_from_subtotal_rial)} تومان</small>}</span>
+        <span>{m.pay_on_delivery?"پس‌کرایه؛ پرداخت هنگام تحویل":costLabel(m.base_price_rial)}{m.free_from_subtotal_rial!=null&&<small>ارسال رایگان از {displayToman(m.free_from_subtotal_rial)} تومان</small>}</span>
       </button>
     )}</div>}
     {selected!==null&&<form onSubmit={save} key={selected}>
@@ -106,11 +106,12 @@ export function ShippingSettings({canWrite}:{canWrite:boolean}){
         <h3>{!item?"روش ارسال جدید":(canWrite?"ویرایش ":"جزئیات ")+item.name}</h3>
         <div className="content-admin-inline">
           <label>نام روش ارسال<input required maxLength={120} placeholder="مثلاً پست پیشتاز" value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
-          <label>هزینه ثابت (تومان)<input required inputMode="decimal" dir="ltr" placeholder="۰" value={draft.cost} aria-invalid={!!draft.cost&&cost===null} onChange={e=>setDraft({...draft,cost:e.target.value})}/>
+          <label className="check-label"><input type="checkbox" checked={!!draft.pay_on_delivery} onChange={e=>setDraft({...draft,pay_on_delivery:e.target.checked,cost:e.target.checked?"0":draft.cost,threshold:e.target.checked?"":draft.threshold})}/> پس‌کرایه؛ مشتری هزینهٔ ارسال را هنگام تحویل بسته می‌پردازد</label>
+          <label>هزینه ثابت (تومان)<input disabled={draft.pay_on_delivery} required inputMode="decimal" dir="ltr" placeholder="۰" value={draft.cost} aria-invalid={!!draft.cost&&cost===null} onChange={e=>setDraft({...draft,cost:e.target.value})}/>
             {draft.cost&&cost===null&&<small role="alert">مبلغ را با حداکثر یک رقم اعشار بنویسید.</small>}
-            {cost===0&&<small>در صورت پس‌کرایه، در شرایط ارسال بنویسید که مشتری هزینهٔ ارسال را هنگام تحویل بسته می‌پردازد.</small>}
+            {draft.pay_on_delivery&&<small>هزینهٔ ارسال در مبلغ پرداخت آنلاین نیست و مشتری آن را هنگام تحویل بسته می‌پردازد.</small>}
           </label>
-          <label>حداقل خرید برای ارسال رایگان (تومان)<input inputMode="decimal" dir="ltr" placeholder="اختیاری" value={draft.threshold} aria-invalid={invalidThreshold} onChange={e=>setDraft({...draft,threshold:e.target.value})}/>
+          <label>حداقل خرید برای ارسال رایگان (تومان)<input disabled={draft.pay_on_delivery} inputMode="decimal" dir="ltr" placeholder="اختیاری" value={draft.threshold} aria-invalid={invalidThreshold} onChange={e=>setDraft({...draft,threshold:e.target.value})}/>
             {invalidThreshold?<small role="alert">مبلغ مثبت وارد کنید یا این قسمت را خالی بگذارید.</small>:<small>مجموع قیمت کالاها پیش از تخفیف ملاک است. برای هزینهٔ ثابت، خالی بگذارید.</small>}
           </label>
           <label>زمان تحویل و شرایط ارسال<input maxLength={150} value={draft.delivery_note} placeholder="مثلاً تحویل در ۲ تا ۴ روز کاری" onChange={e=>setDraft({...draft,delivery_note:e.target.value})}/></label>

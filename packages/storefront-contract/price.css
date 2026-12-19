@@ -1,0 +1,12 @@
+:root {
+  --commerce-price-size: 1.125rem;
+  --commerce-price-large-size: 1.625rem;
+  --commerce-price-weight: 750;
+  --commerce-price-unit-size: .75em;
+}
+.commerce-price { display:inline; white-space:nowrap; font-size:var(--commerce-price-size); font-weight:var(--commerce-price-weight); line-height:1.6; font-variant-numeric:tabular-nums; }
+.commerce-price[data-size="large"] { font-size:var(--commerce-price-large-size); }
+.commerce-price .commerce-price-number { font:inherit; font-variant-numeric:tabular-nums; }
+.commerce-price .commerce-price-unit { display:inline; font-size:var(--commerce-price-unit-size); font-weight:500; }
+.commerce-price[data-unavailable] { font-size:inherit; font-weight:inherit; white-space:normal; }
+del .commerce-price { font-size:inherit; font-weight:500; }

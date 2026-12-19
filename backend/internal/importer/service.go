@@ -245,6 +245,8 @@ func (s *Service) ListJobs(ctx context.Context, limit int) ([]Job, error) {
 
 func (s *Service) apply(ctx context.Context, tx pgx.Tx, source string, record Record) (bool, error) {
 	switch record.Domain {
+	case "sheet_updates":
+		return applySheetUpdate(ctx, tx, record.Values["update_json"])
 	case "brands":
 		return applyBrand(ctx, tx, source, record.Values)
 	case "categories":
@@ -386,6 +388,16 @@ func applyProduct(ctx context.Context, tx pgx.Tx, source string, values map[stri
 	if err != nil {
 		return false, fmt.Errorf("primary_category_external_id: %w", err)
 	}
+	if direct := clean(values["primary_category_id"]); direct != "" {
+		if values["create_only"] != "true" || values["primary_category_external_id"] != "" {
+			return false, errors.New("انتخاب دستهٔ مستقیم فقط برای ساخت پیش‌نویس جدید مجاز است")
+		}
+		var found string
+		if err = tx.QueryRow(ctx, "SELECT id::text FROM categories WHERE id=$1 FOR SHARE", direct).Scan(&found); err != nil {
+			return false, errors.New("دستهٔ انتخاب‌شده پیدا نشد")
+		}
+		primaryCategoryID = &found
+	}
 	var id string
 	var inserted bool
 	if values["create_only"] == "true" {
@@ -415,6 +427,11 @@ func applyProduct(ctx context.Context, tx pgx.Tx, source string, values map[stri
 			return false, fmt.Errorf("category_external_ids: %w", refErr)
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO product_categories(product_id,category_id) VALUES($1,$2)`, id, categoryID); err != nil {
+			return false, err
+		}
+	}
+	if values["primary_category_id"] != "" {
+		if _, err = tx.Exec(ctx, "INSERT INTO product_categories(product_id,category_id) VALUES($1,$2) ON CONFLICT DO NOTHING", id, primaryCategoryID); err != nil {
 			return false, err
 		}
 	}

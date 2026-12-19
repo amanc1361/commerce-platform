@@ -1,0 +1,237 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Operational reconciliation and controlled sheet import",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/admin/operations/outbox": {
+      "get": {
+        "summary": "List unresolved events and payment references; requires analytics.read",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "data array; includes aggregate_id, amount_rial, authority and observed_success; encrypted credentials are never returned"
+          }
+        }
+      }
+    },
+    "/admin/operations/payments/{id}/reconcile": {
+      "post": {
+        "summary": "Record final bank investigation, without sending a refund or marking an unverified payment paid",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-permissions": [
+          "settings.write",
+          "refunds.write"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "outcome",
+                  "bank_reference",
+                  "note",
+                  "confirmed"
+                ],
+                "properties": {
+                  "outcome": {
+                    "enum": [
+                      "not_charged",
+                      "refunded_external"
+                    ]
+                  },
+                  "bank_reference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 2000
+                  },
+                  "confirmed": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Recorded; no response body"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "State changed, investigation conflicts with known success, or a verification is running"
+          },
+          "422": {
+            "description": "Invalid evidence or missing confirmation"
+          }
+        }
+      }
+    },
+    "/admin/imports/sheet-snapshot": {
+      "post": {
+        "summary": "Read versions for exact existing SKUs; requires imports.write",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "skus"
+                ],
+                "properties": {
+                  "skus": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 1000,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "data array of {sku,version}; pass version unchanged in schema_version 3 updates"
+          },
+          "422": {
+            "description": "Missing, duplicate or unknown SKU"
+          }
+        }
+      }
+    },
+    "/admin/imports/sheet-fields": {
+      "get": {
+        "summary": "Read categories and their importable product fields; requires imports.write",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "category",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "data.categories [{id,name}], data.fields [{code,name,data_type,options:[{label,value}]}]"
+          }
+        }
+      }
+    },
+    "/admin/operations/outbox/{id}/retry": {
+      "post": {
+        "summary": "Restart a bounded retry cycle; requires settings.write",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Queued"
+          },
+          "409": {
+            "description": "Event unavailable or running"
+          }
+        }
+      }
+    },
+    "/admin/operations/payment-reconciliations": {
+      "get": {
+        "summary": "Read immutable bank-investigation history",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-permissions": [
+          "settings.write",
+          "refunds.write"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "data array, 26 rows for 25-row pagination; payment, order, amount, evidence, actor and decision timestamp"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

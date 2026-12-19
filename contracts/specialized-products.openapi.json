@@ -455,7 +455,74 @@
           "Commerce"
         ],
         "operationId": "downloadPurchasedFile",
-        "summary": "Own paid and unrefunded order only; each GET consumes one allowed download attempt",
+        "summary": "Own entitled file; resumable single ranges; successful full response or final range consumes one session, interrupted transfers retain a bounded quota reservation",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "itemID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fileID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "schema": {
+              "type": "string"
+            },
+            "description": "One byte range. Browser cookie retains a 30-minute download session."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private attachment; no-store; no public storage URL",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Unpaid, refunded, wrong owner, expired access or download limit reached"
+          },
+          "503": {
+            "description": "Stored file unavailable"
+          },
+          "206": {
+            "description": "Partial private attachment; Content-Range and Accept-Ranges are supplied"
+          },
+          "409": {
+            "description": "Same download session is currently streaming"
+          },
+          "416": {
+            "description": "Invalid or multiple ranges"
+          },
+          "429": {
+            "description": "Download quota is consumed or reserved by other sessions"
+          }
+        }
+      },
+      "head": {
+        "summary": "Authorized file metadata without reserving or consuming download quota",
         "security": [
           {
             "bearerAuth": []
@@ -483,21 +550,10 @@
         ],
         "responses": {
           "200": {
-            "description": "Private attachment; no-store; no public storage URL",
-            "content": {
-              "application/octet-stream": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
+            "description": "File metadata headers; no body"
           },
           "403": {
-            "description": "Unpaid, refunded, wrong owner, expired access or download limit reached"
-          },
-          "503": {
-            "description": "Stored file unavailable"
+            "description": "No entitlement"
           }
         }
       }

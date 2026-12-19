@@ -6,9 +6,10 @@ import { FormEvent, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import {Check,Lightbulb,Search,Share2} from "lucide-react";
 
-export type AdminSEO = { title: string; description: string; canonical_url: string; robots: string; og_image_url: string };
+export type AdminSEO = { revision?:number; title: string; description: string; canonical_url: string; robots: string; og_image_url: string };
 
 export function AdminProductSEO({ productId, productName, shortDescription, slug, seo, refresh, onEdit, onSaved, onBusy }: { onEdit:()=>void; onSaved:()=>void; onBusy:(value:boolean)=>void; productId: string; productName: string; shortDescription:string; slug: string; seo: AdminSEO; refresh: () => Promise<void> }) {
+  const [editRevision,setEditRevision]=useState(seo.revision??0);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [title, setTitle] = useState(seo.title);
@@ -26,10 +27,11 @@ export function AdminProductSEO({ productId, productName, shortDescription, slug
     const data = new FormData(event.currentTarget);
     setBusy(true); onBusy(true);
     try {
-      await api(`/admin/products/${productId}/seo`, { method: "PUT", body: JSON.stringify({
-        title: data.get("title"), description: data.get("description"), canonical_url: data.get("canonical_url"),
+      const saved=await api<{revision:number}>(`/admin/products/${productId}/seo`, { method: "PUT", body: JSON.stringify({
+        revision:editRevision,title: data.get("title"), description: data.get("description"), canonical_url: data.get("canonical_url"),
         robots: data.get("robots"), og_image_url: data.get("og_image_url"),
       }) });
+      setEditRevision(saved?.revision??editRevision+1);
       await refresh(); setDirty(false); onSaved(); setMessage("اطلاعات سئوی محصول ذخیره شد.");
     } catch (error) { setMessage(error instanceof Error ? error.message : "ذخیره اطلاعات سئو انجام نشد."); }
     finally { setBusy(false); onBusy(false); }

@@ -254,6 +254,12 @@ for(const mod of modules.values()){
      const increments=expression=>(ts.isPrefixUnaryExpression(expression)||ts.isPostfixUnaryExpression(expression))&&[ts.SyntaxKind.PlusPlusToken,ts.SyntaxKind.MinusMinusToken].includes(expression.operator);
      const mutation=assignment||ts.isDeleteExpression(owner)||increments(owner)||ts.isPropertyAccessExpression(parent)&&['push','pop','splice','sort','reverse','shift','unshift','copyWithin','fill'].includes(parent.name.text)&&ts.isCallExpression(parent.parent);
      if(mutation){findings.push({file:mod.file,reason:'آرایهٔ محتوایی در سورس تغییر مستقیم می‌کند؛ پیش از اتصال، مسیر خواندن و ویرایش را جدا کنید: '+line(mod,node)});return}
+     const escape=ts.isVariableDeclaration(owner)&&owner.initializer===root||ts.isCallExpression(owner)&&owner.arguments.includes(root)||ts.isNewExpression(owner)&&owner.arguments?.includes(root)||ts.isPropertyAssignment(owner)&&owner.initializer===root||ts.isShorthandPropertyAssignment(owner)||ts.isSpreadElement(owner);
+     if(escape){findings.push({file:mod.file,reason:'آرایه یا خانهٔ آن به alias، شیء یا تابع دیگر منتقل می‌شود و تغییر غیرمستقیم آن اثبات‌پذیر نیست؛ برای این مسیر آداپتور صریح بسازید: '+line(mod,node)});return}
+     if(ts.isPropertyAccessExpression(parent)&&ts.isCallExpression(parent.parent)&&['map','filter','flatMap','forEach','reduce','reduceRight','some','every','find','findIndex'].includes(parent.name.text)){
+      const callback=parent.parent.arguments[0];
+      if(callback&&!ts.isArrowFunction(callback)&&!ts.isFunctionExpression(callback)){findings.push({file:mod.file,reason:'callback نامعلوم روی آرایهٔ محتوایی نیازمند آداپتور صریح است: '+line(mod,node)});return}
+     }
      const definition=listField(meta);edit(mod,node.getStart(),node.end,(ts.isShorthandPropertyAssignment(node.parent)?node.text+':':'')+'__ce_rows(__ce_scope,'+JSON.stringify(definition.key)+','+node.getText()+','+JSON.stringify(meta.keys)+','+JSON.stringify(definition)+','+JSON.stringify(destination.kind)+')')}
    }
    if(ts.isJsxText(node)&&node.text.trim()&&ts.isJsxElement(node.parent)){
@@ -347,7 +353,7 @@ for(const mod of modules.values()){
 // Required props are supplied deliberately; route params, user/session objects
 // and custom callbacks must never be guessed from marketing content.
 let explicit={};if(propsIndex>=0){if(!flags[propsIndex+1]||flags[propsIndex+1].startsWith('--'))throw Error('--props به فایل JSON نیاز دارد.');explicit=JSON.parse(fs.readFileSync(local(flags[propsIndex+1]),'utf8'));if(!explicit||typeof explicit!=='object'||Array.isArray(explicit))throw Error('نگاشت props باید یک شیء JSON باشد.')}
-const allowedContext=new Set(['store','product','category','products','purchase','productDescription']);
+const allowedContext=new Set(['store','product','category','categories','products','purchase','productDescription']);
 const propValues={};
 let mappedCount=0;
 function managedProp(key,setting,depth=0){
@@ -367,9 +373,9 @@ function managedProp(key,setting,depth=0){
   return '{'+Object.entries(setting.object).map(([name,value])=>JSON.stringify(name)+':'+managedProp(name,value,depth+1)).join(',')+'}';
  }
  if(setting&&typeof setting==='object'&&allowedContext.has(setting.source)&&Object.keys(setting).every(key=>['source','map'].includes(key))){
-  if(['product','products','store','category','purchase','productDescription'].includes(key)&&setting.source!==key)throw Error('منبع ورودی اصلی با نام آن همخوانی ندارد: '+key);
+  if(['product','products','store','category','categories','purchase','productDescription'].includes(key)&&setting.source!==key)throw Error('منبع ورودی اصلی با نام آن همخوانی ندارد: '+key);
   if(setting.map){
-   if(!['products','product','store','category'].includes(setting.source)||typeof setting.map!=='object'||Array.isArray(setting.map))throw Error('نگاشت فقط برای داده‌های فروشگاه و کاتالوگ است.');
+   if(!['products','product','store','category','categories'].includes(setting.source)||typeof setting.map!=='object'||Array.isArray(setting.map))throw Error('نگاشت فقط برای داده‌های فروشگاه و کاتالوگ است.');
    validateDataMapping(setting.source,setting.map);
    return 'attachedData(context,'+JSON.stringify(setting.source)+','+JSON.stringify(setting.map)+')';
   }
@@ -434,7 +440,7 @@ for(const mod of modules.values()){
  }
  visit(mod.source);
 }
-const report={unmanaged,mode:apply?'apply':'plan',entry:entryFile,id,kind:destination.kind,fields:fields.map(f=>({...f,location:fieldLabels.get(f.key),inheritedDefault:!Object.hasOwn(settings,f.key)})),files:[...changes.keys()],dependencies:[...external],blockers:findings,unverified:['runtime','TypeScript','SSR','browser','payment','deployment']};
+const report={coverage:'declared-static-content',manual_review:unmanaged,limitations:['computed-arrays','indirect-mutation-and-aliases','unknown-external-functions'],unmanaged,mode:apply?'apply':'plan',entry:entryFile,id,kind:destination.kind,fields:fields.map(f=>({...f,location:fieldLabels.get(f.key),inheritedDefault:!Object.hasOwn(settings,f.key)})),files:[...changes.keys()],dependencies:[...external],blockers:findings,unverified:['runtime','TypeScript','SSR','browser','payment','deployment']};
 if(findings.length){console.log(JSON.stringify(report,null,2));if(apply)throw Error('ابتدا موارد مشخص‌شده را در سورس یا نگاشت props برطرف کنید. هیچ فایل تغییری نکرد.');process.exitCode=1}
 else{
  validateManifest(nextManifest);validateDocument(nextPages[destination.key],destination.kind,nextManifest);

@@ -39,7 +39,7 @@ export function readContentList(section:Section|undefined,key:string,field:Field
   if(!section||section.hidden)return [];
   const raw=Object.hasOwn(section.settings,key)?section.settings[key]:field.fallback?fallback:"";
   if(Array.from(raw).length>12000)throw new Error("Content list exceeds the supported size");
-  const rows=validateContentList(raw,kind,field);
+  const rows:Record<string,string>[]=validateContentList(raw,kind,field);
   return rows.map(row=>({id:row.id,...Object.fromEntries((field.item_fields??[]).map(child=>{
     const stored=row[child.key]??"",resolved=context?value(stored,context):stored;
     return [child.key,child.type==="image"||child.type==="url"?safeURL(resolved):resolved];

@@ -16,20 +16,21 @@ import (
 var slugPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
 func (s *Server) adminBrands(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(r.Context(), `SELECT id::text,slug,name,COALESCE(description,''),COALESCE(logo_url,'') FROM brands ORDER BY name`)
+	rows, err := s.db.Query(r.Context(), `SELECT id::text,slug,name,COALESCE(description,''),COALESCE(logo_url,''),revision FROM brands ORDER BY name`)
 	if err != nil {
 		problem(w, 500, "internal_error", "دریافت برندها انجام نشد.")
 		return
 	}
 	defer rows.Close()
-	items := []map[string]string{}
+	items := []map[string]any{}
 	for rows.Next() {
 		var id, slug, name, description, logo string
-		if err = rows.Scan(&id, &slug, &name, &description, &logo); err != nil {
+		var revision int64
+		if err = rows.Scan(&id, &slug, &name, &description, &logo, &revision); err != nil {
 			problem(w, 500, "internal_error", "دریافت برندها انجام نشد.")
 			return
 		}
-		items = append(items, map[string]string{"id": id, "slug": slug, "name": name, "description": description, "logo_url": logo})
+		items = append(items, map[string]any{"revision": revision, "id": id, "slug": slug, "name": name, "description": description, "logo_url": logo})
 	}
 	write(w, 200, map[string]any{"data": items})
 }
@@ -61,6 +62,7 @@ func (s *Server) adminCreateBrand(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminUpdateBrand(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Revision    *int64 `json:"revision"`
 		Name        string `json:"name"`
 		Description string `json:"description"`
 		LogoURL     string `json:"logo_url"`
@@ -68,14 +70,21 @@ func (s *Server) adminUpdateBrand(w http.ResponseWriter, r *http.Request) {
 	if decodeJSON(w, r, &body) != nil {
 		return
 	}
+	if !requireEditRevision(w, body.Revision) {
+		return
+	}
 	body.Name = strings.TrimSpace(body.Name)
 	if body.Name == "" {
 		problem(w, 422, "invalid_brand", "نام برند معتبر نیست.")
 		return
 	}
-	tag, err := s.db.Exec(r.Context(), `UPDATE brands SET name=$2,description=NULLIF($3,''),logo_url=NULLIF($4,'') WHERE id=$1`, chi.URLParam(r, "id"), body.Name, strings.TrimSpace(body.Description), strings.TrimSpace(body.LogoURL))
-	if err != nil || tag.RowsAffected() != 1 {
-		problem(w, 404, "not_found", "برند پیدا نشد.")
+	tag, err := s.db.Exec(r.Context(), `UPDATE brands SET name=$2,description=NULLIF($3,''),logo_url=NULLIF($4,'') WHERE id=$1 AND revision=$5`, chi.URLParam(r, "id"), body.Name, strings.TrimSpace(body.Description), strings.TrimSpace(body.LogoURL), body.Revision)
+	if err != nil {
+		problem(w, 409, "conflict", "ذخیرهٔ برند انجام نشد.")
+		return
+	}
+	if tag.RowsAffected() != 1 {
+		editConflict(w)
 		return
 	}
 	write(w, 200, map[string]bool{"ok": true})
@@ -325,7 +334,7 @@ func (s *Server) adminProducts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) adminCategories(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(r.Context(), `SELECT c.id::text,c.slug,c.name,COALESCE(c.description,''),COALESCE(c.image_url,''),c.is_featured,c.position,COALESCE(c.parent_id::text,''),count(DISTINCT p.id) FROM categories c LEFT JOIN products p ON p.primary_category_id=c.id OR EXISTS(SELECT 1 FROM product_categories pc WHERE pc.product_id=p.id AND pc.category_id=c.id) GROUP BY c.id ORDER BY c.position,c.name`)
+	rows, err := s.db.Query(r.Context(), `SELECT c.id::text,c.slug,c.name,COALESCE(c.description,''),COALESCE(c.image_url,''),c.is_featured,c.position,COALESCE(c.parent_id::text,''),count(DISTINCT p.id),c.revision FROM categories c LEFT JOIN products p ON p.primary_category_id=c.id OR EXISTS(SELECT 1 FROM product_categories pc WHERE pc.product_id=p.id AND pc.category_id=c.id) GROUP BY c.id ORDER BY c.position,c.name`)
 	if err != nil {
 		problem(w, 500, "internal_error", "دریافت دسته‌بندی‌ها انجام نشد.")
 		return
@@ -335,18 +344,20 @@ func (s *Server) adminCategories(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var id, slug, name, description, image, parent string
 		var featured bool
+		var revision int64
 		var position, count int
-		if err = rows.Scan(&id, &slug, &name, &description, &image, &featured, &position, &parent, &count); err != nil {
+		if err = rows.Scan(&id, &slug, &name, &description, &image, &featured, &position, &parent, &count, &revision); err != nil {
 			problem(w, 500, "internal_error", "دریافت دسته‌بندی‌ها انجام نشد.")
 			return
 		}
-		items = append(items, map[string]any{"id": id, "slug": slug, "name": name, "description": description, "image_url": image, "is_featured": featured, "position": position, "parent_id": parent, "product_count": count})
+		items = append(items, map[string]any{"revision": revision, "id": id, "slug": slug, "name": name, "description": description, "image_url": image, "is_featured": featured, "position": position, "parent_id": parent, "product_count": count})
 	}
 	write(w, 200, map[string]any{"data": items})
 }
 
 func (s *Server) adminUpdateCategory(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Revision    *int64  `json:"revision"`
 		Name        string  `json:"name"`
 		Description string  `json:"description"`
 		ImageURL    string  `json:"image_url"`
@@ -355,6 +366,9 @@ func (s *Server) adminUpdateCategory(w http.ResponseWriter, r *http.Request) {
 		ParentID    *string `json:"parent_id"`
 	}
 	if decodeJSON(w, r, &body) != nil {
+		return
+	}
+	if !requireEditRevision(w, body.Revision) {
 		return
 	}
 	id := chi.URLParam(r, "id")
@@ -388,9 +402,9 @@ func (s *Server) adminUpdateCategory(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	tag, err := s.db.Exec(r.Context(), `UPDATE categories SET name=$2,description=NULLIF($3,''),image_url=NULLIF($4,''),is_featured=$5,position=$6,parent_id=$7 WHERE id=$1`, id, name, strings.TrimSpace(body.Description), strings.TrimSpace(body.ImageURL), body.IsFeatured, body.Position, parent)
+	tag, err := s.db.Exec(r.Context(), `UPDATE categories SET name=$2,description=NULLIF($3,''),image_url=NULLIF($4,''),is_featured=$5,position=$6,parent_id=$7 WHERE id=$1 AND revision=$8`, id, name, strings.TrimSpace(body.Description), strings.TrimSpace(body.ImageURL), body.IsFeatured, body.Position, parent, body.Revision)
 	if err != nil || tag.RowsAffected() != 1 {
-		problem(w, 404, "not_found", "دسته‌بندی پیدا نشد.")
+		editConflict(w)
 		return
 	}
 	write(w, 200, map[string]bool{"ok": true})

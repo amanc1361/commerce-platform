@@ -10,7 +10,7 @@ import {useMayLeave,useNavigationGuard} from "./admin-navigation-guard";
 import {api} from "@/lib/api";
 import {publicMediaUrl} from "@/lib/media-url";
 
-type Brand={id:string;slug:string;name:string;description:string;logo_url:string};
+type Brand={revision?:number;id:string;slug:string;name:string;description:string;logo_url:string};
 
 export function AdminBrands(){
  const[items,setItems]=useState<Brand[]>([]),[selectedId,setSelectedId]=useState(""),[query,setQuery]=useState(""),[message,setMessage]=useState("");
@@ -42,7 +42,7 @@ export function AdminBrands(){
    finally{setCreating(false);}
  }
  const selected=items.find(item=>item.id===selectedId);
- async function save(item:Brand,changes:Pick<Brand,"name"|"description"|"logo_url">){try{await api(`/admin/brands/${item.id}`,{method:"PATCH",body:JSON.stringify(changes)});setMessage(`تغییرات برند «${changes.name}» ذخیره شد.`);await load(item.id)}catch(error){setMessage(error instanceof Error?error.message:"ویرایش برند انجام نشد.")}}
+ async function save(item:Brand,changes:Pick<Brand,"name"|"description"|"logo_url">){try{await api(`/admin/brands/${item.id}`,{method:"PATCH",body:JSON.stringify({...changes,revision:item.revision??0})});setMessage(`تغییرات برند «${changes.name}» ذخیره شد.`);await load(item.id)}catch(error){setMessage(error instanceof Error?error.message:"ویرایش برند انجام نشد.")}}
  return <section id="brands" className="admin-brands"><header><div><p>هویت تولیدکنندگان</p><h2>مدیریت برندها</h2><span>نام، معرفی و لوگویی را که مشتری در فروشگاه می‌بیند مدیریت کنید.</span></div><div className="brand-admin-count"><Building2/><span><b>{items.length.toLocaleString("fa-IR")}</b> برند ثبت‌شده</span></div></header>
  <AdminDraftRecovery id="brand:new" label="برند جدید" value={newBrand} baseline={null} dirty={draft} busy={creating} restore={v=>{setNewBrand(v);setDraft(true);document.getElementById("brand-create")?.setAttribute("open","")}}/><details id="brand-create" className="content-admin-card"><summary>افزودن برند</summary>
    <form onChange={trackDraft} onSubmit={create} className="content-admin-inline">

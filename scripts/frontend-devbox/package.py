@@ -5,6 +5,7 @@ ROOT=pathlib.Path(__file__).resolve().parents[2]
 p=argparse.ArgumentParser();p.add_argument('output');p.add_argument('work');p.add_argument('backend');p.add_argument('admin');a=p.parse_args();out=pathlib.Path(a.output);work=pathlib.Path(a.work)
 out.mkdir(parents=True,exist_ok=True)
 for name in ('compose.yaml','Caddyfile','README.fa.md','AI-INSTRUCTIONS.md'):shutil.copy2(ROOT/'scripts/frontend-devbox'/name,out/name)
+for name in ('HTML-TO-COMMERCE.fa.md','CONTINUE-PROJECT-PROMPT.fa.md','PROJECT-BRIEF.example.fa.md','apply-guides.py'):shutil.copy2(ROOT/'scripts/designer-kit'/name,out/name)
 config=yaml.safe_load((out/'compose.yaml').read_text())
 for service in config['services'].values():service['platform']='linux/amd64'
 (out/'compose.yaml').write_text(yaml.safe_dump(config,sort_keys=False,allow_unicode=True))

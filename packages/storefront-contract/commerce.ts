@@ -78,9 +78,9 @@ export type CategoryBrand = { slug:string; name:string; count:number };
 export type CartItem = { kind?:"physical"|"digital"|"service"; requires_address?:boolean; sale_step_grams?:number; variant_id:string; product_id:string; slug:string; name:string; model?:string; variant_title?:string; image:string; quantity:number; available:number; unit_price_rial:number; total_rial:number };
 export type Cart = { id:string; items:CartItem[]; subtotal_rial:number; item_count:number };
 export type Address = { id:string; title:string; recipient_name:string; phone:string; province:string; city:string; address:string; postal_code:string };
-export type ShippingMethod = { code:string; title:string; description:string; price_rial:number };
+export type ShippingMethod = { pay_on_delivery?:boolean; code:string; title:string; description:string; price_rial:number };
 export type OrderItem = { id:string; variant_id?:string; product_name:string; variant_title?:string; sku:string; unit_price_rial:number; quantity:number; line_total_rial:number };
-export type Order = {has_fulfillments?:boolean;stock_trace?:StockTraceLine[]; wallet_rial?:number; id:string; number:number; status:string; payment_status?:string; subtotal_rial:number; shipping_rial:number; discount_rial:number; total_rial:number; shipping_method:string; tracking_code?:string; created_at:string; payment_url?:string; address?:Address; items?:OrderItem[] };
+export type Order = {shipping_pay_on_delivery?:boolean;has_fulfillments?:boolean;stock_trace?:StockTraceLine[]; wallet_rial?:number; id:string; number:number; status:string; payment_status?:string; subtotal_rial:number; shipping_rial:number; discount_rial:number; total_rial:number; shipping_method:string; tracking_code?:string; created_at:string; payment_url?:string; address?:Address; items?:OrderItem[] };
 export type ProductBundle = {id:string;name:string;kind:"percent"|"fixed";value:string;min_subtotal_rial:number;max_discount_rial:number|null;product_ids:string[];product_slugs:string[]};
 export type PromotionQuote = { is_bundle?:boolean; code:string; name:string; kind:"percent"|"fixed"|"free_shipping"|"none"; amount_rial:number; total_rial:number };
 export type ReturnItem = { order_item_id:string; product_name:string; variant_title:string; sku:string; quantity:number; ordered_quantity:number; unit_price_rial:number };
@@ -101,6 +101,7 @@ export type RelatedProduct = { relation_type:"related"|"accessory"|"alternative"
 
 
 export type ManualPaymentPage = {
+  shipping_pay_on_delivery?:boolean;
   id: string; number: number; status: string;
   subtotal_rial: number; shipping_rial: number; discount_rial: number; total_rial: number;
   expires_at: string; can_pay: boolean; verification_pending?: boolean;

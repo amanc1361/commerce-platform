@@ -4,6 +4,7 @@ import copy
 import importlib.util
 import json
 import os
+import shutil
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import subprocess
@@ -208,8 +209,11 @@ class InstallerConfiguration(unittest.TestCase):
             (target / ".store/active").write_text((target / "store.lock.env").read_text())
             tools = target / "test-tools"
             tools.mkdir()
-            (tools / "curl").write_text("#!/bin/sh\nexit 0\n")
+            (tools / "curl").write_text("#!/usr/bin/env python3\nimport json,sys\nif any('storefront/revision' in arg for arg in sys.argv):print(json.dumps({'data':{'epoch':'test-instance'}}))\n")
             (tools / "curl").chmod(0o755)
+            actual_docker=shutil.which("docker")
+            (tools / "docker").write_text("#!/usr/bin/env python3\nimport json,os,sys\nif 'wget' in sys.argv:print(json.dumps({'data':{'epoch':'test-instance'}}))\nelse:os.execv("+repr(actual_docker)+",["+repr(actual_docker)+"]+sys.argv[1:])\n")
+            (tools / "docker").chmod(0o755)
             environment = {**os.environ, "PATH": str(tools) + ":" + os.environ["PATH"]}
             checked = subprocess.run(["bash", str(target / "store"), "check"], env=environment, capture_output=True)
             self.assertEqual(checked.returncode, 0, checked.stderr.decode())

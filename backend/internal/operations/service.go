@@ -25,16 +25,17 @@ type OrderFilter struct {
 	Limit, Offset                int
 }
 type OrderSummary struct {
-	ID             string    `json:"id"`
-	Number         int64     `json:"number"`
-	Status         string    `json:"status"`
-	PaymentStatus  string    `json:"payment_status"`
-	TotalRial      int64     `json:"total_rial"`
-	ShippingMethod string    `json:"shipping_method"`
-	TrackingCode   string    `json:"tracking_code"`
-	CustomerPhone  string    `json:"customer_phone"`
-	CustomerName   string    `json:"customer_name"`
-	CreatedAt      time.Time `json:"created_at"`
+	ShippingPayOnDelivery bool      `json:"shipping_pay_on_delivery"`
+	ID                    string    `json:"id"`
+	Number                int64     `json:"number"`
+	Status                string    `json:"status"`
+	PaymentStatus         string    `json:"payment_status"`
+	TotalRial             int64     `json:"total_rial"`
+	ShippingMethod        string    `json:"shipping_method"`
+	TrackingCode          string    `json:"tracking_code"`
+	CustomerPhone         string    `json:"customer_phone"`
+	CustomerName          string    `json:"customer_name"`
+	CreatedAt             time.Time `json:"created_at"`
 }
 type Page[T any] struct {
 	Items  []T   `json:"items"`
@@ -149,14 +150,14 @@ func (s *Service) Orders(ctx context.Context, filter OrderFilter) (Page[OrderSum
 	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN LATERAL(SELECT status FROM payments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)pay ON true `+where, filter.Status, filter.PaymentStatus, strings.TrimSpace(filter.Query)).Scan(&page.Total); err != nil {
 		return page, err
 	}
-	rows, err := s.DB.Query(ctx, `SELECT o.id::text,o.number,o.status::text,COALESCE(pay.status::text,''),o.total_rial,COALESCE(sm.name,''),COALESCE(sh.tracking_code,''),COALESCE(u.phone,''),trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,'')),o.created_at FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status FROM payments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)pay ON true LEFT JOIN LATERAL(SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)sh ON true `+where+` ORDER BY o.created_at DESC,o.id LIMIT $4 OFFSET $5`, filter.Status, filter.PaymentStatus, strings.TrimSpace(filter.Query), filter.Limit, filter.Offset)
+	rows, err := s.DB.Query(ctx, `SELECT o.id::text,o.number,o.status::text,COALESCE(pay.status::text,''),o.total_rial,COALESCE(sm.name,''),o.shipping_pay_on_delivery,COALESCE(sh.tracking_code,''),COALESCE(u.phone,''),trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,'')),o.created_at FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status FROM payments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)pay ON true LEFT JOIN LATERAL(SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)sh ON true `+where+` ORDER BY o.created_at DESC,o.id LIMIT $4 OFFSET $5`, filter.Status, filter.PaymentStatus, strings.TrimSpace(filter.Query), filter.Limit, filter.Offset)
 	if err != nil {
 		return page, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var item OrderSummary
-		if err = rows.Scan(&item.ID, &item.Number, &item.Status, &item.PaymentStatus, &item.TotalRial, &item.ShippingMethod, &item.TrackingCode, &item.CustomerPhone, &item.CustomerName, &item.CreatedAt); err != nil {
+		if err = rows.Scan(&item.ID, &item.Number, &item.Status, &item.PaymentStatus, &item.TotalRial, &item.ShippingMethod, &item.ShippingPayOnDelivery, &item.TrackingCode, &item.CustomerPhone, &item.CustomerName, &item.CreatedAt); err != nil {
 			return page, err
 		}
 		page.Items = append(page.Items, item)
@@ -167,7 +168,7 @@ func (s *Service) Orders(ctx context.Context, filter OrderFilter) (Page[OrderSum
 func (s *Service) Order(ctx context.Context, id string) (OrderDetail, error) {
 	var out OrderDetail
 	var snapshot []byte
-	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status::text,COALESCE(pay.status::text,''),o.total_rial,COALESCE(sm.name,''),COALESCE(sh.tracking_code,''),COALESCE(u.phone,''),trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,'')),o.created_at,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.wallet_rial,COALESCE(o.customer_note,''),o.address_snapshot,EXISTS(SELECT 1 FROM manual_orders m WHERE m.order_id=o.id),o.shipping_method_id IS NOT NULL,EXISTS(SELECT 1 FROM order_items oi JOIN order_item_fulfillments f ON f.order_item_id=oi.id WHERE oi.order_id=o.id) FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status FROM payments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)pay ON true LEFT JOIN LATERAL(SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)sh ON true WHERE o.id=$1`, id).Scan(&out.ID, &out.Number, &out.Status, &out.PaymentStatus, &out.TotalRial, &out.ShippingMethod, &out.TrackingCode, &out.CustomerPhone, &out.CustomerName, &out.CreatedAt, &out.SubtotalRial, &out.ShippingRial, &out.DiscountRial, &out.WalletRial, &out.CustomerNote, &snapshot, &out.IsManual, &out.RequiresShipping, &out.HasFulfillments)
+	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status::text,COALESCE(pay.status::text,''),o.total_rial,COALESCE(sm.name,''),o.shipping_pay_on_delivery,COALESCE(sh.tracking_code,''),COALESCE(u.phone,''),trim(COALESCE(u.first_name,'')||' '||COALESCE(u.last_name,'')),o.created_at,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.wallet_rial,COALESCE(o.customer_note,''),o.address_snapshot,EXISTS(SELECT 1 FROM manual_orders m WHERE m.order_id=o.id),o.shipping_method_id IS NOT NULL,EXISTS(SELECT 1 FROM order_items oi JOIN order_item_fulfillments f ON f.order_item_id=oi.id WHERE oi.order_id=o.id) FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status FROM payments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)pay ON true LEFT JOIN LATERAL(SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1)sh ON true WHERE o.id=$1`, id).Scan(&out.ID, &out.Number, &out.Status, &out.PaymentStatus, &out.TotalRial, &out.ShippingMethod, &out.ShippingPayOnDelivery, &out.TrackingCode, &out.CustomerPhone, &out.CustomerName, &out.CreatedAt, &out.SubtotalRial, &out.ShippingRial, &out.DiscountRial, &out.WalletRial, &out.CustomerNote, &snapshot, &out.IsManual, &out.RequiresShipping, &out.HasFulfillments)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrNotFound
 	}

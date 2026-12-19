@@ -101,4 +101,36 @@ func TestCheckoutLifecycle(t *testing.T) {
 	if err = db.QueryRow(ctx, `SELECT count(*) FROM promotion_redemptions WHERE promotion_id=$1 AND order_id=$2 AND user_id=$3`, promotionID, order.ID, userID).Scan(&redemptions); err != nil || redemptions != 1 {
 		t.Fatalf("promotion redemption not recorded: count=%d err=%v", redemptions, err)
 	}
+	// Delivery collection is separate from zero-cost shipping and survives edits.
+	if _, err = db.Exec(ctx, `UPDATE shipping_methods SET base_price_rial=0,free_from_subtotal_rial=NULL,pay_on_delivery=true WHERE code='test-shipping'`); err != nil {
+		t.Fatal(err)
+	}
+	methods, err := service.ShippingMethods(ctx, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, m := range methods {
+		if m.Code == "test-shipping" {
+			found = m.PayOnDelivery && m.PriceRial == 0
+		}
+	}
+	if !found {
+		t.Fatal("delivery collection missing from shipping quote")
+	}
+	if _, err = service.AddCartItem(ctx, userID, productID, variantID, 1); err != nil {
+		t.Fatal(err)
+	}
+	collected, err := service.CreateOrder(ctx, userID, addressID, "test-shipping", "", "", fmt.Sprintf("collect-%d", suffix))
+	if err != nil || !collected.ShippingPayOnDelivery || collected.ShippingRial != 0 {
+		t.Fatalf("delivery order: %+v %v", collected, err)
+	}
+	if _, err = db.Exec(ctx, `UPDATE shipping_methods SET pay_on_delivery=false WHERE code='test-shipping'`); err != nil {
+		t.Fatal(err)
+	}
+	snapshotOrder, err := service.Order(ctx, userID, collected.ID)
+	if err != nil || !snapshotOrder.ShippingPayOnDelivery {
+		t.Fatalf("delivery snapshot lost after method edit: %+v %v", snapshotOrder, err)
+	}
+
 }

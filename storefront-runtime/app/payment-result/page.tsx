@@ -8,5 +8,5 @@ export default async function PaymentResultPage({searchParams}:{searchParams:Pro
   const query=await searchParams;
   const orderID=typeof query.order==="string"?query.order:"";
   const status=typeof query.status==="string"?query.status:"unknown";
-  return <><Header/><main id="main" className="page-width inner-page commerce-page payment-result-page"><PaymentResultClient orderID={orderID} callbackStatus={status}/></main><Footer/></>;
+  return <><Header pathname="/payment-result"/><main id="main" className="page-width inner-page commerce-page payment-result-page"><PaymentResultClient orderID={orderID} callbackStatus={status}/></main><Footer pathname="/payment-result"/></>;
 }

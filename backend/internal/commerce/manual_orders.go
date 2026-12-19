@@ -150,26 +150,27 @@ func manualCustomer(ctx context.Context, tx pgx.Tx, phone, name string) (string,
 }
 
 type ManualPaymentPage struct {
-	ID                  string      `json:"id"`
-	Number              int64       `json:"number"`
-	Status              string      `json:"status"`
-	SubtotalRial        int64       `json:"subtotal_rial"`
-	ShippingRial        int64       `json:"shipping_rial"`
-	DiscountRial        int64       `json:"discount_rial"`
-	TotalRial           int64       `json:"total_rial"`
-	ExpiresAt           time.Time   `json:"expires_at"`
-	VerificationPending bool        `json:"verification_pending"`
-	CanPay              bool        `json:"can_pay"`
-	Items               []OrderItem `json:"items"`
+	ShippingPayOnDelivery bool        `json:"shipping_pay_on_delivery"`
+	ID                    string      `json:"id"`
+	Number                int64       `json:"number"`
+	Status                string      `json:"status"`
+	SubtotalRial          int64       `json:"subtotal_rial"`
+	ShippingRial          int64       `json:"shipping_rial"`
+	DiscountRial          int64       `json:"discount_rial"`
+	TotalRial             int64       `json:"total_rial"`
+	ExpiresAt             time.Time   `json:"expires_at"`
+	VerificationPending   bool        `json:"verification_pending"`
+	CanPay                bool        `json:"can_pay"`
+	Items                 []OrderItem `json:"items"`
 }
 
 func (s *Service) ManualPaymentPage(ctx context.Context, id string) (ManualPaymentPage, error) {
 	var page ManualPaymentPage
-	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status::text,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,m.expires_at,
+	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status::text,o.subtotal_rial,o.shipping_rial,o.shipping_pay_on_delivery,o.discount_rial,o.total_rial,m.expires_at,
   EXISTS(SELECT 1 FROM payments WHERE order_id=o.id AND status='pending'),
   o.status='pending_payment' AND NOT EXISTS(SELECT 1 FROM payments WHERE order_id=o.id AND status='pending') AND m.expires_at>now() AND EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=o.id)
   AND NOT EXISTS(SELECT 1 FROM order_items i LEFT JOIN inventory_reservations r ON r.order_item_id=i.id WHERE i.order_id=o.id AND (r.id IS NULL OR r.status<>'active' OR r.expires_at<=now()))
-  FROM orders o JOIN manual_orders m ON m.order_id=o.id WHERE o.id::text=$1`, id).Scan(&page.ID, &page.Number, &page.Status, &page.SubtotalRial, &page.ShippingRial, &page.DiscountRial, &page.TotalRial, &page.ExpiresAt, &page.VerificationPending, &page.CanPay)
+  FROM orders o JOIN manual_orders m ON m.order_id=o.id WHERE o.id::text=$1`, id).Scan(&page.ID, &page.Number, &page.Status, &page.SubtotalRial, &page.ShippingRial, &page.ShippingPayOnDelivery, &page.DiscountRial, &page.TotalRial, &page.ExpiresAt, &page.VerificationPending, &page.CanPay)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return page, ErrNotFound
 	}

@@ -25,6 +25,7 @@ if(!isDeepStrictEqual(runtime.manifest,manifest)||!Array.isArray(runtime.section
 if(pageDefinitions.length&&!isDeepStrictEqual(runtime.pages,pageDefinitions))throw Error('Running page definitions do not match this project.');
 if(capabilities&&!isDeepStrictEqual(runtime.capabilities,capabilities))throw Error('Running theme routes do not match this project.');
 if(!runtime.themes?.includes(manifest.id)||runtime.versions?.[manifest.id]!==manifest.version)throw Error('Running theme identity or version is missing.');
+if(!runtime.features?.includes('scoped-preview-v1'))throw Error('Update the theme SDK and manifest route to support scoped preview before importing this theme.');
 if(!profile.data||typeof profile.data.name!=='string'||!Array.isArray(products.data))throw Error('Store API does not return the expected profile and catalog contract.');
 console.log(JSON.stringify({theme:`${manifest.id}@${manifest.version}`,store:profile.data.name,catalog:products.data.length?'available':'empty',routes:Object.keys(capabilities||{}),mode:'read-only'},null,2));
 console.log('Connection verified. To publish, pack the theme and activate it through the admin theme importer.');

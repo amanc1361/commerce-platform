@@ -6,6 +6,7 @@ export function CommercePreviewInspector({adminOrigin,resourceId}:{adminOrigin:s
   useEffect(() => {
     function click(event: MouseEvent) {
       if (!(event.target instanceof Element)) return;
+      if(event.target.closest('[data-commerce-preview-ignore="true"]')){event.preventDefault();event.stopPropagation();return;}
       if (event.target.closest('button[type="button"][data-commerce-slide-nav]')) return;
       const navigation=event.target.closest(".swiper-button-next,.swiper-button-prev,.swiper-pagination-bullet");
       if(navigation?.closest("[data-commerce-swiper]")&&!navigation.closest("[data-commerce-block]"))return;

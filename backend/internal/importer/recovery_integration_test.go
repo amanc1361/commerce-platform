@@ -1,6 +1,8 @@
 package importer
 
 import (
+	"bytes"
+	"commerce-platform/backend/internal/storage"
 	"context"
 	"errors"
 	"fmt"
@@ -176,7 +178,15 @@ func TestSheetDraftAtomicity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := NewService(db, staging, nil)
+	media, err := storage.NewLocal(t.TempDir(), "https://example.test/media", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	object, err := media.Save(ctx, bytes.NewReader([]byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(db, staging, media)
 	source := fmt.Sprintf("sheet%d", time.Now().UnixNano())
 	product := func(key, sku string) string {
 		return fmt.Sprintf(`{"external_id":"%s","slug":"%s-%s","name":"کفش","state":"draft","variants":[{"sku":"%s-%s","title":"مدل","price_rial":25000,"on_hand":3}]}`, key, source, key, source, sku)
@@ -207,10 +217,20 @@ func TestSheetDraftAtomicity(t *testing.T) {
 	}
 	multi := strings.Replace(product("shoe", "red"), "]}", fmt.Sprintf(`,{"sku":"%s-blue","title":"آبی","price_rial":34000,"on_hand":7,"sheet_row":4}]}`, source), 1)
 	run(false, "failed", strings.Replace(multi, source+"-blue", source+"-a", 1))
+	multi = strings.Replace(multi, `"title":"مدل"`, `"title":"مدل","color":"قرمز","size":"S"`, 1)
+	multi = strings.Replace(multi, `"title":"آبی"`, `"title":"آبی","color":"آبی","size":"M"`, 1)
+	multi = strings.TrimSuffix(multi, "}") + fmt.Sprintf(`,"media":[{"sku":"","kind":"image","media_key":"%s","mime_type":"image/png","is_primary":true},{"sku":"%s-red","kind":"image","media_key":"%s","mime_type":"image/png"},{"sku":"%s-blue","kind":"image","media_key":"%s","mime_type":"image/png"}]}`, object.Key, source, object.Key, source, object.Key)
 	run(true, "completed", multi)
 	run(false, "completed", multi)
 	if err = db.QueryRow(ctx, `SELECT count(*) FROM products p JOIN product_variants v ON v.product_id=p.id JOIN variant_prices vp ON vp.variant_id=v.id JOIN inventory i ON i.variant_id=v.id WHERE p.slug=$1 AND p.state='draft' AND ((v.sku=$2 AND vp.price_rial=25000 AND i.on_hand=3) OR (v.sku=$3 AND vp.price_rial=34000 AND i.on_hand=7 AND v.title='آبی'))`, source+"-shoe", source+"-red", source+"-blue").Scan(&count); err != nil || count != 2 {
 		t.Fatalf("variant data: %d %v", count, err)
+	}
+
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM variant_attribute_values av JOIN product_variants v ON v.id=av.variant_id JOIN products p ON p.id=v.product_id WHERE p.slug=$1`, source+"-shoe").Scan(&count); err != nil || count != 4 {
+		t.Fatalf("sheet filterable options: %d %v", count, err)
+	}
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM product_media m JOIN products p ON p.id=m.product_id WHERE p.slug=$1`, source+"-shoe").Scan(&count); err != nil || count != 3 {
+		t.Fatalf("sheet gallery images: %d %v", count, err)
 	}
 
 }

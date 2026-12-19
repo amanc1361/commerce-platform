@@ -167,7 +167,7 @@ func (s *Server) themeImportAction(w http.ResponseWriter, r *http.Request) {
 	if decodeJSON(w, r, &in) != nil {
 		return
 	}
-	if action == "activate" {
+	if action == "activate" || action == "prepare" {
 		if len(in.Scope) == 0 || len(in.Scope) > 100 {
 			problem(w, 422, "scope", "دامنه فعال‌سازی را انتخاب کنید.")
 			return
@@ -185,7 +185,7 @@ func (s *Server) themeImportAction(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if action == "activate" {
+	if action == "activate" || action == "prepare" {
 		plans, err := s.planThemePages(r.Context(), id)
 		if templateError(w, err) {
 			return
@@ -195,39 +195,54 @@ func (s *Server) themeImportAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if action != "rollback" {
-		var pkg themePackage
-		var manifest storefront.Manifest
-		if templateError(w, s.db.QueryRow(r.Context(), "SELECT package,manifest FROM storefront_theme_imports WHERE id=$1", id).Scan(&pkg, &manifest)) {
-			return
-		}
-		if manifest.NeedsListWorker() {
-			var version string
-			err := s.db.QueryRow(r.Context(), "SELECT version FROM storefront_theme_worker WHERE singleton AND heartbeat_at>now()-interval '45 seconds'").Scan(&version)
-			if err != nil || !supportsListContent(version) {
-				problem(w, 409, "worker_upgrade", "برای قالب دارای فهرست پویا، سرویس استقرار نسخه ۰.۴ یا جدیدتر باید فعال باشد تا تصاویر فهرست در ارتقا حفظ شوند.")
-				return
-			}
-		}
-		if len(pkg.Pages) > 0 {
-			var version string
-			err := s.db.QueryRow(r.Context(), "SELECT version FROM storefront_theme_worker WHERE singleton AND heartbeat_at>now()-interval '45 seconds'").Scan(&version)
-			if err != nil || !supportsPageDefinitions(version) {
-				problem(w, 409, "worker_upgrade", "برای انتقال صفحات، سرویس استقرار باید به نسخه ۰.۳ یا جدیدتر ارتقا یابد و در دسترس باشد.")
-				return
-			}
-		}
+	var workerVersion string
+	err := s.db.QueryRow(r.Context(), "SELECT version FROM storefront_theme_worker WHERE singleton AND heartbeat_at>now()-interval '45 seconds'").Scan(&workerVersion)
+	if err != nil || !supportsScopedPreview(workerVersion) {
+		problem(w, 409, "worker_upgrade", "برای پیش‌نمایش انتخاب صفحات و بررسی سلامت پس از انتشار و بازگشت، سرویس استقرار نسخه ۰.۵ یا جدیدتر لازم است.")
+		return
 	}
 	claims, _ := s.currentUser(r)
-	tag, e := s.db.Exec(r.Context(), `UPDATE storefront_theme_imports SET operation=$2,actor=$3,preview_versions=CASE WHEN $2='prepare' THEN NULL ELSE preview_versions END,scope=CASE WHEN $2='activate' THEN $4 ELSE scope END,message='',updated_at=now() WHERE id=$1 AND operation='' AND state=ANY($5)`, id, action, claims.UserID, in.Scope, allowed)
+	tx, e := s.db.Begin(r.Context())
+	if templateError(w, e) {
+		return
+	}
+	defer tx.Rollback(r.Context())
+	var locked bool
+	if templateError(w, tx.QueryRow(r.Context(), "SELECT pg_try_advisory_xact_lock(77031051)").Scan(&locked)) {
+		return
+	}
+	if !locked {
+		problem(w, 409, "busy", "عملیات قالب در جریان است؛ پس از پایان آن وضعیت را تازه کنید.")
+		return
+	}
+	tag, e := tx.Exec(r.Context(), `UPDATE storefront_theme_imports SET operation=$2,actor=$3,preview_versions=CASE WHEN $2='prepare' THEN NULL ELSE preview_versions END,scope=CASE WHEN $2='prepare' THEN $4 ELSE scope END,message='',updated_at=now() WHERE id=$1 AND operation='' AND state=ANY($5) AND ($2<>'activate' OR (scope @> $4::text[] AND scope <@ $4::text[])) AND NOT EXISTS(SELECT 1 FROM storefront_theme_imports pending WHERE pending.id<>$1 AND pending.operation<>'')`, id, action, claims.UserID, in.Scope, allowed)
 	if templateError(w, e) {
 		return
 	}
 	if tag.RowsAffected() != 1 {
-		problem(w, 409, "state", "وضعیت عملیات تغییر کرده است.")
+		problem(w, 409, "state", "عملیات دیگری در جریان است یا وضعیت و انتخاب صفحات تغییر کرده است؛ وضعیت را تازه کنید و پیش‌نمایش همین انتخاب را آماده کنید.")
+		return
+	}
+	if templateError(w, tx.Commit(r.Context())) {
 		return
 	}
 	write(w, 202, map[string]any{"data": true})
+}
+
+func supportsScopedPreview(version string) bool {
+	parts := strings.Split(version, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	values := [3]int{}
+	for i, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil || n < 0 {
+			return false
+		}
+		values[i] = n
+	}
+	return values[0] > 0 || values[1] >= 5
 }
 
 func (s *Server) themeImportStatus(w http.ResponseWriter, r *http.Request) {
@@ -235,7 +250,7 @@ func (s *Server) themeImportStatus(w http.ResponseWriter, r *http.Request) {
 	var version string
 	err := s.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM storefront_theme_worker WHERE singleton AND heartbeat_at > now()-interval '45 seconds'),coalesce((SELECT version FROM storefront_theme_worker WHERE singleton AND heartbeat_at > now()-interval '45 seconds'),'')`).Scan(&online, &version)
 	if !templateError(w, err) {
-		write(w, 200, map[string]any{"data": map[string]any{"online": online, "version": version, "list_content": online && supportsListContent(version)}})
+		write(w, 200, map[string]any{"data": map[string]any{"online": online, "version": version, "list_content": online && supportsListContent(version), "scoped_preview": online && supportsScopedPreview(version)}})
 	}
 }
 

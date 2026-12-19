@@ -1,11 +1,12 @@
 "use client";
+import {Price} from "@commerce/storefront-contract/price";
 
 import {useEffect,useState} from "react";
 import Link from "next/link";
 import {CreditCard,Minus,PackageCheck,Plus,ShieldCheck,ShoppingBag,Trash2,Truck} from "lucide-react";
 
 import {shoppingCart as storefront} from "@/lib/shopping-cart";
-import {formatPrice} from "@/lib/format";
+
 import type {Cart} from "@/lib/types";
 import {CatalogImage} from "./catalog-image";
 
@@ -37,7 +38,7 @@ export function CartClient(){
   return <><p className="cart-message" role="status">{message}</p><div className="cart-layout cart-experience"><section className="cart-lines"><header className="cart-lines-heading"><div><span>کالاهای انتخاب‌شده</span><h2>{cart.item_count.toLocaleString("fa-IR")} کالا در سبد شما</h2></div><Link href="/shop">ادامه خرید</Link></header>{cart.items.map(item=><article className="cart-line" key={item.variant_id} data-updating={updating===item.variant_id||undefined}>
     <Link className="cart-line-media" href={`/product/${encodeURIComponent(item.slug)}`}><CatalogImage src={item.image} alt={item.name} fallbackLabel={item.name} width={150} height={150} unoptimized={item.image.startsWith("http")}/></Link>
     <div className="cart-line-copy"><span>{item.model||item.variant_title||"دایسون‌کالا"}</span><h3><Link href={`/product/${encodeURIComponent(item.slug)}`}>{item.name}</Link></h3>{item.variant_title&&<small>{item.variant_title}</small>}<p><PackageCheck/> {item.available<item.quantity?"موجودی کمتر از تعداد انتخابی است":"آماده بررسی و ارسال"}</p></div>
-    <div className="cart-line-price"><small>قیمت واحد</small><b>{formatPrice(item.unit_price_rial)}</b><span>جمع: {formatPrice(item.total_rial)}</span></div>
+    <div className="cart-line-price"><small>قیمت واحد</small><b><Price amount={item.unit_price_rial}/></b><span>جمع: <Price amount={item.total_rial} allowZero/></span></div>
     <div className="cart-line-controls"><div className="quantity" dir="ltr"><button type="button" onClick={()=>void setQuantity(item.variant_id,Math.min(item.available,item.quantity-1))} disabled={updating===item.variant_id} aria-label="کاهش تعداد"><Minus/></button><span>{item.sale_step_grams?(item.quantity*item.sale_step_grams).toLocaleString("fa-IR")+" گرم":item.quantity.toLocaleString("fa-IR")}</span><button type="button" onClick={()=>void setQuantity(item.variant_id,item.quantity+1)} disabled={updating===item.variant_id||item.quantity>=Math.min(item.sale_step_grams?1000000:20,item.available)} aria-label="افزایش تعداد"><Plus/></button></div><button type="button" className="cart-remove" onClick={()=>void setQuantity(item.variant_id,0)} disabled={updating===item.variant_id}><Trash2/><span>حذف</span></button></div>
-  </article>)}</section><aside className="order-summary"><header><span><ShieldCheck/></span><div><small>پرداخت امن</small><h2>خلاصه سفارش</h2></div></header><div className="order-summary-lines"><p><span>تعداد کالا</span><b>{cart.item_count.toLocaleString("fa-IR")}</b></p><p><span>مبلغ کالاها</span><b>{formatPrice(cart.subtotal_rial)}</b></p><p><span>هزینه ارسال</span><b>در مرحله بعد</b></p></div><div className="summary-total"><span>مبلغ قابل پرداخت</span><b>{formatPrice(cart.subtotal_rial)}</b></div><Link className="buy-button" href="/checkout"><CreditCard/> ادامه و ثبت سفارش</Link><div className="order-assurances"><span><Truck/> محاسبه ارسال بر اساس مقصد</span><span><ShieldCheck/> پرداخت از درگاه امن</span></div></aside></div></>;
+  </article>)}</section><aside className="order-summary"><header><span><ShieldCheck/></span><div><small>پرداخت امن</small><h2>خلاصه سفارش</h2></div></header><div className="order-summary-lines"><p><span>تعداد کالا</span><b>{cart.item_count.toLocaleString("fa-IR")}</b></p><p><span>مبلغ کالاها</span><b><Price amount={cart.subtotal_rial} allowZero/></b></p><p><span>هزینه ارسال</span><b>در مرحله بعد</b></p></div><div className="summary-total"><span>مبلغ قابل پرداخت</span><b><Price amount={cart.subtotal_rial} allowZero size="large"/></b></div><Link className="buy-button" href="/checkout"><CreditCard/> ادامه و ثبت سفارش</Link><div className="order-assurances"><span><Truck/> محاسبه ارسال بر اساس مقصد</span><span><ShieldCheck/> پرداخت از درگاه امن</span></div></aside></div></>;
 }

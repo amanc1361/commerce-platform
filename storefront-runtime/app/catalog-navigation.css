@@ -1,0 +1,11 @@
+.commerce-category-navigation { padding:.75rem clamp(1rem,4vw,4rem); border-block-end:1px solid currentColor; }
+.commerce-category-navigation>ul { display:flex; flex-wrap:wrap; gap:.75rem 1.5rem; }
+.commerce-category-navigation ul { list-style:none; margin:0; padding:0; }
+.commerce-category-navigation li { min-width:0; }
+.commerce-category-navigation summary { cursor:pointer; padding:.35rem 0; font-weight:650; }
+.commerce-category-navigation details>ul { display:grid; gap:.5rem; padding:.5rem 1rem; border-inline-start:1px solid currentColor; }
+.commerce-category-navigation a { display:inline-block; padding:.35rem 0; }
+.commerce-category-navigation :is(a,summary):focus-visible { outline:2px solid currentColor; outline-offset:3px; }
+.commerce-category-trail { display:flex; flex-wrap:wrap; gap:.5rem; margin-block:1rem; }
+.commerce-category-children { display:flex; flex-wrap:wrap; gap:.75rem; margin-block:1rem 2rem; }
+.commerce-category-children a { padding:.75rem 1rem; border:1px solid currentColor; border-radius:.5rem; }

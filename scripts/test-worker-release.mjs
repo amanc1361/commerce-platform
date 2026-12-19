@@ -74,13 +74,13 @@ try{
  const imported=previous?.id??await api("/admin/storefront/imports",fs.readFileSync(dir+(migration?"/theme-v3.zip":"/theme-v2.zip")),"POST",{"Content-Type":"application/zip"});
  const id=typeof imported==="string"?imported:imported.id;
  assert(id,JSON.stringify(imported));
- if(!previous?.operation)await api("/admin/storefront/imports/"+id+"/prepare",{});
+ const scopes=migration?["home","product","category","page:about"]:["home"];
+ if(!previous?.operation)await api("/admin/storefront/imports/"+id+"/prepare",{scope:scopes});
  const ready=await wait(id,"ready");
  await page.goto(ready.preview_url);
  await expect(page.locator(newHeading)).toHaveText("عنوان فروشنده");
  const plan=await api("/admin/storefront/imports/"+id+"/plan");
  assert(plan.some(p=>p.scope==="home"&&p.compatible),JSON.stringify(plan));
- const scopes=migration?["home","product","category","page:about"]:["home"];
  for(const scope of scopes)assert(plan.some(p=>p.scope===scope&&p.compatible),JSON.stringify(plan));
  let killed=false;
  const journal=dir+"/.store/theme-"+id+"/activate-pending";

@@ -9,6 +9,10 @@
   },
   "exports": {
     ".": "./index.ts",
-    "./commerce": "./commerce.ts"
+    "./commerce": "./commerce.ts",
+    "./money": "./money.ts",
+    "./price": "./price.tsx",
+    "./price.css": "./price.css",
+    "./categories": "./categories.ts"
   }
 }

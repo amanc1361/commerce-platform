@@ -38,7 +38,7 @@ func (s *Server) planThemePages(ctx context.Context, id string) ([]themePlanPage
 	var versions map[string]string
 	var p themePackage
 	var m storefront.Manifest
-	if err := s.db.QueryRow(ctx, "SELECT package,manifest,CASE WHEN state='ready' AND operation='' THEN preview_versions END FROM storefront_theme_imports WHERE id=$1", id).Scan(&p, &m, &versions); err != nil {
+	if err := s.db.QueryRow(ctx, "SELECT package,manifest,CASE WHEN state IN ('ready','failed') AND operation='' THEN preview_versions END FROM storefront_theme_imports WHERE id=$1", id).Scan(&p, &m, &versions); err != nil {
 		return nil, err
 	}
 	rows, e := s.db.Query(ctx, `SELECT id::text,kind,key,name,draft, (SELECT document FROM storefront_releases WHERE id=published_release_id) FROM storefront_templates ORDER BY kind,key`)

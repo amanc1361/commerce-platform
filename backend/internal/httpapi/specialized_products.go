@@ -3,8 +3,6 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -256,17 +254,5 @@ func (s *Server) customerDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	if _, err = tx.Exec(r.Context(), `UPDATE order_item_downloads SET download_count=download_count+1 WHERE order_item_id=$1 AND file_id=$2`, itemID, fileID); err != nil {
-		problem(w, 500, "download_failed", "دریافت فایل انجام نشد.")
-		return
-	}
-	if err = tx.Commit(r.Context()); err != nil {
-		problem(w, 500, "download_failed", "دریافت فایل انجام نشد.")
-		return
-	}
-	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
-	_, _ = io.Copy(w, file)
+	s.servePurchasedFile(w, r, tx, file, itemID, fileID, name)
 }

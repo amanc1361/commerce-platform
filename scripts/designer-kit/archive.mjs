@@ -3,7 +3,7 @@ import path from 'node:path';
 import {deflateRawSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 function crc32(data){let crc=0xffffffff;for(const byte of data){crc^=byte;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0)}return (crc^0xffffffff)>>>0}
-const files=['package.json','package-lock.json','next.config.ts','tsconfig.json','next-env.d.ts','proxy.ts','Dockerfile','.dockerignore','.env.example','.gitignore','.npmrc','.nvmrc','README.md','START-HERE.html','START-HERE.fa.md','AI-DESIGNER-PROMPT.fa.md','NEW-PROJECT-PROMPT.fa.md','CONTENT-MANAGEMENT.fa.md','AGENTS.md'];
+const files=['package.json','package-lock.json','next.config.ts','tsconfig.json','next-env.d.ts','proxy.ts','Dockerfile','.dockerignore','.env.example','.gitignore','.npmrc','.nvmrc','README.md','START-HERE.html','START-HERE.fa.md','AI-DESIGNER-PROMPT.fa.md','NEW-PROJECT-PROMPT.fa.md','CONTENT-MANAGEMENT.fa.md','AI-TEMPLATE-INTEGRATION.fa.md','AGENTS.md','HTML-TO-COMMERCE.fa.md','CONTINUE-PROJECT-PROMPT.fa.md','PROJECT-BRIEF.example.fa.md','apply-guides.py'];
 const directories=['app','components','src','lib','theme','public','scripts','vendor'];
 export function sourceFiles(root){
  const entries=[];

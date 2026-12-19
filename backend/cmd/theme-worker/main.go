@@ -37,6 +37,7 @@ type job struct {
 	scope             []string
 }
 type runtimeManifest struct {
+	Features         []string `json:"features"`
 	Capabilities     map[string]string
 	Manifest         storefront.Manifest
 	Sections, Themes []string
@@ -125,6 +126,9 @@ func verify(base string, j job) (r runtimeManifest, e error) {
 			}
 			res.Body.Close()
 			if err == nil {
+				if !contains(r.Features, "scoped-preview-v1") {
+					return r, errors.New("SDK قالب از پیش‌نمایش انتخاب صفحات پشتیبانی نمی‌کند؛ سورس قالب را ارتقا دهید.")
+				}
 				if len(j.pkg.Capabilities) > 0 && !maps.Equal(j.pkg.Capabilities, r.Capabilities) {
 					return r, errors.New("صفحه‌های اعلام‌شده با سرویس قالب یکسان نیستند.")
 				}
@@ -132,6 +136,9 @@ func verify(base string, j job) (r runtimeManifest, e error) {
 				b, _ := json.Marshal(j.manifest)
 				if !bytes.Equal(a, b) {
 					return r, errors.New("شناسنامه سرویس و بسته متفاوت است.")
+				}
+				if !contains(r.Themes, j.manifest.ID) || r.Versions[j.manifest.ID] != j.manifest.Version {
+					return r, errors.New("قالب و نسخهٔ بسته در سرویس نصب نشده است.")
 				}
 				if storefront.ValidatePages(j.pkg.Pages, j.manifest) != nil {
 					return r, errors.New("تعریف صفحات بسته معتبر نیست.")
@@ -204,10 +211,50 @@ func prepare(j job) error {
 	run("rm", "-f", candidate(j))
 	images := newImageTransfer("")
 	images.source = front
-	args := []string{"run", "-d", "--name", candidate(j), "--network", network, "--restart", "unless-stopped", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "768m", "--pids-limit", "128", "-p", "127.0.0.1::3000", "-e", "INTERNAL_API_URL=http://backend:8080/api/v1", "-e", "PUBLIC_URL=" + os.Getenv("PUBLIC_URL"), "-e", "ADMIN_ORIGIN=" + os.Getenv("ADMIN_ORIGIN"), "-e", "STOREFRONT_THEME=" + j.manifest.ID, "-e", "STOREFRONT_THEME_VERSION=" + j.manifest.Version, "-e", "COMMERCE_CANDIDATE=1"}
+	selection := previewSelection{Scope: j.scope, Templates: []previewTemplate{}}
+	rows, e := db.Query(ctx, "SELECT id::text,kind,key FROM storefront_templates ORDER BY id")
+	if e != nil {
+		return e
+	}
+	for rows.Next() {
+		var p previewTemplate
+		if e = rows.Scan(&p.ID, &p.Kind, &p.Key); e != nil {
+			rows.Close()
+			return e
+		}
+		p.Scope = storefront.PageScope(j.pkg.Pages, p.ID, p.Kind, p.Key)
+		selection.Templates = append(selection.Templates, p)
+	}
+	rows.Close()
+	if e = rows.Err(); e != nil {
+		return e
+	}
+	selectionDir := filepath.Join(".store", "theme-"+j.id)
+	if e = os.MkdirAll(selectionDir, 0700); e != nil {
+		return e
+	}
+	selectionFile, e := filepath.Abs(filepath.Join(selectionDir, "candidate-selection.json"))
+	if e != nil {
+		return e
+	}
+	if e = save(selectionFile, selection); e != nil {
+		return e
+	}
+	if e = os.Chmod(selectionFile, 0644); e != nil {
+		return e
+	}
+	args := []string{"run", "-d", "--name", candidate(j), "--network", network, "--restart", "unless-stopped", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "768m", "--pids-limit", "128", "-p", "127.0.0.1::3000", "-e", "INTERNAL_API_URL=http://backend:8080/api/v1", "-e", "COMMERCE_API_ORIGIN=http://backend:8080", "-e", "PUBLIC_URL=" + os.Getenv("PUBLIC_URL"), "-e", "ADMIN_ORIGIN=" + os.Getenv("ADMIN_ORIGIN"), "-e", "STOREFRONT_THEME=" + j.manifest.ID, "-e", "STOREFRONT_THEME_VERSION=" + j.manifest.Version, "-e", "COMMERCE_CANDIDATE=1"}
+	args = append(args, "--mount", "type=bind,source="+selectionFile+",target=/app/commerce-candidate-selection.json,readonly", "-e", "COMMERCE_CANDIDATE_SELECTION_FILE=/app/commerce-candidate-selection.json")
 	if len(j.pkg.Pages) > 0 {
 		definitions := append([]storefront.PageDefinition(nil), j.pkg.Pages...)
 		for i, p := range definitions {
+			scope := p.Kind
+			if p.Kind == "page" {
+				scope = "page:" + p.Key
+			}
+			if !contains(j.scope, scope) {
+				continue
+			}
 			var raw []byte
 			err := db.QueryRow(ctx, `SELECT r.document FROM storefront_templates t JOIN storefront_releases r ON r.id=t.published_release_id WHERE t.kind=$1 AND t.key=$2`, p.Kind, p.Key).Scan(&raw)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -261,6 +308,11 @@ func prepare(j job) error {
 	if e != nil {
 		return e
 	}
+	// Retain the verified inventory even when a page check fails, so the next
+	// review can identify old themes that must be included in the selection.
+	if _, e = db.Exec(ctx, "UPDATE storefront_theme_imports SET preview_versions=$2 WHERE id=$1", j.id, runtime.installedVersions()); e != nil {
+		return e
+	}
 	tx, e := db.Begin(ctx)
 	if e != nil {
 		return e
@@ -277,7 +329,7 @@ func prepare(j job) error {
 	if e = tx.Commit(ctx); e != nil {
 		return e
 	}
-	if e = checkPage(url + "/"); e != nil {
+	if e = checkStorePages(url, j.pkg.Capabilities, j.pkg.Pages, j.scope); e != nil {
 		return e
 	}
 	if prefix := os.Getenv("THEME_PREVIEW_ORIGIN"); prefix != "" {
@@ -288,19 +340,6 @@ func prepare(j job) error {
 		return e
 	}
 	return nil
-}
-func checkPage(url string) error {
-	for i := 0; i < 15; i++ {
-		response, e := httpClient.Get(url)
-		if e == nil {
-			response.Body.Close()
-			if response.StatusCode == 200 {
-				return nil
-			}
-		}
-		time.Sleep(time.Second)
-	}
-	return errors.New("صفحه اصلی سرویس آماده نیست.")
 }
 func runningImage() (string, error) {
 	cid, e := compose("ps", "-q", "storefront")
@@ -398,6 +437,11 @@ func deployed(m map[string]*string, j job) (map[string]*string, error) {
 		front["environment"] = env
 	}
 	env["STOREFRONT_THEME"] = j.manifest.ID
+	env["STOREFRONT_THEME_VERSION"] = j.manifest.Version
+	// Preview mode and its document file are candidate-only.
+	env["COMMERCE_CANDIDATE"] = "0"
+	delete(env, "COMMERCE_CANDIDATE_PAGE_FILE")
+	delete(env, "COMMERCE_CANDIDATE_SELECTION_FILE")
 	front["image"] = ref
 	b, e := json.MarshalIndent(cfg, "", "  ")
 	s := string(b) + "\n"
@@ -421,9 +465,18 @@ func read(path string, v any) error {
 func switchTheme(j job) error {
 	dir := ".store/theme-" + j.id
 	if e := os.MkdirAll(dir, 0700); e != nil {
-		return e
+		return errRecovery
 	}
 	journal := dir + "/" + j.action + "-pending"
+	// SQL may have committed just before a worker restart. Resume the public
+	// page checks without restoring files behind already committed documents.
+	var state string
+	if e := db.QueryRow(ctx, "SELECT state FROM storefront_theme_imports WHERE id=$1", j.id).Scan(&state); e != nil {
+		return errRecovery
+	}
+	if (j.action == "activate" && state == "active") || (j.action == "rollback" && state == "reverted") {
+		return finishTransition(j)
+	}
 	var prior map[string]*string
 	// If the process stopped before its SQL commit, recover the service before retry.
 	if e := read(journal, &prior); e == nil {
@@ -453,6 +506,10 @@ func switchTheme(j job) error {
 	if j.action == "activate" {
 		if e = allowed(j); e != nil {
 			return e
+		}
+		var preview previewSelection
+		if e = read(dir+"/candidate-selection.json", &preview); e != nil || !sameScope(preview.Scope, j.scope) {
+			return errors.New("انتخاب صفحات با پیش‌نمایش یکسان نیست؛ آماده‌سازی را تکرار کنید.")
 		}
 		port, e := previewPort(j)
 		if e != nil {
@@ -704,11 +761,11 @@ func switchTheme(j job) error {
 			}
 		}
 	}
-	state := "active"
+	state = "active"
 	if j.action == "rollback" {
 		state = "reverted"
 	}
-	if _, e = tx.Exec(ctx, "UPDATE storefront_theme_imports SET state=$2,operation='',message='',updated_at=now() WHERE id=$1", j.id, state); e != nil {
+	if _, e = tx.Exec(ctx, "UPDATE storefront_theme_imports SET state=$2,message='در حال بررسی صفحات پس از ثبت محتوا',updated_at=now() WHERE id=$1", j.id, state); e != nil {
 		return e
 	}
 	if _, e = tx.Exec(ctx, `INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,metadata) VALUES($1,$2,'storefront_theme_import',$3,jsonb_build_object('scope',$4::text[]))`, j.actor, "theme."+j.action, j.id, j.scope); e != nil {
@@ -725,9 +782,6 @@ func switchTheme(j job) error {
 		if e == nil && imageID != b.ImageID {
 			e = errors.New("ایمیج قبلی پس از بازگشت شناسایی نشد.")
 		}
-		if e == nil {
-			e = checkPage(os.Getenv("PUBLIC_URL") + "/robots.txt")
-		}
 	}
 	if e != nil {
 		if recoverErr := restore(prior); recoverErr != nil {
@@ -741,9 +795,7 @@ func switchTheme(j job) error {
 	if e = tx.Commit(ctx); e != nil {
 		return errRecovery
 	}
-	os.Remove(journal)
-	run("rm", "-f", candidate(j))
-	return nil
+	return finishTransition(j)
 }
 
 var errRecovery = errors.New("نیاز به ادامه بازیابی")
@@ -768,7 +820,7 @@ func tick() error {
 	}
 	defer conn.Exec(ctx, "SELECT pg_advisory_unlock(77031051)")
 	var j job
-	e = db.QueryRow(ctx, `SELECT id::text,operation,actor::text,package,manifest,scope FROM storefront_theme_imports WHERE operation<>'' ORDER BY updated_at,id LIMIT 1`).Scan(&j.id, &j.action, &j.actor, &j.pkg, &j.manifest, &j.scope)
+	e = db.QueryRow(ctx, `SELECT id::text,operation,actor::text,package,manifest,scope FROM storefront_theme_imports WHERE operation<>'' ORDER BY CASE WHEN state IN ('active','reverted') THEN 0 ELSE 1 END,updated_at,id LIMIT 1`).Scan(&j.id, &j.action, &j.actor, &j.pkg, &j.manifest, &j.scope)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return nil
 	}
@@ -827,7 +879,7 @@ func main() {
 	go func() {
 		for {
 			c, cancel := context.WithTimeout(ctx, 5*time.Second)
-			_, _ = db.Exec(c, `INSERT INTO storefront_theme_worker(singleton,version,heartbeat_at) VALUES(true,'0.4.0',now()) ON CONFLICT(singleton) DO UPDATE SET version=EXCLUDED.version,heartbeat_at=now()`)
+			_, _ = db.Exec(c, `INSERT INTO storefront_theme_worker(singleton,version,heartbeat_at) VALUES(true,'0.5.0',now()) ON CONFLICT(singleton) DO UPDATE SET version=EXCLUDED.version,heartbeat_at=now()`)
 			cancel()
 			time.Sleep(10 * time.Second)
 		}

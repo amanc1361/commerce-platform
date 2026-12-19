@@ -63,29 +63,31 @@ type Address struct {
 	PostalCode    string `json:"postal_code"`
 }
 type ShippingMethod struct {
-	Code        string `json:"code"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	PriceRial   int64  `json:"price_rial"`
+	PayOnDelivery bool   `json:"pay_on_delivery"`
+	Code          string `json:"code"`
+	Title         string `json:"title"`
+	Description   string `json:"description"`
+	PriceRial     int64  `json:"price_rial"`
 }
 type Order struct {
-	HasFulfillments bool              `json:"has_fulfillments"`
-	StockTrace      []stocktrace.Line `json:"stock_trace,omitempty"`
-	WalletRial      int64             `json:"wallet_rial"`
-	ID              string            `json:"id"`
-	Number          int64             `json:"number"`
-	Status          string            `json:"status"`
-	SubtotalRial    int64             `json:"subtotal_rial"`
-	ShippingRial    int64             `json:"shipping_rial"`
-	DiscountRial    int64             `json:"discount_rial"`
-	TotalRial       int64             `json:"total_rial"`
-	ShippingMethod  string            `json:"shipping_method"`
-	TrackingCode    string            `json:"tracking_code,omitempty"`
-	PaymentStatus   string            `json:"payment_status,omitempty"`
-	CreatedAt       time.Time         `json:"created_at"`
-	PaymentURL      string            `json:"payment_url,omitempty"`
-	Address         *Address          `json:"address,omitempty"`
-	Items           []OrderItem       `json:"items,omitempty"`
+	ShippingPayOnDelivery bool              `json:"shipping_pay_on_delivery"`
+	HasFulfillments       bool              `json:"has_fulfillments"`
+	StockTrace            []stocktrace.Line `json:"stock_trace,omitempty"`
+	WalletRial            int64             `json:"wallet_rial"`
+	ID                    string            `json:"id"`
+	Number                int64             `json:"number"`
+	Status                string            `json:"status"`
+	SubtotalRial          int64             `json:"subtotal_rial"`
+	ShippingRial          int64             `json:"shipping_rial"`
+	DiscountRial          int64             `json:"discount_rial"`
+	TotalRial             int64             `json:"total_rial"`
+	ShippingMethod        string            `json:"shipping_method"`
+	TrackingCode          string            `json:"tracking_code,omitempty"`
+	PaymentStatus         string            `json:"payment_status,omitempty"`
+	CreatedAt             time.Time         `json:"created_at"`
+	PaymentURL            string            `json:"payment_url,omitempty"`
+	Address               *Address          `json:"address,omitempty"`
+	Items                 []OrderItem       `json:"items,omitempty"`
 }
 type OrderItem struct {
 	ID            string `json:"id"`
@@ -283,7 +285,7 @@ func (s *Service) ShippingMethods(ctx context.Context, subtotal int64, destinati
 	if len(destination) > 0 {
 		province = NormalizeShippingProvince(destination[0])
 	}
-	rows, err := s.DB.Query(ctx, `SELECT code,name,delivery_note,base_price_rial,free_from_subtotal_rial FROM shipping_methods
+	rows, err := s.DB.Query(ctx, `SELECT code,name,delivery_note,base_price_rial,free_from_subtotal_rial,pay_on_delivery FROM shipping_methods
 		WHERE is_active AND (cardinality(provinces)=0 OR $1=ANY(provinces)) ORDER BY name`, province)
 	if err != nil {
 		return nil, err
@@ -293,7 +295,7 @@ func (s *Service) ShippingMethods(ctx context.Context, subtotal int64, destinati
 	for rows.Next() {
 		var m ShippingMethod
 		var freeFrom *int64
-		if err = rows.Scan(&m.Code, &m.Title, &m.Description, &m.PriceRial, &freeFrom); err != nil {
+		if err = rows.Scan(&m.Code, &m.Title, &m.Description, &m.PriceRial, &freeFrom, &m.PayOnDelivery); err != nil {
 			return nil, err
 		}
 		m.PriceRial = shippingPrice(m.PriceRial, freeFrom, subtotal)
@@ -486,11 +488,12 @@ func (s *Service) createOrder(ctx context.Context, userID, addressID, shippingCo
 		}
 	}
 	var shippingID string
+	var payOnDelivery bool
 	var shipping int64
 	var freeFrom *int64
 	if physical {
-		if err = tx.QueryRow(ctx, `SELECT id::text,base_price_rial,free_from_subtotal_rial FROM shipping_methods
-		WHERE code=$1 AND is_active AND (cardinality(provinces)=0 OR $2=ANY(provinces))`, shippingCode, NormalizeShippingProvince(a.Province)).Scan(&shippingID, &shipping, &freeFrom); errors.Is(err, pgx.ErrNoRows) {
+		if err = tx.QueryRow(ctx, `SELECT id::text,base_price_rial,free_from_subtotal_rial,pay_on_delivery FROM shipping_methods
+		WHERE code=$1 AND is_active AND (cardinality(provinces)=0 OR $2=ANY(provinces))`, shippingCode, NormalizeShippingProvince(a.Province)).Scan(&shippingID, &shipping, &freeFrom, &payOnDelivery); errors.Is(err, pgx.ErrNoRows) {
 			return Order{}, ErrNotFound
 		}
 		if err != nil {
@@ -501,6 +504,9 @@ func (s *Service) createOrder(ctx context.Context, userID, addressID, shippingCo
 		shippingCode = "nonphysical"
 	}
 	if physical && manual != nil && manual.input.ShippingRial != nil {
+		if payOnDelivery && *manual.input.ShippingRial != 0 {
+			return Order{}, ErrConflict
+		}
 		shipping = *manual.input.ShippingRial
 	}
 	if subtotal > math.MaxInt64-shipping {
@@ -532,7 +538,8 @@ func (s *Service) createOrder(ctx context.Context, userID, addressID, shippingCo
 		promotionQuote.AmountRial = manual.input.DiscountRial
 	}
 	var o Order
-	if err = tx.QueryRow(ctx, `INSERT INTO orders(user_id,address_snapshot,shipping_method_id,subtotal_rial,shipping_rial,discount_rial,idempotency_key,customer_note,torob_clid,torob_attributed_at)VALUES($1,$2,NULLIF($3,'')::uuid,$4,$5,$6,$7,NULLIF($8,''),NULLIF($9,''),CASE WHEN NULLIF($9,'') IS NULL THEN NULL ELSE now() END)RETURNING id::text,number,status,total_rial,created_at`, userID, snapshot, shippingID, subtotal, shipping, promotionQuote.AmountRial, idempotency, note, torobClickID).Scan(&o.ID, &o.Number, &o.Status, &o.TotalRial, &o.CreatedAt); err != nil {
+	o.ShippingPayOnDelivery = payOnDelivery
+	if err = tx.QueryRow(ctx, `INSERT INTO orders(user_id,address_snapshot,shipping_method_id,subtotal_rial,shipping_rial,discount_rial,idempotency_key,customer_note,torob_clid,torob_attributed_at,shipping_pay_on_delivery)VALUES($1,$2,NULLIF($3,'')::uuid,$4,$5,$6,$7,NULLIF($8,''),NULLIF($9,''),CASE WHEN NULLIF($9,'') IS NULL THEN NULL ELSE now() END,$10)RETURNING id::text,number,status,total_rial,created_at`, userID, snapshot, shippingID, subtotal, shipping, promotionQuote.AmountRial, idempotency, note, torobClickID, payOnDelivery).Scan(&o.ID, &o.Number, &o.Status, &o.TotalRial, &o.CreatedAt); err != nil {
 		return Order{}, err
 	}
 	var walletAmount int64
@@ -726,7 +733,11 @@ func (s *Service) openPayment(ctx context.Context, tx pgx.Tx, o Order, key strin
 		return "", err
 	}
 	var paymentID string
-	err = tx.QueryRow(ctx, `INSERT INTO payments(order_id,provider_id,authority,amount_rial,status,idempotency_key,provider_response)SELECT $1,id,$2,$3,'initiated',$4,jsonb_build_object('payment_url',$5::text) FROM payment_providers WHERE code=$6 AND is_active RETURNING id::text`, o.ID, result.Authority, payable, key, result.PaymentURL, providerName).Scan(&paymentID)
+	var credentials []byte
+	if bound, ok := resolved.provider.(interface{ CredentialSnapshot() []byte }); ok {
+		credentials = bound.CredentialSnapshot()
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO payments(order_id,provider_id,authority,amount_rial,status,idempotency_key,provider_response,credential_snapshot)SELECT $1,id,$2,$3,'initiated',$4,jsonb_build_object('payment_url',$5::text),$7 FROM payment_providers WHERE code=$6 AND is_active RETURNING id::text`, o.ID, result.Authority, payable, key, result.PaymentURL, providerName, credentials).Scan(&paymentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrConflict
 	}
@@ -762,7 +773,7 @@ func (s *Service) RetryPayment(ctx context.Context, userID, orderID, idempotency
 }
 func (s *Service) orderByKey(ctx context.Context, userID, key string) (Order, error) {
 	var o Order
-	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),COALESCE((SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),''),o.created_at,COALESCE(pay.status::text,''),CASE WHEN o.status='pending_payment' AND pay.status='initiated' THEN COALESCE(pay.provider_response->>'payment_url','') ELSE '' END FROM orders o LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status,provider_response FROM payments WHERE order_id=o.id ORDER BY (status='succeeded') DESC,(status='pending') DESC,created_at DESC LIMIT 1)pay ON true WHERE o.user_id=$1 AND o.idempotency_key=$2`, userID, key).Scan(&o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.WalletRial, &o.ShippingMethod, &o.TrackingCode, &o.CreatedAt, &o.PaymentStatus, &o.PaymentURL)
+	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),o.shipping_pay_on_delivery,COALESCE((SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),''),o.created_at,COALESCE(pay.status::text,''),CASE WHEN o.status='pending_payment' AND pay.status='initiated' THEN COALESCE(pay.provider_response->>'payment_url','') ELSE '' END FROM orders o LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status,provider_response FROM payments WHERE order_id=o.id ORDER BY (status='succeeded') DESC,(status='pending') DESC,created_at DESC LIMIT 1)pay ON true WHERE o.user_id=$1 AND o.idempotency_key=$2`, userID, key).Scan(&o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.WalletRial, &o.ShippingMethod, &o.ShippingPayOnDelivery, &o.TrackingCode, &o.CreatedAt, &o.PaymentStatus, &o.PaymentURL)
 	return o, err
 }
 func (s *Service) cancelOrder(ctx context.Context, orderID, reason string) error {
@@ -853,6 +864,21 @@ func (s *Service) ReleaseExpiredReservations(ctx context.Context) (int64, error)
 		if verifying {
 			continue
 		}
+		// A missing browser callback is not evidence that the bank did not charge.
+		// Claim real gateway attempts for verification before releasing any stock.
+		claimed, claimErr := tx.Exec(ctx, `WITH claimed AS (
+		  UPDATE payments p SET status='pending',updated_at=now()
+		  FROM payment_providers pp WHERE p.provider_id=pp.id AND p.order_id=$1
+		    AND p.status='initiated' AND pp.code NOT IN ('mock','wallet')
+		  RETURNING p.id
+		) INSERT INTO outbox_events(topic,aggregate_id,payload)
+		SELECT 'payment.verify',id,'{"reason":"missing_callback"}'::jsonb FROM claimed`, id)
+		if claimErr != nil {
+			return 0, claimErr
+		}
+		if claimed.RowsAffected() > 0 {
+			continue
+		}
 		if err = cancelLockedOrder(ctx, tx, id, "reservation_expired"); err != nil {
 			return 0, err
 		}
@@ -867,7 +893,7 @@ func (s *Service) Orders(ctx context.Context, userID string) ([]Order, error) {
 	return s.OrderPage(ctx, userID, "", nil, 0)
 }
 func (s *Service) OrderPage(ctx context.Context, userID, query string, limit *int, offset int) ([]Order, error) {
-	rows, err := s.DB.Query(ctx, `SELECT o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),COALESCE((SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),''),o.created_at,COALESCE(pay.status::text,''),CASE WHEN o.status='pending_payment' AND pay.status='initiated' THEN COALESCE(pay.provider_response->>'payment_url','') ELSE '' END,EXISTS(SELECT 1 FROM order_items oi JOIN order_item_fulfillments f ON f.order_item_id=oi.id WHERE oi.order_id=o.id) FROM orders o LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status,provider_response FROM payments WHERE order_id=o.id ORDER BY (status='succeeded') DESC,(status='pending') DESC,created_at DESC LIMIT 1)pay ON true WHERE o.user_id=$1 AND o.number::text LIKE $2 ORDER BY o.created_at DESC,o.id LIMIT $3 OFFSET $4`, userID, "%"+query+"%", limit, offset)
+	rows, err := s.DB.Query(ctx, `SELECT o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),o.shipping_pay_on_delivery,COALESCE((SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),''),o.created_at,COALESCE(pay.status::text,''),CASE WHEN o.status='pending_payment' AND pay.status='initiated' THEN COALESCE(pay.provider_response->>'payment_url','') ELSE '' END,EXISTS(SELECT 1 FROM order_items oi JOIN order_item_fulfillments f ON f.order_item_id=oi.id WHERE oi.order_id=o.id) FROM orders o LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status,provider_response FROM payments WHERE order_id=o.id ORDER BY (status='succeeded') DESC,(status='pending') DESC,created_at DESC LIMIT 1)pay ON true WHERE o.user_id=$1 AND o.number::text LIKE $2 ORDER BY o.created_at DESC,o.id LIMIT $3 OFFSET $4`, userID, "%"+query+"%", limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -875,7 +901,7 @@ func (s *Service) OrderPage(ctx context.Context, userID, query string, limit *in
 	items := []Order{}
 	for rows.Next() {
 		var o Order
-		if err = rows.Scan(&o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.WalletRial, &o.ShippingMethod, &o.TrackingCode, &o.CreatedAt, &o.PaymentStatus, &o.PaymentURL, &o.HasFulfillments); err != nil {
+		if err = rows.Scan(&o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.WalletRial, &o.ShippingMethod, &o.ShippingPayOnDelivery, &o.TrackingCode, &o.CreatedAt, &o.PaymentStatus, &o.PaymentURL, &o.HasFulfillments); err != nil {
 			return nil, err
 		}
 		items = append(items, o)
@@ -885,7 +911,7 @@ func (s *Service) OrderPage(ctx context.Context, userID, query string, limit *in
 func (s *Service) Order(ctx context.Context, userID, id string) (Order, error) {
 	var o Order
 	var snapshot []byte
-	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),COALESCE((SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),''),o.created_at,o.address_snapshot,COALESCE(pay.status::text,''),CASE WHEN o.status='pending_payment' AND pay.status='initiated' THEN COALESCE(pay.provider_response->>'payment_url','') ELSE '' END,EXISTS(SELECT 1 FROM order_items oi JOIN order_item_fulfillments f ON f.order_item_id=oi.id WHERE oi.order_id=o.id) FROM orders o LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status,provider_response FROM payments WHERE order_id=o.id ORDER BY (status='succeeded') DESC,(status='pending') DESC,created_at DESC LIMIT 1)pay ON true WHERE o.id=$1 AND o.user_id=$2`, id, userID).Scan(&o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.WalletRial, &o.ShippingMethod, &o.TrackingCode, &o.CreatedAt, &snapshot, &o.PaymentStatus, &o.PaymentURL, &o.HasFulfillments)
+	err := s.DB.QueryRow(ctx, `SELECT o.id::text,o.number,o.status,o.subtotal_rial,o.shipping_rial,o.discount_rial,o.total_rial,o.wallet_rial,COALESCE(sm.code,''),o.shipping_pay_on_delivery,COALESCE((SELECT tracking_code FROM shipments WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),''),o.created_at,o.address_snapshot,COALESCE(pay.status::text,''),CASE WHEN o.status='pending_payment' AND pay.status='initiated' THEN COALESCE(pay.provider_response->>'payment_url','') ELSE '' END,EXISTS(SELECT 1 FROM order_items oi JOIN order_item_fulfillments f ON f.order_item_id=oi.id WHERE oi.order_id=o.id) FROM orders o LEFT JOIN shipping_methods sm ON sm.id=o.shipping_method_id LEFT JOIN LATERAL(SELECT status,provider_response FROM payments WHERE order_id=o.id ORDER BY (status='succeeded') DESC,(status='pending') DESC,created_at DESC LIMIT 1)pay ON true WHERE o.id=$1 AND o.user_id=$2`, id, userID).Scan(&o.ID, &o.Number, &o.Status, &o.SubtotalRial, &o.ShippingRial, &o.DiscountRial, &o.TotalRial, &o.WalletRial, &o.ShippingMethod, &o.ShippingPayOnDelivery, &o.TrackingCode, &o.CreatedAt, &snapshot, &o.PaymentStatus, &o.PaymentURL, &o.HasFulfillments)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return o, ErrNotFound
 	}

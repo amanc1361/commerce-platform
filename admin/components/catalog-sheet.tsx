@@ -1,59 +1,10 @@
 "use client";
 
-import {useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {api} from "@/lib/api";
-import {parseCatalogNumber} from "./catalog-number";
-
-const columns = [
-  ["نام محصول", "نام کالا", "نام", "name", "product"],
-  ["کد کالا", "کد محصول", "کد", "sku"],
-  ["قیمت", "قیمت فروش", "price"],
-  ["موجودی", "تعداد", "stock", "quantity"],
-  ["کد گروه", "کد مشترک", "group", "parent_sku"],
-  ["نام مدل", "عنوان مدل", "variant"],
-];
-
-type ModelRow={sku:string;title:string;sheet_row:number;is_active:boolean;price_rial:number;on_hand:number};
-type SheetProduct={name:string;external_id:string;slug:string;state:"draft";variants:ModelRow[]};
-
-function prepare(text:string, factor:number, indexes:number[]) {
-  const [header,...lines] = text.replace(/\r/g,"").replace(/\n+$/,"").split("\n");
-  const headings = header.split("\t").map(cell=>cell.trim().toLowerCase().replace(/ي/g,"ی").replace(/ك/g,"ک"));
-
-  if (!lines.length || indexes.includes(-1) || headings.length<4 || new Set(indexes).size!==indexes.length)
-    return {error:"یک سطر عنوان و حداقل یک محصول لازم است. برای هر مشخصه یک ستون متفاوت انتخاب کنید."};
-  if (lines.length>1000) return {error:"در هر نوبت تا ۱۰۰۰ ردیف وارد کنید."};
-  const seen = new Set<string>();
-  const simple=new Set<string>();
-  const grouped=new Map<string,SheetProduct>();
-  for (const [i,line] of lines.entries()) {
-    const cells=line.split("\t");
-    const [name,code,amount,quantity,group="",model=""]=indexes.map(index=>cells[index]?.trim() ?? "");
-    const sku=code.toUpperCase();
-    const price=parseCatalogNumber(amount,factor);
-    const stock=parseCatalogNumber(quantity);
-    const row="سطر "+(i+2).toLocaleString("fa-IR")+" — ";
-    if (cells.length!==headings.length || !name) return {error:row+"نام و تعداد ستون‌ها را بررسی کنید."};
-    if (!/^[A-Z0-9]+(?:[-_][A-Z0-9]+)*$/.test(sku)) return {error:row+"کد کالا باید با حروف انگلیسی یا عدد نوشته شود."};
-    if (seen.has(sku)) return {error:row+"کد کالا تکراری است."};
-    if (!price) return {error:row+"قیمت را به صورت عدد صحیح مثبت وارد کنید."};
-    if (stock===null) return {error:row+"تعداد را با عدد صحیح صفر یا بیشتر وارد کنید."};
-    seen.add(sku);
-    if(Boolean(group)!==Boolean(model)) return {error:row+"کد گروه و نام مدل را با هم بنویسید یا برای کالای ساده هر دو را خالی بگذارید."};
-    const key=group.toUpperCase()||sku;
-    if(!/^[A-Z0-9]+(?:[-_][A-Z0-9]+)*$/.test(key))return {error:row+"کد گروه را با حروف انگلیسی یا عدد بنویسید."};
-    const existing=grouped.get(key);
-    if(existing&&(!group||simple.has(key)))
-      return {error:row+"کد گروه با کد کالای ساده یکسان است."};
-    if(existing&&existing.name!==name)return {error:row+"نام محصول برای این کد گروه متفاوت است."};
-    if(existing?.variants.some(v=>v.title.toLowerCase()===model.toLowerCase()))return {error:row+"نام مدل در همین محصول تکراری است."};
-    const product:SheetProduct=existing??{name,external_id:key,slug:"item-"+key.toLowerCase().replaceAll("_","-u-"),state:"draft",variants:[]};
-    product.variants.push({sku,title:model||"پیش‌فرض",is_active:true,price_rial:price,on_hand:stock,sheet_row:i+2});
-    if(!group)simple.add(key);
-    grouped.set(key,product);
-  }
-  return {products:Array.from(grouped.values())};
-}
+import {prepareCatalogSheet as prepare,sheetColumns as columns} from "@/lib/catalog-sheet";
+import {withSheetFields,type SheetField} from "@/lib/catalog-sheet-fields";
+import {useNavigationGuard} from "./admin-navigation-guard";
 
 type Job = {id:string;status:string;dry_run:boolean};
 export function CatalogSheet({jobs,refresh}:{jobs:Job[];refresh:()=>Promise<void>}) {
@@ -62,7 +13,23 @@ export function CatalogSheet({jobs,refresh}:{jobs:Job[];refresh:()=>Promise<void
   const [jobID,setJobID]=useState("");
   const [message,setMessage]=useState("");
   const [busy,setBusy]=useState(false);
-  const [multi,setMulti]=useState(false);
+  const [multi,setMulti]=useState(false),[update,setUpdate]=useState(false);
+  const [category,setCategory]=useState(""),[categories,setCategories]=useState<{id:string;name:string}[]>([]);
+  const [fields,setFields]=useState<SheetField[]>([]),[fieldMapping,setFieldMapping]=useState<Record<string,number>>({});
+  const [fieldsReady,setFieldsReady]=useState(false),[fieldAttempt,setFieldAttempt]=useState(0);
+  const versions=useRef(new Map<string,string>());
+  useEffect(()=>{
+    const controller=new AbortController();setFieldsReady(false);
+    api<{categories:{id:string;name:string}[];fields:SheetField[]}>("/admin/imports/sheet-fields?"+new URLSearchParams({category}),{signal:controller.signal}).then(result=>{if(!controller.signal.aborted){setCategories(result.categories);setFields(result.fields);setFieldsReady(true)}}).catch(()=>{if(!controller.signal.aborted)setMessage("دریافت دسته و مشخصات انجام نشد. دوباره تلاش کنید.")});
+    return()=>controller.abort();
+  },[category,fieldAttempt]);
+  const [photos,setPhotos]=useState<File[]>([]);
+  const [previews,setPreviews]=useState<{url:string;name:string}[]>([]);
+  const uploaded=useRef(new Map<File,{key:string;mime_type:string}>());
+  useEffect(()=>{
+    const items=photos.map(file=>({name:file.name,url:URL.createObjectURL(file)}));setPreviews(items);
+    return()=>items.forEach(item=>URL.revokeObjectURL(item.url));
+  },[photos]);
   const [mapping,mapColumns]=useState<number[]>([]);
   const headings=text.split("\n",1)[0].split("\t");
   function changeTable(value:string){
@@ -73,7 +40,7 @@ export function CatalogSheet({jobs,refresh}:{jobs:Job[];refresh:()=>Promise<void
       return matches.length===1?matches[0]:-1;
     });
     mapColumns(detected);
-    if(detected[4]>=0||detected[5]>=0)setMulti(true);
+    if(!update&&(detected[4]>=0||detected[5]>=0))setMulti(true);
   }
   async function openExcel(file:File){
     changeTable("");
@@ -89,19 +56,55 @@ export function CatalogSheet({jobs,refresh}:{jobs:Job[];refresh:()=>Promise<void
     }catch{setMessage("خواندن فایل ممکن نشد. فایل اکسل را بررسی کنید یا جدول را کپی کنید.")}
     finally{setBusy(false)}
   }
-  const {products,error}=prepare(text,factor,multi?mapping:mapping.slice(0,4));
+  const prepared=prepare(text,factor,mapping.map((index,i)=>(update&&i>=4)||(!multi&&(i===4||i===5))?-1:index),!update&&multi,update);
+  const enriched=update?{products:prepared.products,error:undefined}:withSheetFields(prepared.products,text,mapping[1],category,fields,fieldMapping);
+  const products=enriched.products,error=prepared.error||enriched.error;
   const job=jobs.find(j=>j.id===jobID);
   const ready=job?.status==="completed" && job.dry_run;
-  const waiting=busy || job?.status==="pending" || job?.status==="running";
-  function reset(){setJobID("");setMessage("");}
+  const waiting=busy || job?.status==="pending" || job?.status==="running" || (!update&&!fieldsReady);
+  useNavigationGuard((!!text||photos.length>0)&&!(job?.status==="completed"&&!job.dry_run),busy||job?.status==="pending"||job?.status==="running");
+  function reset(){setJobID("");setMessage("");versions.current.clear();}
   async function submit(){
     if(!products || waiting)return;
+    const variants=products.flatMap(product=>product.variants);
+    const matches=new Map<string,{file:File;position:number}[]>();
+    for(const file of update?[]:photos){
+      const stem=file.name.replace(/\.[^.]+$/,"").toUpperCase(),match=stem.match(/^(.*)__([1-9][0-9]*)$/);
+      const sku=match?match[1]:stem,position=match?Number(match[2])-1:0;
+      if(!variants.some(row=>row.sku===sku)||(matches.get(sku)??[]).some(photo=>photo.position===position)||position>99){setMessage("نام عکس باید کد کالا و شمارهٔ اختیاری باشد؛ هر شماره فقط یک بار: "+file.name);return}
+      matches.set(sku,[...(matches.get(sku)??[]),{file,position}]);
+    }
     const body=new FormData();
-    body.set("file",new File([JSON.stringify({schema_version:2,create_only:true,products})],"products.json",{type:"application/json"}));
+
     body.set("source","catalog_sheet");
     body.set("dry_run",String(!ready));
     setBusy(true);
     try {
+      for(const file of update?[]:photos){
+        if(uploaded.current.has(file))continue;
+        const form=new FormData();form.set("file",file);
+        const object=await api<{key:string;mime_type:string}>("/admin/imports/media",{method:"POST",body:form});
+        if(!object.key||!object.mime_type.startsWith("image/"))throw Error("ثبت تصویر معتبر انجام نشد.");
+        uploaded.current.set(file,object);
+      }
+      if(update){
+        if(!ready){
+          const snapshots=await api<{sku:string;version:string}[]>("/admin/imports/sheet-snapshot",{method:"POST",body:JSON.stringify({skus:variants.map(row=>row.sku)})});
+          versions.current=new Map(snapshots.map(row=>[row.sku,row.version]));
+        }
+        const updates=variants.map(row=>{const version=versions.current.get(row.sku);if(!version)throw Error("نسخهٔ کد کالا پیدا نشد؛ بررسی را دوباره انجام دهید.");return {sku:row.sku,version,price_rial:row.price_rial,on_hand:row.on_hand}});
+        body.set("file",new File([JSON.stringify({schema_version:3,updates})],"updates.json",{type:"application/json"}));
+      }else{
+        const payload=products.map(product=>{
+          const media=product.variants.flatMap(row=>(matches.get(row.sku)??[]).sort((a,b)=>a.position-b.position).map(photo=>{
+            const object=uploaded.current.get(photo.file);if(!object)throw Error("فایل تصویر آماده نیست.");
+            return {sku:row.sku,kind:"image",media_key:object.key,mime_type:object.mime_type,alt:product.name,position:photo.position,is_primary:false};
+          }));
+          if(media.length)media.unshift({...media[0],sku:"",position:0,is_primary:true});
+          return {...product,media};
+        });
+        body.set("file",new File([JSON.stringify({schema_version:2,create_only:true,products:payload})],"products.json",{type:"application/json"}));
+      }
       const result=await api<Job>("/admin/imports",{method:"POST",body});
       setJobID(result.id);
       setMessage("درخواست ارسال شد. نتیجه در سابقه ورود اطلاعات نمایش داده می‌شود.");
@@ -110,10 +113,13 @@ export function CatalogSheet({jobs,refresh}:{jobs:Job[];refresh:()=>Promise<void
     finally {setBusy(false);}
   }
   return <section className="catalog-sheet">
-    <h2>ثبت محصولات از اکسل</h2>
+    <h2>ورود و به‌روزرسانی محصولات از اکسل</h2>
+    <label>نوع عملیات<select disabled={busy || job?.status==="pending" || job?.status==="running"} value={update?"update":"create"} onChange={event=>{reset();setUpdate(event.target.value==="update");setMulti(false)}}><option value="create">ساخت پیش‌نویس جدید</option><option value="update">به‌روزرسانی قیمت و موجودی کدهای موجود</option></select></label>
+    {update&&<p>فقط قیمت و موجودی تغییر می‌کنند. نام، مدل، دسته، تصاویر و وضعیت انتشار حفظ می‌شوند. تغییر کالا یا موجودی پس از بررسی، ثبت را متوقف می‌کند.</p>}
+    {!update&&<><label>دستهٔ مشترک محصولات<select value={category} disabled={busy || job?.status==="pending" || job?.status==="running"} onChange={event=>{reset();setCategory(event.target.value);setFields([]);setFieldMapping({});setFieldsReady(false)}}><option value="">بدون دسته</option>{categories.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>{!fieldsReady&&<button type="button" disabled={busy || job?.status==="pending" || job?.status==="running"} onClick={()=>setFieldAttempt(value=>value+1)}>دریافت دوبارهٔ دسته و مشخصات</button>}</>}
     <p>برای هر کالا یا مدل یک سطر بنویسید. برگه اول فایل خوانده می‌شود. کد کالا را برای حفظ صفر ابتدایی به صورت متن ذخیره کنید.</p>
     <div className="sheet-actions">
-      <label className="admin-primary">انتخاب فایل اکسل <input type="file" accept=".xlsx" disabled={busy} onChange={e=>{
+      <label className="admin-primary">انتخاب فایل اکسل <input type="file" accept=".xlsx" disabled={busy || job?.status==="pending" || job?.status==="running"} onChange={e=>{
       const file=e.target.files?.[0];e.target.value="";if(file)void openExcel(file)
     }}/></label>
       <a href="/products-template.xlsx" download>دانلود جدول خالی اکسل</a>
@@ -121,19 +127,26 @@ export function CatalogSheet({jobs,refresh}:{jobs:Job[];refresh:()=>Promise<void
       <small>تا ۱۰۰۰ ردیف و ۳ مگابایت</small>
     </div>
     <small>یا جدول را همراه با عنوان ستون‌ها اینجا بچسبانید.</small>
-    <textarea aria-label="جدول محصولات" disabled={busy} rows={5} value={text}
+    <textarea aria-label="جدول محصولات" disabled={busy || job?.status==="pending" || job?.status==="running"} rows={5} value={text}
       placeholder={"نام محصول\tکد کالا\tقیمت\tموجودی\nکفش مشکی\tA-10\t۳۵۰۰۰۰\t۱۲"}
       onChange={e=>{changeTable(e.target.value)}}/>
-    <label><input type="checkbox" checked={multi} disabled={busy} onChange={e=>{reset();setMulti(e.target.checked)}}/> چند مدل از یک محصول دارم</label>
+    {!update&&<label><input type="checkbox" checked={multi} disabled={busy || job?.status==="pending" || job?.status==="running"} onChange={e=>{reset();setMulti(e.target.checked)}}/> چند مدل از یک محصول دارم</label>}
     {multi&&<p>مثلاً برای دو رنگ کفش، نام محصول و کد گروه (مثل SHOE1) را در هر دو سطر یکسان بنویسید. نام مدل (مشکی یا سفید) و کد کالا باید متفاوت باشند. برای محصول ساده دو ستون آخر را خالی بگذارید.</p>}
     {text&&<><strong>ستون‌های جدول را بررسی کنید</strong>
-      <div className="sheet-columns">{columns.slice(0,multi?6:4).map(([title],i)=><label key={title}>{title}
-      <select disabled={busy} value={mapping[i]} onChange={e=>{reset();mapColumns(mapping.map((n,j)=>i===j?Number(e.target.value):n))}}>
-        <option value={-1}>انتخاب ستون</option>
+      <div className="sheet-columns">{columns.map(([title],i)=>(update&&i>=4)||([4,5].includes(i)&&!multi)?null:<label key={title}>{title}
+      <select disabled={busy || job?.status==="pending" || job?.status==="running"} value={mapping[i]??-1} onChange={e=>{reset();mapColumns(mapping.map((n,j)=>i===j?Number(e.target.value):n))}}>
+        <option value={-1}>{i>=6||(update&&i===0)?"وارد نشود (اختیاری)":"انتخاب ستون"}</option>
         {headings.map((h,j)=><option key={j} value={j}>{j+1} ـ {h}</option>)}
       </select></label>)}</div>
-      {headings.length>(multi?6:4)&&<small>ستون‌های انتخاب‌نشده وارد نمی‌شوند.</small>}</>}
-    <label>واحد قیمت <select disabled={busy} value={factor} onChange={e=>{reset();setFactor(Number(e.target.value))}}>
+      {headings.length>(multi?8:6)&&<small>ستون‌های انتخاب‌نشده وارد نمی‌شوند.</small>}</>}
+    {!update&&fields.length>0&&text&&<div className="sheet-columns"><strong>ستون‌های مشخصات دسته</strong>{fields.map(field=><label key={field.code}>{field.name}<select disabled={busy || job?.status==="pending" || job?.status==="running"} value={fieldMapping[field.code]??-1} onChange={event=>{reset();setFieldMapping(old=>({...old,[field.code]:Number(event.target.value)}))}}><option value={-1}>وارد نشود</option>{headings.map((heading,index)=><option key={index} value={index}>{index+1} ـ {heading}</option>)}</select></label>)}</div>}
+    {!update&&<label>تصاویر ردیف‌ها (اختیاری)<input type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif" disabled={waiting} onChange={event=>{
+      const files=Array.from(event.target.files??[]);event.target.value="";reset();
+      if(files.length>100||files.some(file=>!file.size||file.size>8*1024*1024||!["image/jpeg","image/png","image/webp","image/gif"].includes(file.type))||files.reduce((sum,file)=>sum+file.size,0)>128*1024*1024){setMessage("تا ۱۰۰ عکس JPG، PNG، WebP یا GIF، هرکدام حداکثر ۸ مگابایت و جمعاً ۱۲۸ مگابایت انتخاب کنید.");return}
+      uploaded.current.clear();setPhotos(files);
+    }}/><small>نام هر عکس کد کالا باشد، مانند A-10.jpg. برای چند عکس از A-10__1.jpg و A-10__2.jpg استفاده کنید. نخستین عکس محصول، تصویر اصلی هم می‌شود. عکس‌ها پیش از بررسی آزمایشی به کتابخانه می‌روند؛ در این مرحله محصولی ساخته نمی‌شود.</small></label>}
+    {!update&&!!previews.length&&<div className="sheet-photos">{previews.slice(0,12).map(photo=><figure key={photo.name}><img src={photo.url} alt={photo.name} width={72} height={72}/><figcaption>{photo.name}</figcaption></figure>)}<button type="button" disabled={waiting} onClick={()=>{reset();uploaded.current.clear();setPhotos([])}}>کنارگذاشتن عکس‌های انتخابی</button></div>}
+    <label>واحد قیمت <select disabled={busy || job?.status==="pending" || job?.status==="running"} value={factor} onChange={e=>{reset();setFactor(Number(e.target.value))}}>
       <option value={10}>تومان</option><option value={1}>ریال</option>
     </select></label>
     {text && error && <p role="alert">{error}</p>}
@@ -142,11 +155,11 @@ export function CatalogSheet({jobs,refresh}:{jobs:Job[];refresh:()=>Promise<void
       <div className="sheet-preview"><table><thead><tr><th>نام محصول</th>{multi&&<th>مدل</th>}<th>کد کالا</th><th>قیمت ({factor===10?"تومان":"ریال"})</th><th>موجودی</th></tr></thead>
         <tbody>{products.flatMap(({name,variants,external_id})=>variants.map(v=><tr key={v.sku}><td>{name}{multi&&<small> ({external_id})</small>}</td>{multi&&<td>{v.title}</td>}<td dir="ltr">{v.sku}</td><td>{(v.price_rial/factor).toLocaleString("fa-IR")}</td><td>{v.on_hand.toLocaleString("fa-IR")}</td></tr>))}</tbody>
       </table></div>
-      <p>فقط پیش‌نویس جدید ثبت می‌شود. در صورت تکراری بودن کد کالا یا نشانی محصول، هیچ سطری ذخیره نمی‌شود.</p>
+      <p>{update?"همهٔ ردیف‌ها یک‌جا ثبت می‌شوند؛ وجود کد ناشناخته یا تعارض نسخه مانع ثبت است.":"فقط پیش‌نویس جدید ثبت می‌شود. در صورت تکراری بودن کد کالا یا نشانی محصول، هیچ سطری ذخیره نمی‌شود."}</p>
       <button type="button" className="admin-primary" disabled={waiting || (job?.status==="completed" && !job.dry_run)} onClick={submit}>
-        {waiting?"در حال پردازش…":ready?"تأیید و ثبت پیش‌نویس‌ها":"بررسی بدون ذخیره"}
+        {waiting?"در حال پردازش…":ready?(update?"تأیید و به‌روزرسانی":"تأیید و ثبت پیش‌نویس‌ها"):"بررسی بدون ذخیره"}
       </button>
     </>}
-    <span role="status">{job?.status==="failed"?"ثبت انجام نشد. جزئیات خطا را در سابقه ببینید.":job?.status==="completed"?(ready?"بررسی موفق بود. هنوز محصولی ذخیره نشده است.":"پیش‌نویس‌ها ثبت شدند."):message}</span>
+    <span role="status">{job?.status==="failed"?"ثبت انجام نشد. جزئیات خطا را در سابقه ببینید.":job?.status==="completed"?(ready?"بررسی موفق بود. هنوز محصولی ذخیره نشده است.":(update?"قیمت و موجودی به‌روزرسانی شدند.":"پیش‌نویس‌ها ثبت شدند.")):message}</span>
   </section>;
 }

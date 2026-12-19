@@ -15,6 +15,18 @@ tags:
   - { name: Admin, description: عملیات محافظت‌شده مدیریت }
   - { name: Content, description: صفحات، مجموعه‌های فروشگاه و انتقال نشانی‌ها }
 paths:
+  /admin/operations/payment-reconciliations:
+    $ref: "./operations.openapi.json#/paths/~1admin~1operations~1payment-reconciliations"
+  /admin/operations/outbox:
+    $ref: "./operations.openapi.json#/paths/~1admin~1operations~1outbox"
+  /admin/operations/outbox/{id}/retry:
+    $ref: "./operations.openapi.json#/paths/~1admin~1operations~1outbox~1{id}~1retry"
+  /admin/operations/payments/{id}/reconcile:
+    $ref: "./operations.openapi.json#/paths/~1admin~1operations~1payments~1{id}~1reconcile"
+  /admin/imports/sheet-snapshot:
+    $ref: "./operations.openapi.json#/paths/~1admin~1imports~1sheet-snapshot"
+  /admin/imports/sheet-fields:
+    $ref: "./operations.openapi.json#/paths/~1admin~1imports~1sheet-fields"
   /admin/products/{id}/specialization:
     $ref: "./specialized-products.openapi.json#/paths/~1admin~1products~1{id}~1specialization"
   /admin/products/{id}/downloads:
@@ -525,6 +537,8 @@ paths:
                   data: { $ref: '#/components/schemas/StoreProfile' }
         '401': { description: ورود لازم است }
         '403': { description: دسترسی کافی نیست }
+        '409': { description: نسخهٔ فرم کهنه است؛ تغییرات کاربر باید حفظ شوند. }
+        '428': { description: revision باید همراه فرم ارسال شود. }
         '422': { $ref: '#/components/responses/ValidationError' }
         '500': { description: سرویس موقتاً در دسترس نیست }
   /storefront-palette:
@@ -1274,6 +1288,7 @@ paths:
       tags: [Admin]
       operationId: updateAdminProduct
       summary: ویرایش اطلاعات اصلی و دسته‌های محصول
+      description: revision پاسخ GET همان فرم باید در بدنه ارسال شود؛ نسخهٔ کهنه 409 و نبود نسخه 428 دارد. موفقیت، data.revision تازه را برمی‌گرداند.
       security: [{ bearerAuth: [] }, { accessCookie: [] }]
       responses:
         '200': { description: محصول به‌روزرسانی شد }
@@ -1785,6 +1800,26 @@ paths:
       responses:
         '201': { description: نتیجه بازپرداخت ثبت شد }
         '409': { description: مبلغ یا وضعیت با مانده سفارش سازگار نیست }
+  /admin/imports/media:
+    post:
+      tags: [Admin]
+      operationId: uploadImportImage
+      summary: بارگذاری تصویر برای ورود گروهی
+      description: نیازمند imports.write؛ فایل وارد کتابخانه می‌شود و محصول در این مرحله ساخته نمی‌شود.
+      security: [{ bearerAuth: [] }, { accessCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '201': { description: data شامل key و url و mime_type تصویر است. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { description: حجم تصویر بیش از حد مجاز است. }
   /admin/imports:
     get:
       tags: [Admin]
@@ -1798,6 +1833,7 @@ paths:
       tags: [Admin]
       operationId: createImportJob
       summary: Store and run a local JSON or CSV file
+      description: JSON schema_version 2 creates new drafts with mapped attributes and image galleries. JSON schema_version 3 updates only price and stock of exact existing SKUs with required snapshot versions; a stale row rolls back the batch.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -1859,8 +1895,9 @@ components:
         additionalProperties: { type: integer, minimum: 0 }
     StoreProfile:
       type: object
-      required: [name, logo_url, favicon_url, phone, email, address, social_url, seo_title, seo_description]
+      required: [revision, name, logo_url, favicon_url, phone, email, address, social_url, seo_title, seo_description]
       properties:
+        revision: { type: integer, format: int64, minimum: 0, description: نسخهٔ دریافت‌شده همراه فرم؛ در ذخیره الزامی است. }
         name: { type: string, maxLength: 500 }
         logo_url: { type: string, maxLength: 500 }
         favicon_url: { type: string, maxLength: 500 }
@@ -1909,6 +1946,7 @@ components:
         code: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,39}$' }
         name: { type: string, maxLength: 120 }
         base_price_rial: { type: integer, format: int64, minimum: 0, maximum: 9007199254740991 }
+        pay_on_delivery: { type: boolean, default: false, description: هزینه ارسال توسط مشتری هنگام تحویل بسته پرداخت می‌شود. مبلغ آنلاین صفر و آستانه رایگان null است. }
         is_active: { type: boolean }
         free_from_subtotal_rial:
           type: [integer, 'null']
@@ -1929,6 +1967,7 @@ components:
         title: { type: string }
         description: { type: string }
         price_rial: { type: integer, format: int64, minimum: 0 }
+        pay_on_delivery: { type: boolean, default: false }
     RoleInput:
       type: object
       required: [title, permissions]
@@ -2103,6 +2142,7 @@ components:
         discount_rial: { type: integer, format: int64, minimum: 0 }
         total_rial: { type: integer, format: int64, minimum: 0 }
         shipping_method: { type: string }
+        shipping_pay_on_delivery: { type: boolean, default: false }
         tracking_code: { type: string }
         payment_url: { type: string, format: uri }
         created_at: { type: string, format: date-time }
