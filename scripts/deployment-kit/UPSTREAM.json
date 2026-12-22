@@ -1,0 +1,38 @@
+{
+  "package-local.py": {
+    "source": "/home/amanc/app/banizhestore/deployment/package-local.py",
+    "sha256": "dd9626aa64be9bffe8f684c6e905f25fdc0da55ec061ddd7bd57ce794289a4c4"
+  },
+  "bootstrap-shop.py": {
+    "source": "/home/amanc/app/banizhestore/deployment/bootstrap-shop.py",
+    "sha256": "2ab4d647aa9bb87731be2d17ad748cd3385f47abbaefe4317054c9041f3894c0"
+  },
+  "image-server.py": {
+    "source": "/home/amanc/app/banizhestore/deployment/image-server.py",
+    "sha256": "44e0d2242e4e0674cea7c83d8b2df33d43ea2ddad5d1543b907e61c14928ff95"
+  },
+  "deploy-images.py": {
+    "source": "/home/amanc/app/banizhestore/deployment/deploy-images.py",
+    "sha256": "4e304185d18a20d5f6b8a8e4ca3062ad854cb2434d5d7c93cd0aaf8e84284f4e"
+  },
+  "upload-local.sh": {
+    "source": "/home/amanc/app/banizhestore/deployment/upload-local.sh",
+    "sha256": "6449bfbeceb6d87cf1329f374745d6d46d51af967177c42890938eb835b763df"
+  },
+  "deploy-server.sh": {
+    "source": "/home/amanc/app/banizhestore/deployment/deploy-server.sh",
+    "sha256": "e81237dc0065dd9cbb60f0a63a371ff3559b9dda5dbc52c541221065e6023928"
+  },
+  "proxy-host.sh": {
+    "source": "/home/amanc/app/banizhestore/deployment/proxy-host.sh",
+    "sha256": "e52a9116f8c13ea7890f16804ec2fabc8e5d241def40d14f74c7f05d87166ac3"
+  },
+  "deploy.sh": {
+    "source": "/home/amanc/app/banizhestore/deployment/deploy.sh",
+    "sha256": "96602a7d80983bd95147e94f131cf761cae84e953c345e30950dc39010c83078"
+  },
+  "ubuntu-packages.sh": {
+    "source": "/home/amanc/app/banizhestore/deployment/ubuntu-packages.sh",
+    "sha256": "b8a17f8c58eb3e05f934df0ee12e5d708a8f1f40e538e81e1cfd7201e257be4a"
+  }
+}

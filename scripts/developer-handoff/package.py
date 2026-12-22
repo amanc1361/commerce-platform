@@ -56,7 +56,7 @@ def main():
 برای این تحویل، متن کامل PROMPT.fa.md در پوشهٔ والدِ frontend تنها پرامپت اصلی است.
 آن فایل و requirements.md والد را بخوان؛ فرم مرحله یا PROJECT-BRIEF لازم نیست.
 از همین فرانت و SDK ادامه بده، قالب input را بخوان و با API و پنل موجود وصل کن.
-هیچ تغییر کد ادمین/بک‌اند، تست/build یا دیپلوی بدون دستور مالک انجام نده.
+ویرایشگر فروشگاه و API/بک‌اند لازم را طبق پرامپت بازسازی کن و ظاهر قالب را حفظ کن. تست/build یا دیپلوی بدون درخواست بعدی مالک انجام نده.
 '''
     with zipfile.ZipFile(kit) as original, zipfile.ZipFile(out / 'frontend-kit.zip', 'w', compression=zipfile.ZIP_DEFLATED) as updated:
         package = json.loads(original.read('package.json'))
@@ -83,7 +83,7 @@ def main():
                 data = text.encode()
             elif entry.filename == 'AGENTS.md':
                 text = data.decode().replace('Test both a draft save and a second preview.', 'When the owner authorizes local acceptance, verify a draft save and a second preview.')
-                data = ('Read ../PROMPT.fa.md and ../requirements.md for the handoff workflow. No phase brief is required. Do not edit admin/backend code.\n\n' + text).encode()
+                data = ('Read ../PROMPT.fa.md and ../requirements.md for the handoff workflow. No phase brief is required. Preserve the template exactly. Rebuild the store editor and necessary admin/backend integration per the parent prompt; obsolete contrary guide instructions do not apply.\n\n' + text).encode()
             updated.writestr(entry, data)
         updated.writestr('NEW-PROJECT-PROMPT.fa.md', pointer)
         updated.writestr('CONTENT-MANAGEMENT.fa.md', (ROOT / 'scripts/designer-kit/CONTENT-MANAGEMENT.fa.md').read_bytes())

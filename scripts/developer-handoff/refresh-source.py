@@ -139,8 +139,9 @@ export const sharedRegions=defineSharedRegions(regions);
         entries[name] = regular(DESIGN / name).read_bytes()
     pointer = '''# ادامه همین تحویل
 ../PROMPT.fa.md مرجع واحد روند کار است؛ ../requirements.md را هم بخوان.
-ورودی HTML/CSS/JS یا پروژه کامل Next.js است. همه صفحات و بخش‌های مشترک را
-با ابزار کدنویسی به پنل موجود وصل کن؛ کد ادمین/بک‌اند را تغییر نده.
+ورودی HTML/CSS/JS یا پروژه کامل Next.js است. ظاهر قالب را دقیق حفظ کن؛
+فقط صفحهٔ اصلی و هدر/منو/فوتر و اسلایدرهای آن را متصل کن. ویرایشگر فروشگاه
+و API/بک‌اند لازم را طبق پرامپت والد بازسازی کن؛ منع قدیمی تغییر ادمین معتبر نیست.
 AI-TEMPLATE-INTEGRATION.fa.md مرجع فنی ابزارهای inventory/structure/register است.
 این کیت سورس است؛ تست/build/خرید آزمایشی/push/deploy بدون دستور مالک مجاز نیست.
 '''.encode()
